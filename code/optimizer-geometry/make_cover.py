@@ -24,23 +24,38 @@ k = np.exp(-np.arange(-6, 7) ** 2 / 8.0); k /= k.sum()          # light smoothin
 phi = np.convolve(np.pad(phi, 6, mode='edge'), k, 'valid')
 phif = np.interp(xf, x, phi)
 
+plt.rcParams["mathtext.fontset"] = "cm"
+SANS = "Inter"
 fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI)
 bg = fig.add_axes([0, 0, 1, 1]); bg.set_axis_off(); bg.set_xlim(0, W); bg.set_ylim(0, H)
 gx, gy = np.meshgrid(np.arange(12, W, 24), np.arange(12, H, 24))
 bg.scatter(gx.ravel(), gy.ravel(), s=2.2, c=DOT, linewidths=0)
 fig.patch.set_facecolor(BG)
-ax = fig.add_axes([0.08, 0.1, 0.84, 0.8]); ax.set_axis_off(); ax.patch.set_alpha(0)
+# The post header crops this image to a wide band (about y 21-79 %), phones to x 19-81 %,
+# so the drawing and its legend stay inside that central box.
+ax = fig.add_axes([0.27, 0.27, 0.46, 0.40]); ax.set_axis_off(); ax.patch.set_alpha(0)
 ax.set_xlim(-4.6, 4.6); ax.set_ylim(-0.9, 11.0)
 
-ax.plot(xf, Lf, color=INK, lw=2.2, alpha=0.45, solid_capstyle="round")       # the loss
-ax.plot(xf, phif, color=INK, lw=6, solid_capstyle="round")                   # what momentum descends
-# momentum ball: fading trail along the smooth surface, ending at the bottom
-trail = np.linspace(4.2, 0.35, 9)
+ax.plot(xf, Lf, color=INK, lw=1.6, alpha=0.4, solid_capstyle="round")        # the loss
+ax.plot(xf, phif, color=INK, lw=4.5, solid_capstyle="round")                 # what momentum descends
+trail = np.linspace(4.2, 0.45, 8)
 for k, t in enumerate(trail):
-    ax.scatter([t], [np.interp(t, x, phi) + 0.38], s=260, color=INK, alpha=0.08 + 0.06 * k, linewidths=0, zorder=4)
-ax.scatter([0], [np.interp(0, x, phi) + 0.5], s=900, color=INK, edgecolors=BG, linewidths=3, zorder=6)
-# gradient-descent ball: stuck in the first ripple of the loss
+    ax.scatter([t], [np.interp(t, x, phi) + 0.42], s=120, color=INK, alpha=0.08 + 0.06 * k, linewidths=0, zorder=4)
+ax.scatter([0], [np.interp(0, x, phi) + 0.55], s=420, color=INK, edgecolors=BG, linewidths=2.5, zorder=6)
 xs = hero["gd"]["end"]
-ax.scatter([xs], [0.5 * xs**2 + 0.5 * (1 - np.cos(10 * xs)) + 0.5], s=900, color=BG, edgecolors=INK, linewidths=3, zorder=6)
+ys = 0.5 * xs**2 + 0.5 * (1 - np.cos(10 * xs)) + 0.55
+ax.scatter([xs], [ys], s=420, color=BG, edgecolors=INK, linewidths=2.5, zorder=6)
+ax.annotate("gradient descent: stuck", (xs, ys), xytext=(-18, 4), textcoords="offset points",
+            ha="right", va="center", fontsize=15, family="DejaVu Sans Mono", color="#6e6e73")
+ax.annotate("momentum: bottom", (0, 0.3), xytext=(0, -30), textcoords="offset points",
+            ha="center", va="top", fontsize=15, family="DejaVu Sans Mono", color="#6e6e73")
+
+# legend: each curve with its equation
+def entry(x0, y, lw, alpha, name, eq):
+    bg.plot([x0, x0 + 56], [y, y], color=INK, lw=lw, alpha=alpha, solid_capstyle="round")
+    bg.text(x0 + 76, y + 14, name, fontsize=15, family="DejaVu Sans Mono", color="#6e6e73", va="bottom")
+    bg.text(x0 + 76, y - 6, eq, fontsize=25, color=INK, va="center")
+entry(330, 725, 1.6, 0.4, "THE LOSS", r"$L(x)=\frac{x^2}{2}+\frac{1-\cos 10x}{2}$")
+entry(830, 725, 4.5, 1.0, "WHAT MOMENTUM DESCENDS", r"$\tilde L = K_\ell * L,\ \ \ell\approx\frac{s}{1-\beta}$")
 fig.savefig(OUT, dpi=DPI, facecolor=BG)
 print("wrote", OUT)
