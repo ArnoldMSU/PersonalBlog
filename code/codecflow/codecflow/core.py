@@ -5,7 +5,8 @@ context and writes new ones; stages that put something on the wire declare it as
 `Param` with a quantizer, and those params form the bitstream. Decoding starts from
 the dequantized params alone and runs the stages' `synthesize` right to left.
 
-    codec = Frames(180) >> LPC(10, quant=LAR(...)) >> Pitch(quant=...) >> Gain(...) >> Excitation()
+    codec = (Frames(180) >> LPC(10, quant=LAR(...)) >> Pitch(quant=...)
+             >> Gain(...) >> Excitation())
     out = codec(x, rate=8000)
     print(out.kbps, out.table())
 
@@ -34,7 +35,8 @@ class Quantizer:
 
 @dataclass
 class Param:
-    """A stream that goes on the wire: one value (or vector) per frame, with its quantizer."""
+    """A stream that goes on the wire: one value (or vector) per frame, with its
+    quantizer."""
 
     name: str
     quant: Quantizer | None  # None = sent as is (used for "ideal" baselines)
@@ -42,7 +44,8 @@ class Param:
 
 
 class Context(dict):
-    """Named streams shared by stages (signal, frames, coefficients, ...). Also carries settings."""
+    """Named streams shared by stages (signal, frames, coefficients, ...). Also carries
+    settings."""
 
     def __init__(self, rate: int, **kw):
         super().__init__(**kw)
@@ -75,7 +78,9 @@ class Stage:
         return Codec([self])(x, rate)
 
     def __repr__(self):
-        args = ", ".join(f"{k}={v!r}" for k, v in vars(self).items() if not k.startswith("_"))
+        args = ", ".join(
+            f"{k}={v!r}" for k, v in vars(self).items() if not k.startswith("_")
+        )
         return f"{type(self).__name__}({args})"
 
 
@@ -106,7 +111,8 @@ class Result:
 
 
 class Codec:
-    """A chain of stages. Build with `>>` or Codec([...]); swap a stage with .replace()."""
+    """A chain of stages. Build with `>>` or Codec([...]); swap a stage with
+    .replace()."""
 
     def __init__(self, stages: list[Stage], name: str = ""):
         self.stages = list(stages)
@@ -119,7 +125,8 @@ class Codec:
         return Codec(self.stages, name)
 
     def replace(self, kind: type, new: Stage) -> Codec:
-        """Same codec with the first stage of type `kind` replaced, e.g. a different excitation."""
+        """Same codec with the first stage of type `kind` replaced, e.g. a different
+        excitation."""
         stages = list(self.stages)
         i = next(i for i, s in enumerate(stages) if isinstance(s, kind))
         stages[i] = new
@@ -139,11 +146,16 @@ class Codec:
             wire[p.name] = p.quant.encode(v) if p.quant else v
         return wire, ctx
 
-    def decode(self, wire: dict[str, np.ndarray], rate: int, n_samples: int) -> np.ndarray:
+    def decode(
+        self, wire: dict[str, np.ndarray], rate: int, n_samples: int
+    ) -> np.ndarray:
         return self.decode_streams(wire, rate, n_samples)["signal"]
 
-    def decode_streams(self, wire: dict[str, np.ndarray], rate: int, n_samples: int) -> Context:
-        """Like decode, but returns every decoder-side stream (excitation, frames, ...)."""
+    def decode_streams(
+        self, wire: dict[str, np.ndarray], rate: int, n_samples: int
+    ) -> Context:
+        """Like decode, but returns every decoder-side stream (excitation, frames,
+        ...)."""
         ctx = Context(rate, n_samples=n_samples)
         for p in self.params():
             ctx[p.name] = p.quant.decode(wire[p.name]) if p.quant else wire[p.name]
@@ -158,12 +170,22 @@ class Codec:
         bits = {}
         for p in self.params():
             q = p.quant
-            per = np.asarray(streams[p.name]).reshape(frames, -1).shape[1] if frames else 0
-            stage = next(s for s in self.stages if p in s.params() or any(pp.name == p.name for pp in s.params()))
+            per = (
+                np.asarray(streams[p.name]).reshape(frames, -1).shape[1] if frames else 0
+            )
+            stage = next(
+                s
+                for s in self.stages
+                if p in s.params() or any(pp.name == p.name for pp in s.params())
+            )
             if hasattr(stage, "wire_bits"):
                 bits[p.name] = stage.wire_bits(p.name, streams)
             else:
-                bits[p.name] = p.bits_per_frame or (q.total_bits(per) if q and hasattr(q, "total_bits") else (q.bits * per if q else 32 * per))
+                bits[p.name] = p.bits_per_frame or (
+                    q.total_bits(per)
+                    if q and hasattr(q, "total_bits")
+                    else (q.bits * per if q else 32 * per)
+                )
         return Result(y, rate, bits, frames, len(x) / rate, streams)
 
     def __repr__(self):

@@ -33,7 +33,9 @@ OTHER = [  # (name, MLS config, dev row, language)
 
 
 def row(ds, cfg, split, i):
-    with urllib.request.urlopen(ROWS.format(ds=ds, cfg=cfg, split=split, i=i), timeout=60) as r:
+    with urllib.request.urlopen(
+        ROWS.format(ds=ds, cfg=cfg, split=split, i=i), timeout=60
+    ) as r:
         return json.load(r)["rows"][0]["row"]
 
 
@@ -45,9 +47,15 @@ def audio(src):
 
 
 def cut_at_pauses(x, rate=16000, lo=5.0, hi=7.0):
-    """Start at the first pause, end at the last pause 5-7 s later; trim silence at both ends."""
+    """Start at the first pause, end at the last pause 5-7 s later; trim silence at both
+    ends."""
     hop = rate // 100
-    e = 10 * np.log10(np.array([np.mean(x[i : i + 2 * hop] ** 2) for i in range(0, len(x) - 2 * hop, hop)]) + 1e-12)
+    e = 10 * np.log10(
+        np.array(
+            [np.mean(x[i : i + 2 * hop] ** 2) for i in range(0, len(x) - 2 * hop, hop)]
+        )
+        + 1e-12
+    )
     quiet = np.where(e < np.percentile(e, 10) + 6)[0]
     s = quiet[0]
     ends = [k for k in quiet if lo * 100 <= k - s <= hi * 100]
@@ -61,14 +69,37 @@ def main():
     sources = []
     for name, i, sex in ENGLISH:
         r = row("mythicinfinity/libritts_r", "clean", "dev.clean", i)
-        sf.write(OUT / f"{name}.wav", audio(r["audio"][0]["src"]), 16000, subtype="PCM_16")
-        sources.append({"file": f"{name}.wav", "lang": "English", "speaker": sex, "text": r["text_original"],
-                        "source": f"LibriTTS-R dev-clean {r['id']}", "license": "CC BY 4.0"})
+        sf.write(
+            OUT / f"{name}.wav", audio(r["audio"][0]["src"]), 16000, subtype="PCM_16"
+        )
+        sources.append(
+            {
+                "file": f"{name}.wav",
+                "lang": "English",
+                "speaker": sex,
+                "text": r["text_original"],
+                "source": f"LibriTTS-R dev-clean {r['id']}",
+                "license": "CC BY 4.0",
+            }
+        )
     for name, cfg, i, lang in OTHER:
         r = row("facebook/multilingual_librispeech", cfg, "dev", i)
-        sf.write(OUT / f"{name}.wav", cut_at_pauses(audio(r["audio"][0]["src"])), 16000, subtype="PCM_16")
-        sources.append({"file": f"{name}.wav", "lang": lang, "speaker": r["speaker_id"], "text": None,
-                        "source": f"Multilingual LibriSpeech {cfg} dev, row {i}", "license": "CC BY 4.0"})
+        sf.write(
+            OUT / f"{name}.wav",
+            cut_at_pauses(audio(r["audio"][0]["src"])),
+            16000,
+            subtype="PCM_16",
+        )
+        sources.append(
+            {
+                "file": f"{name}.wav",
+                "lang": lang,
+                "speaker": r["speaker_id"],
+                "text": None,
+                "source": f"Multilingual LibriSpeech {cfg} dev, row {i}",
+                "license": "CC BY 4.0",
+            }
+        )
     (OUT / "sources.json").write_text(json.dumps(sources, ensure_ascii=False, indent=1))
     print(len(sources), "clips")
 

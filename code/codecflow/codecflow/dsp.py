@@ -13,7 +13,8 @@ def autocorr(x: np.ndarray, maxlag: int) -> np.ndarray:
 
 
 def levinson(r: np.ndarray, order: int) -> tuple[np.ndarray, np.ndarray, float]:
-    """Levinson–Durbin. Returns predictor a (s_n ≈ Σ a_k s_{n-k}), reflection coeffs k, error power."""
+    """Levinson–Durbin. Returns predictor a (s_n ≈ Σ a_k s_{n-k}), reflection coeffs k,
+    error power."""
     a = np.zeros(order + 1)
     a[0] = 1.0  # A(z) = 1 + Σ a'_k z^-k with a'_k = -a_k internally
     err = r[0] + 1e-12
@@ -37,7 +38,8 @@ def k_to_a(ks: np.ndarray) -> np.ndarray:
 
 
 def lpc(x: np.ndarray, order: int) -> np.ndarray:
-    """Predictor coefficients from the autocorrelation method (normal equations R a = r)."""
+    """Predictor coefficients from the autocorrelation method (normal equations R a =
+    r)."""
     r = autocorr(x, order)
     r[0] *= 1 + 1e-9
     return solve_toeplitz(r[:order], r[1 : order + 1])
@@ -47,7 +49,9 @@ def lowpass(x: np.ndarray, rate: int, cutoff: float) -> np.ndarray:
     return sosfiltfilt(butter(6, cutoff, fs=rate, output="sos"), x)
 
 
-def pitch_autocorr(frame: np.ndarray, rate: int, fmin: float, fmax: float) -> tuple[float, float]:
+def pitch_autocorr(
+    frame: np.ndarray, rate: int, fmin: float, fmax: float
+) -> tuple[float, float]:
     """Normalised autocorrelation pitch. Returns (f0, voicing strength in [0, 1])."""
     x = frame - frame.mean()
     c = 0.3 * np.abs(x).max()  # centre clipping removes formant ripple
