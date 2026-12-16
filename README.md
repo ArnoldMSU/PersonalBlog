@@ -118,3 +118,11 @@ output `dist`, variable `NODE_VERSION = 22`.
 - `Base.astro` writes canonical, Open Graph, Twitter, `article:*` and robots tags, plus BreadcrumbList JSON-LD. The home page adds WebSite + Person, posts BlogPosting, papers ScholarlyArticle, patents CreativeWork (`src/lib/seo.ts`).
 - `robots.txt` points to the sitemap. Drafts, the 404 page and placeholder posts (title or excerpt in `[brackets]`) are `noindex` and left out of the sitemap.
 - Once the X handle is set in `src/site.config.ts`, it is added to `twitter:creator` and the profile links automatically.
+
+## Cover images
+
+Every post has a cover. It shows on the cards (home page, Writing, topic pages), at the top of the post, and in the link preview.
+
+- **Photo or illustration:** put the image next to the post (`src/content/writing/<slug>/cover.jpg`) and set `cover: ./cover.jpg` and `coverAlt:` in the frontmatter. Landscape, at least 1600×1000 px. Astro makes the resized versions. The link-preview card crops it to the right-hand panel, keeping the most interesting part.
+- **Live figure:** `coverVisual: inn | hopf | wind | klein` instead of an image.
+- **Nothing set:** the category's figure is used (Research: torus with a winding orbit, Companies: Hopf fibration, TheStage AI: INN surface), so no post is ever without a picture.
