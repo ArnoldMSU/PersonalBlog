@@ -25,7 +25,7 @@ const ells = [
     <svg class="plot" role="img" aria-label="A loss with small ripples, two medium wells and one wide deep well, its blurred copy for the chosen blur width, and a ball descending the blurred copy"></svg>
     <p class="mono out" aria-live="polite">Pick a blur and press play. Grey: the loss L. Black: the fixed surface L blurred over ℓ. The ball descends the black curve.</p>
   </div>
-  <figcaption class="mono">Fig. 4. One loss, one fixed surface for each blur width ℓ. ℓ = 0 is the loss itself: the ball stops in the first ripple. ℓ = 0.08 removes the ripples, so it stops in a medium well; ℓ = 0.2 removes the first medium well; ℓ = 0.4 leaves only the wide, deep well. ℓ = 1.5 blurs that well too, and the minimum drifts away from the true one.</figcaption>
+  <figcaption class="mono">Fig. 4. One loss, one fixed surface for each blur width ℓ. ℓ = 0 is the loss itself: the ball stops in the first ripple. ℓ = 0.08 removes the ripples on its way, so it stops in a medium well; ℓ = 0.2 removes the first medium well; ℓ = 0.4 leaves only the wide, deep well. ℓ = 1.5 blurs that well too, and the minimum drifts away from the true one.</figcaption>
 </figure>
 <script>
   const XMIN = -5, XMAX = 5, X0 = 4.5, NB = 600;
