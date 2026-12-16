@@ -1,123 +1,149 @@
 ---
 /**
- * Live heavy ball on L = x²/2 + 0.5(1 − cos 10x). The thick curve is L blurred over the ball's memory
- * at this moment, ℓ = s̄ / (−ln β) with s̄ the EMA of step lengths, minus the constant the blur adds.
- * The ball is drawn on that curve. As the ball stops, ℓ → 0 and the curve becomes L again.
+ * One loss, one fixed blurred surface per blur width ℓ. The loss has three sizes of wells: small ripples,
+ * two medium wells and one wide, deep well (the global minimum). For the chosen ℓ we blur the loss once with
+ * the symmetric exponential kernel e^{−|r|/ℓ}/(2ℓ), then let a ball run gradient descent on that fixed surface.
+ * More blur removes larger wells. Drawn as SVG at the element's real pixel size, so text never scales.
  */
-const betas = [0, 0.9, 0.95, 0.99];
-const etas = [0.005, 0.01, 0.02];
+const ells = [
+  { v: 0, t: 'ℓ = 0' },
+  { v: 0.08, t: '0.08' },
+  { v: 0.2, t: '0.2' },
+  { v: 0.4, t: '0.4' },
+  { v: 1.5, t: '1.5' },
+];
 ---
 <figure class="rv blurlab">
   <div class="card dots white">
     <div class="ctl">
       <button type="button" class="go" aria-label="Roll the ball"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><path class="i-again" d="M12 5a7 7 0 1 1-6.6 4.7l1.9.6A5 5 0 1 0 12 7v3L7.5 6 12 2z" /></svg></button>
-      <div class="vw" role="group" aria-label="Momentum β">
-        <span class="mono k">β</span>
-        {betas.map((b) => <button type="button" class:list={['chip', 'mono', { on: b === 0.99 }]} data-beta={b}>{b}</button>)}
-      </div>
-      <div class="vw" role="group" aria-label="Effective step η">
-        <span class="mono k">η</span>
-        {etas.map((e) => <button type="button" class:list={['chip', 'mono', { on: e === 0.01 }]} data-eta={e}>{e}</button>)}
+      <div class="vw" role="group" aria-label="Blur width ℓ">
+        <span class="mono k">blur</span>
+        {ells.map((e) => <button type="button" class:list={['chip', 'mono', { on: e.v === 0.08 }]} data-ell={e.v}>{e.t}</button>)}
       </div>
     </div>
-    <canvas role="img" aria-label="A rippled loss and its copy blurred over the ball's current memory, with the ball rolling on the blurred copy"></canvas>
-    <p class="mono out" aria-live="polite">Press play. Grey: the loss L. Black: L blurred along the ball's path over its memory at this moment, the surface it rolls on.</p>
+    <svg class="plot" role="img" aria-label="A loss with small ripples, two medium wells and one wide deep well, its blurred copy for the chosen blur width, and a ball descending the blurred copy"></svg>
+    <p class="mono out" aria-live="polite">Pick a blur and press play. Grey: the loss L. Black: the fixed surface L blurred over ℓ. The ball descends the black curve.</p>
   </div>
-  <figcaption class="mono">Fig. 4. Heavy ball from x = 4.5, drawn on the loss blurred along its path over its current memory ℓ (Proposition 6; constants dropped). The blur is one-sided, so the black curve's bottom sits ℓ ahead of the ball, and a few shallow wells survive until ℓ > 5 (Corollary 7). As the ball slows, ℓ shrinks, more wells come back, and at rest the black curve is the loss. Try β = 0.99 (reaches 0), 0.9 (slows early, stuck) and 0 (no blur).</figcaption>
+  <figcaption class="mono">Fig. 4. One loss, one fixed surface for each blur width ℓ. ℓ = 0 is the loss itself: the ball stops in the first ripple. ℓ = 0.08 removes the ripples, so it stops in a medium well; ℓ = 0.2 removes the first medium well; ℓ = 0.4 leaves only the wide, deep well. ℓ = 1.5 blurs that well too, and the minimum drifts away from the true one.</figcaption>
 </figure>
 <script>
-  const c = 1, A = 0.5, w = 10, X0 = 4.5, XMIN = -5, XMAX = 5, YMAX = 13.5, NB = 500;
-  const L = (x: number) => 0.5 * c * x * x + A * (1 - Math.cos(w * x));
-  const dL = (x: number) => c * x + A * w * Math.sin(w * x);
-  const ux = (i: number) => XMIN + (i / (NB - 1)) * (XMAX - XMIN);
-  // L blurred over the ball's memory: an exponential kernel of mean length ℓ laid along the path behind the ball
-  // (Proposition 6). m ∈ [−1, 1] is the net direction of the remembered steps: m = ±1 while the ball moves one way
-  // (one-sided kernel), m ≈ 0 while it rocks back and forth (memory on both sides). Closed form:
-  //   bowl   c x²/2 → c (x²/2 − m ℓ x) + const          (its minimum sits m·ℓ ahead of the ball)
-  //   ripple cos ωx → (cos ωx + m ω ℓ sin ωx) / (1 + ω²ℓ²)  (amplitude 1/√(1+ω²ℓ²) when |m| = 1)
-  // Constants are dropped: they change no slope.
-  const blur = (x: number, ell: number, m: number) =>
-    c * (0.5 * x * x - m * ell * x) + A * (1 - (Math.cos(w * x) + m * w * ell * Math.sin(w * x)) / (1 + w * w * ell * ell));
-  const wells = (f: Float64Array) => { let n = 0; for (let b = 1; b < NB - 1; b++) if (f[b] < f[b - 1] && f[b] <= f[b + 1] && f[b] < f[Math.max(0, b - 3)] - 1e-5 && f[b] < f[Math.min(NB - 1, b + 3)] - 1e-5) n++; return n; };
+  const XMIN = -5, XMAX = 5, X0 = 4.5, NB = 600;
+  const L = (x: number) =>
+    0.15 * x * x + 0.12 * (1 - Math.cos(12 * x))                       // bowl + small ripples
+    - 0.45 * Math.exp(-((x - 3.0) ** 2) / (2 * 0.15 ** 2))              // medium well
+    - 0.45 * Math.exp(-((x - 1.6) ** 2) / (2 * 0.15 ** 2))              // medium well
+    - 1.0 * Math.exp(-((x + 1.5) ** 2) / (2 * 0.5 ** 2));               // wide, deep well: the global minimum
+  const dx = (XMAX - XMIN) / (NB - 1);
+  const ux = (b: number) => XMIN + b * dx;
   const Lgrid = Float64Array.from({ length: NB }, (_, b) => L(ux(b)));
-  const wellsOfL = wells(Lgrid);
 
-  const surface = (ell: number, m: number) => Float64Array.from({ length: NB }, (_, b) => blur(ux(b), ell, m));
-
-  // Simulate the run first; ells[k] is the ball's memory length at step k.
-  function run(beta: number, eta: number) {
-    const h = eta * (1 - beta), xs = [X0], ells = [0], ms = [0];
-    let x = X0, v = 0, sbar = 0, dbar = 0;
-    for (let it = 0; it < 6000; it++) {
-      v = beta * v + dL(x); const dx = -h * v; x += dx;
-      sbar = beta * sbar + (1 - beta) * Math.abs(dx);          // step length averaged over the same memory as v
-      dbar = beta * dbar + (1 - beta) * dx;                      // signed steps over the same memory
-      xs.push(x); ells.push(beta > 0 ? sbar / -Math.log(beta) : 0); ms.push(sbar > 0 ? dbar / sbar : 0);
-      if (it > 200 && Math.abs(dx) < 1e-6 && Math.abs(dL(x)) < 1e-3) break;
-    }
-    return { xs, ells, ms, end: x };
+  // L convolved with e^{-|r|/ℓ}/(2ℓ) on the grid (kernel cut at 8ℓ, renormalised).
+  function blurred(ell: number) {
+    if (ell <= 0) return Lgrid.slice();
+    const R = Math.ceil((8 * ell) / dx), k: number[] = [];
+    let ks = 0;
+    for (let j = -R; j <= R; j++) { const v = Math.exp(-Math.abs(j * dx) / ell); k.push(v); ks += v; }
+    return Float64Array.from({ length: NB }, (_, b) => {
+      let s = 0;
+      for (let j = -R; j <= R; j++) s += k[j + R] * L(ux(b) + j * dx);
+      return s / ks;
+    });
   }
+  const minima = (f: Float64Array) => { const m: number[] = []; for (let b = 1; b < NB - 1; b++) if (f[b] < f[b - 1] && f[b] <= f[b + 1]) m.push(ux(b)); return m; };
+  const at = (f: Float64Array, x: number) => {
+    const t = (x - XMIN) / dx, b = Math.max(0, Math.min(NB - 2, Math.floor(t))), u = t - b;
+    return f[b] * (1 - u) + f[b + 1] * u;
+  };
+  // gradient descent on the fixed surface f, from X0, until the slope vanishes
+  function descend(f: Float64Array) {
+    const xs = [X0]; let x = X0;
+    for (let it = 0; it < 40000; it++) {
+      const g = (at(f, x + dx) - at(f, x - dx)) / (2 * dx);
+      x -= 0.01 * g; if (it % 4 === 0) xs.push(x);
+      if (Math.abs(g) < 2e-4) break;
+    }
+    xs.push(x);
+    return xs;
+  }
+  const kind = (x: number) =>
+    x > 3.6 ? 'in a small ripple' : Math.abs(x - 3) < 0.3 || Math.abs(x - 1.6) < 0.3 ? 'in a medium well'
+    : Math.abs(x + 1.5) < 0.45 ? 'in the wide, deep well (the global minimum of L is at x = −1.51)'
+    : 'between wells: so much blur that the wide well has smeared out, and the minimum drifted from the true one at x = −1.51';
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag: string, a: Record<string, string | number>, text?: string) => {
+    const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v));
+    if (text) e.textContent = text; return e;
+  };
 
   document.querySelectorAll<HTMLElement>('.blurlab').forEach((fig) => {
-    const cv = fig.querySelector('canvas')!, ctx = cv.getContext('2d')!;
+    const svg = fig.querySelector<SVGSVGElement>('svg.plot')!;
     const out = fig.querySelector('.out')!, go = fig.querySelector<HTMLButtonElement>('.go')!;
-    let beta = 0.99, eta = 0.01, r = run(beta, eta), k = 0, raf = 0, running = false;
-    let cacheKey = '', cacheVal = surface(0, 0);
-    const surf = (ell: number, m: number) => { const key = `${ell.toFixed(3)}|${m.toFixed(2)}`; if (key !== cacheKey) { cacheKey = key; cacheVal = surface(ell, m); } return cacheVal; };
+    let ell = 0.08, f = blurred(ell), xs = descend(f), k = 0, raf = 0, running = false, started = false;
+    const YMIN = Math.min(...Lgrid) - 0.55, YMAX = 3.2;
     const draw = () => {
-      const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-      cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-      const small = W < 520, pb = 22, top = small ? 84 : 62;
+      const W = svg.clientWidth, H = svg.clientHeight, small = W < 520;
+      svg.setAttribute('width', String(W)); svg.setAttribute('height', String(H)); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.replaceChildren();
+      const top = small ? 92 : 64, pb = 24;
       const X = (u: number) => 8 + ((u - XMIN) / (XMAX - XMIN)) * (W - 16);
-      const Y = (y: number) => H - pb - (y / YMAX) * (H - pb - top);
-      ctx.strokeStyle = 'rgba(29,29,31,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(8, H - pb); ctx.lineTo(W - 8, H - pb); ctx.stroke();
-      ctx.font = '11px "JetBrains Mono", monospace'; ctx.fillStyle = '#6e6e73'; ctx.textAlign = 'center';
-      for (let q = -4; q <= 4; q += 2) ctx.fillText(String(q), X(q), H - 6);
-      const line = (f: Float64Array) => { ctx.beginPath(); for (let b = 0; b < NB; b++) b ? ctx.lineTo(X(ux(b)), Y(f[b])) : ctx.moveTo(X(ux(b)), Y(f[b])); ctx.stroke(); };
-      ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, W, H); ctx.clip();   // keep the curves below the legend
-      ctx.strokeStyle = 'rgba(29,29,31,.38)'; ctx.lineWidth = 1.5; line(Lgrid);
-      const i = Math.min(k, r.xs.length - 1), x = r.xs[i];
-      ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; line(surf(r.ells[i], r.ms[i]));
-      ctx.restore();
-      // the ball sits on the black curve: the loss blurred over its memory right now
-      const yb = Y(blur(x, r.ells[i], r.ms[i]));
-      ctx.fillStyle = '#1d1d1f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(X(x), yb - 8, 8, 0, 7); ctx.fill(); ctx.stroke();
+      const Y = (y: number) => H - pb - ((y - YMIN) / (YMAX - YMIN)) * (H - pb - top);
+      const path = (g: Float64Array) => { let d = ''; for (let b = 0; b < NB; b++) { const y = Math.min(YMAX + 0.3, g[b]); d += `${b ? 'L' : 'M'}${X(ux(b)).toFixed(1)},${Y(y).toFixed(1)}`; } return d; };
+      svg.append(el('line', { x1: 8, y1: H - pb, x2: W - 8, y2: H - pb, class: 'ax' }));
+      for (let q = -4; q <= 4; q += 2) svg.append(el('text', { x: X(q), y: H - 7, class: 'tk', 'text-anchor': 'middle' }, String(q)));
+      const clip = el('clipPath', { id: 'blclip' }); clip.append(el('rect', { x: 0, y: top - 6, width: W, height: H })); svg.append(clip);
+      const g = el('g', { 'clip-path': 'url(#blclip)' });
+      g.append(el('path', { d: path(Lgrid), class: 'loss' }));
+      g.append(el('path', { d: path(f), class: 'surf' }));
+      svg.append(g);
+      // direct labels on the loss: one per size of well
+      const lab = (x: number, y: number, t: string, anchor = 'middle') => svg.append(el('text', { x, y, class: 'lab', 'text-anchor': anchor }, t));
+      lab(X(-1.5), Y(L(-1.5)) + 18, 'wide, deep well');
+      // medium wells and ripples are labelled from the empty space above the middle of the plot
+      const ly = Y(2.55);
+      lab(X(1.2), ly, 'medium wells');
+      svg.append(el('line', { x1: X(1.2) - 6, y1: ly + 5, x2: X(1.6), y2: Y(L(1.6)) - 6, class: 'lead' }));
+      svg.append(el('line', { x1: X(1.2) + 30, y1: ly + 5, x2: X(3.0), y2: Y(L(3.0)) - 6, class: 'lead' }));
+      // 'ripples' sits under both curves at the right edge: find the lowest curve point under the text
+      const rt = el('text', { x: W - 10, y: 0, class: 'lab', 'text-anchor': 'end' }, 'ripples'); svg.append(rt);
+      const uL = XMIN + ((W - 14 - rt.getComputedTextLength() - 8) / (W - 16)) * (XMAX - XMIN);
+      let lo = Infinity; for (let u = uL; u <= XMAX; u += 0.01) lo = Math.min(lo, L(u), at(f, u));
+      rt.setAttribute('y', String(Math.min(H - pb - 8, Y(lo) + 18)));
+      // the ball and its trail on the black curve
+      const i = Math.min(k, xs.length - 1);
+      if (started) for (let j = 0; j < i; j += 60) svg.append(el('circle', { cx: X(xs[j]), cy: Y(at(f, xs[j])) - 7, r: 2, class: 'trail' }));
+      const xb = started ? xs[i] : X0;
+      svg.append(el('circle', { cx: X(xb), cy: Y(at(f, xb)) - 8, r: 8, class: 'ball' }));
       // legend: each curve with its formula
-      const key = (y: number, lw: number, col: string, name: string, eq: string) => {
-        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(12, y - 4); ctx.lineTo(36, y - 4); ctx.stroke();
-        ctx.textAlign = 'left'; ctx.fillStyle = '#1d1d1f'; ctx.font = `500 ${small ? 12 : 13}px Inter, system-ui, sans-serif`;
-        ctx.fillText(name, 44, y);
-        const nw = ctx.measureText(name).width;
-        ctx.fillStyle = '#6e6e73'; ctx.font = `${small ? 11 : 12}px "JetBrains Mono", monospace`;
-        if (small) ctx.fillText(eq, 44, y + 15); else ctx.fillText(eq, 44 + nw + 10, y);
+      const key = (y: number, cls: string, name: string, eq: string) => {
+        svg.append(el('line', { x1: 12, y1: y - 4, x2: 36, y2: y - 4, class: cls }));
+        const t = el('text', { x: 44, y, class: 'nm' }, name); svg.append(t);
+        if (small) svg.append(el('text', { x: 44, y: y + 15, class: 'eq' }, eq));
+        else svg.append(el('text', { x: 44 + t.getComputedTextLength() + 10, y, class: 'eq' }, eq));
       };
-      key(20, 1.5, 'rgba(29,29,31,.38)', 'loss L', 'L(x) = x²/2 + (1 − cos 10x)/2');
-      key(small ? 56 : 42, 3.5, '#1d1d1f', 'what the ball rolls on now', `L blurred over its memory, ℓ = ${r.ells[Math.min(k, r.xs.length - 1)].toFixed(2)}`);
+      key(20, 'loss', 'loss L', 'ripples + 2 medium + 1 wide well');
+      key(small ? 58 : 42, 'surf', `fixed surface, blur ℓ = ${ell}`, ell > 0 ? 'L averaged with weight e^(−|r|/ℓ)/2ℓ' : 'no blur: the loss itself');
     };
-    const status = () => {
-      const i = Math.min(k, r.xs.length - 1), done = i >= r.xs.length - 1, ell = r.ells[i], m = r.ms[i];
-      if (!done) { out.textContent = `memory ℓ = ${ell.toFixed(2)} · wells on the black curve now: ${wells(surf(ell, m))} (the loss has ${wellsOfL})`; return; }
-      out.textContent = beta === 0
-        ? `Stopped at x = ${r.end.toFixed(2)}, the first small well. Without momentum there is no memory and no blur: the black curve is the loss itself.`
-        : Math.abs(r.end) < 0.05
-        ? `Stopped at x = ${r.end.toFixed(2)}, the global minimum. While it was fast, the few wells left in the black curve were near its bottom, not under the ball; as it stopped, ℓ fell to 0 and the curve became the loss again.`
-        : `Stopped at x = ${r.end.toFixed(2)}, in a small well. The ball slowed down here, its memory ℓ shrank, and this well came back into the black curve before the ball could leave it.`;
+    const status = (done: boolean) => {
+      const n = minima(f).length;
+      out.textContent = done
+        ? `ℓ = ${ell}: stopped at x = ${xs[xs.length - 1].toFixed(2)}, ${kind(xs[xs.length - 1])}. The black curve has ${n} well${n === 1 ? '' : 's'}.`
+        : `ℓ = ${ell}: the black curve has ${n} well${n === 1 ? '' : 's'} (the loss has ${minima(Lgrid).length}). Rolling…`;
     };
     const frame = () => {
-      k += 6; draw(); if (k % 60 < 6 || k >= r.xs.length - 1) status();
-      if (k >= r.xs.length - 1) { running = false; return; }
+      k += 18; draw();
+      if (k >= xs.length - 1) { running = false; status(true); return; }
       raf = requestAnimationFrame(frame);
     };
-    go.addEventListener('click', () => {
-      cancelAnimationFrame(raf); r = run(beta, eta); k = 0; running = true;
-      fig.classList.add('ran'); raf = requestAnimationFrame(frame);
-    });
-    const pick = (attr: string, set: (v: number) => void) => fig.querySelectorAll<HTMLButtonElement>(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => {
-      fig.querySelectorAll(`[data-${attr}]`).forEach((o) => o.classList.toggle('on', o === b)); set(Number(b.dataset[attr])); go.click();
+    const start = () => {
+      cancelAnimationFrame(raf); f = blurred(ell); xs = descend(f); k = 0; started = true; running = true;
+      fig.classList.add('ran'); status(false); raf = requestAnimationFrame(frame);
+    };
+    go.addEventListener('click', start);
+    fig.querySelectorAll<HTMLButtonElement>('[data-ell]').forEach((b) => b.addEventListener('click', () => {
+      fig.querySelectorAll('[data-ell]').forEach((o) => o.classList.toggle('on', o === b)); ell = Number(b.dataset.ell); start();
     }));
-    pick('beta', (b) => (beta = b)); pick('eta', (e) => (eta = e));
-    new ResizeObserver(() => { if (!running) draw(); }).observe(cv);
+    new ResizeObserver(() => { if (!running) draw(); }).observe(svg);
     draw();
   });
 </script>
@@ -132,8 +158,18 @@ const etas = [0.005, 0.01, 0.02];
   .k { font-size: 12px; color: var(--ink-2); margin-right: 2px; }
   .chip { all: unset; cursor: pointer; font-size: 12px; padding: 8px 12px; border-radius: 999px; background: var(--chip); }
   .chip.on { background: var(--ink); color: #fff; }
-  canvas { width: 100%; height: 320px; display: block; }
-  .out { margin: 0; font-size: 12px; color: var(--ink); min-height: 1.5em; }
+  .plot { width: 100%; height: 340px; display: block; }
+  .plot :global(.ax) { stroke: rgba(29, 29, 31, .3); stroke-width: 1; }
+  .plot :global(.tk) { font: 400 11px var(--mono); fill: var(--ink-2); }
+  .plot :global(.loss) { fill: none; stroke: rgba(29, 29, 31, .38); stroke-width: 1.5; }
+  .plot :global(.surf) { fill: none; stroke: #1d1d1f; stroke-width: 3.5; stroke-linejoin: round; }
+  .plot :global(.lab) { font: 400 12px var(--mono); fill: var(--ink-2); }
+  .plot :global(.lead) { stroke: var(--ink-2); stroke-width: .8; }
+  .plot :global(.nm) { font: 500 13px var(--sans); fill: var(--ink); }
+  .plot :global(.eq) { font: 400 12px var(--mono); fill: var(--ink-2); }
+  .plot :global(.ball) { fill: #1d1d1f; stroke: #fff; stroke-width: 2; }
+  .plot :global(.trail) { fill: rgba(29, 29, 31, .2); }
+  .out { margin: 0; font-size: 12px; color: var(--ink); min-height: 3em; }
   figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 600px) { canvas { height: 280px; } .out { font-size: 13px; } }
+  @media (max-width: 600px) { .plot { height: 320px; } .out { font-size: 13px; } }
 </style>
