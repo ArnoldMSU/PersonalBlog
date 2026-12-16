@@ -12,6 +12,15 @@ interface Props { kind: string; caption?: string; formula?: string }
 const { kind, caption, formula } = Astro.props;
 
 const live = kind === 'inn' || kind === 'hopf' || kind === 'wind';
+const titles: Record<string, string> = {
+  qsin: formula ?? 'R(w) = sin²(πw/s) inside the range, quadratic outside',
+  mixed: 'Σ kᵢ·xᵢ² = C : every point is the same model size',
+  'sr-operator': 'quantization error lands on the few edge pixels; smooth areas stay clean',
+  molecule: 'marked molecule → Q³ → Reidemeister torsion τ(Q³)',
+  clip: 'x ← min(max(x, lo), hi)',
+  transform: 'a crowded range of pixel values gets more quantization levels',
+};
+const title = live ? undefined : titles[kind];
 
 const f = (n: number) => n.toFixed(1);
 const pathOf = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f(x)} ${f(y)}`).join(' ');
@@ -69,11 +78,11 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
 ---
 <figure class="fig">
   <div class="panel dots">
+    {title && <p class="mono ttl">{title}</p>}
     {live && <Visual kind={kind} label={caption} height="100%" class="lv" />}
 
     {kind === 'qsin' && (
       <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="A periodic penalty whose minima sit on the integer quantization grid; weights slide into the nearest minimum.">
-        <text x="40" y="44" class="lb">{formula ?? 'R(w) = sin²(πw/s) inside the range, quadratic outside'}</text>
         <line x1={Q.x0} x2={Q.x1} y1={Q.axis} y2={Q.axis} class="ax" />
         <line x1={Q.lo} x2={Q.lo} y1={Q.axis - 140} y2={Q.axis + 8} class="dash" />
         <line x1={Q.hi} x2={Q.hi} y1={Q.axis - 140} y2={Q.axis + 8} class="dash" />
@@ -99,7 +108,6 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
         <path d={ellipse} class="curve" />
         <path d={arc(0.35, 1.2)} class="trail" />
         <circle r="6" class="dot ride" style={`offset-path: path('${arc(0.35, 1.2)}')`} />
-        <text x="40" y="44" class="lb">Σ kᵢ·xᵢ² = C : every point is the same model size</text>
         <g transform="translate(520 0)">
           {bars.map((b, i) => <>
             <rect x={i * 34} y={M.oy - b * 22} width="22" height={b * 22} rx="4" class="bar" style={`--i:${i}`} />
@@ -121,7 +129,7 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
         <g transform="translate(206 128)">
           <rect width="96" height="80" rx="14" class="node" />
           <text x="48" y="46" class="op" text-anchor="middle">∇, Δ</text>
-          <text x="48" y="122" class="tk" text-anchor="middle">finite differences</text>
+          <text x="48" y="150" class="tk" text-anchor="middle">finite differences</text>
         </g>
         <line x1="308" x2="356" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
         <g transform="translate(362 120)">
@@ -134,27 +142,25 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
         <g transform="translate(518 108)">
           <rect width="170" height="120" rx="18" class="node dk" />
           {[0, 1, 2, 3, 4].map((i) => <rect x={22 + i * 27} y="30" width="18" height="60" rx="4" class="layer" style={`--i:${i}`} />)}
-          <text x="85" y="142" class="tk" text-anchor="middle">SR net, all layers W4A4</text>
+          <text x="85" y="142" class="tk" text-anchor="middle">SR net, W4A4</text>
         </g>
         <line x1="694" x2="742" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
         <g transform="translate(748 128)">
           <rect width="96" height="80" rx="14" class="node" />
           <text x="48" y="38" class="op sm" text-anchor="middle">PDE</text>
           <text x="48" y="58" class="op sm" text-anchor="middle">solver</text>
-          <text x="48" y="122" class="tk" text-anchor="middle">regularized, FFT</text>
+          <text x="48" y="150" class="tk" text-anchor="middle">regularized, FFT</text>
         </g>
         <line x1="850" x2="880" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
         <g transform="translate(884 128)">
           {Array.from({ length: 64 }, (_, i) => <rect x={(i % 8) * 6} y={Math.floor(i / 8) * 10} width="6" height="10" fill={`rgba(29,29,31,${(0.1 + (((i % 8) + Math.floor(i / 8)) % 9) / 14).toFixed(2)})`} />)}
           <text x="24" y="122" class="tk" text-anchor="middle">HR</text>
         </g>
-        <text x="40" y="44" class="lb">quantization error lands on the few edge pixels, smooth areas stay clean</text>
       </svg></div>
     )}
 
     {kind === 'molecule' && (
       <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="A marked molecule: atoms joined by edges carrying r and epsilon marks, a family carrying the n mark, mapped to a graph-manifold and its Reidemeister torsion.">
-        <text x="40" y="44" class="lb">marked molecule  →  Q³  →  Reidemeister torsion τ(Q³)</text>
         <ellipse cx="260" cy="200" rx="200" ry="92" class="dash" />
         <text x="440" y="120" class="tk">n</text>
         <line x1="120" x2="260" y1="200" y2="200" class="curve" />
@@ -177,7 +183,6 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
 
     {kind === 'clip' && (
       <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="Integer inputs outside the range lo to hi are clipped to its ends, so the layer's sum always fits the accumulator register.">
-        <text x="40" y="44" class="lb">x ← min(max(x, lo), hi)</text>
         <rect x={C.lo} y={C.y - 28} width={C.hi - C.lo} height="56" rx="10" class="zone" />
         <line x1={C.x0} x2={C.x1} y1={C.y} y2={C.y} class="ax" />
         <line x1={C.lo} x2={C.lo} y1={C.y - 36} y2={C.y + 36} class="curve" />
@@ -188,7 +193,7 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
         <g transform="translate(160 250)">
           {bits.map((i) => <rect x={i * 28} y="0" width="24" height="30" rx="4" class="bit" style={`--i:${i}`} />)}
           <rect x={16 * 28} y="0" width="24" height="30" rx="4" class="ghost" />
-          <text x="0" y="56" class="tk">accumulator register: Σ wᵢ·xᵢ always fits, no overflow</text>
+          <text x="0" y="56" class="tk">accumulator: Σ wᵢ·xᵢ always fits</text>
         </g>
       </svg></div>
     )}
@@ -203,7 +208,6 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
         <path d={tCurve} class="curve" />
         <text x={T.ox + T.s} y={T.oy + 30} class="tk" text-anchor="end">pixel value x</text>
         <text x={T.ox + 10} y={T.oy - T.s - 14} class="tk">f(x)</text>
-        <text x="40" y="36" class="lb">a crowded range of pixel values gets more quantization levels</text>
         <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d1d1f" /></marker></defs>
         <g transform="translate(400 140)">
           <text x="0" y="45" class="op sm">x</text>
@@ -223,17 +227,13 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
     {!live && caption && <span class="mono badge">{caption}</span>}
   </div>
 </figure>
-<script>
-  // On narrow screens the diagram scrolls sideways: start centred.
-  document.querySelectorAll<HTMLElement>('.fig .sc').forEach((el) => { el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; });
-</script>
 <style>
   .fig { margin: 0; }
   .panel { position: relative; border-radius: 24px; overflow: hidden; height: 380px; }
+  .ttl { position: absolute; z-index: 1; left: 24px; right: 24px; top: 20px; margin: 0; font-size: 14px; line-height: 1.4; color: var(--ink); }
   .panel :global(.lv) { height: 100%; border-radius: 0; }
-  .sc { position: absolute; inset: 0; overflow-x: auto; scrollbar-width: none; }
-  .sc::-webkit-scrollbar { display: none; }
-  svg { display: block; width: 100%; height: 100%; padding: 8px 16px 40px; }
+  .sc { position: absolute; inset: 0; }
+  svg { display: block; width: 100%; height: 100%; padding: 40px 16px 24px; }
   .ax { stroke: #1d1d1f; stroke-width: 1.2; fill: none; }
   .faint { stroke: rgba(29, 29, 31, .18); stroke-width: 1; fill: none; }
   .dash { stroke: rgba(29, 29, 31, .35); stroke-width: 1; stroke-dasharray: 4 5; fill: none; }
@@ -267,7 +267,13 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
     .ride, .layer { animation: none; }
   }
   @media (max-width: 900px) {
-    .panel { height: 320px; }
-    svg { width: 720px; padding: 4px 8px 40px; }
+    .panel { height: 300px; }
+    .panel:has(.sc) { height: auto; padding-top: 16px; }
+    .ttl { position: static; padding: 0 16px 4px; font-size: 12px; }
+    .sc { position: static; }
+    svg { height: auto; padding: 0 4px 12px; }
+    .tk { font-size: 22px; }
+    .op { font-size: 30px; }
+    .op.sm { font-size: 20px; }
   }
 </style>
