@@ -168,17 +168,39 @@ def spectrogram():
 
     out = (PreEmphasis() >> Frames(160) >> LPC(18) >> Pitch(60, 400) >> Gain() >> Excitation())(x, rate)
     f0 = out.streams["f0"]
-    formants = []
-    for k, v, s in zip(out.streams["k"], f0, out.streams["voicing"]):
-        if v <= 0 or s < 0.6:  # only clearly voiced frames
-            formants.append(None)
+    # Formant tracks: LPC root angles, kept only in clearly voiced runs,
+    # limited to F1..F3 below 4 kHz, then median-smoothed so the overlay reads as lines.
+    n = len(f0)
+    F = np.full((n, 3), np.nan)
+    for i, (k, v, s) in enumerate(zip(out.streams["k"], f0, out.streams["voicing"])):
+        if v <= 0 or s < 0.6:
             continue
         roots = np.roots(np.r_[1, -dsp.k_to_a(k)])
         roots = roots[np.imag(roots) > 0]
         fr = np.angle(roots) * rate / (2 * np.pi)
         bw = -rate / np.pi * np.log(np.abs(roots))
-        keep = sorted(fr[(fr > 200) & (bw < 250)])[:3]
-        formants.append(r(keep, 0))
+        keep = np.sort(fr[(fr > 200) & (fr < 4000) & (bw < 400)])[:3]
+        F[i, :len(keep)] = keep
+    G = np.full_like(F, np.nan)
+    for i in range(n):
+        w = F[max(0, i - 2):i + 3]
+        ok = ~np.isnan(w).all(axis=1)
+        if not np.isnan(F[i, 0]) and ok.sum() >= 3:
+            G[i] = np.nanmedian(w[ok], axis=0)
+    # drop runs shorter than 5 frames (50 ms)
+    voiced = ~np.isnan(G[:, 0])
+    i = 0
+    while i < n:
+        if voiced[i]:
+            j = i
+            while j < n and voiced[j]:
+                j += 1
+            if j - i < 5:
+                G[i:j] = np.nan
+            i = j
+        else:
+            i += 1
+    formants = [None if np.isnan(g[0]) else r([v for v in g if not np.isnan(v)], 0) for g in G]
     return {"rate": rate, "seconds": round(len(x) / rate, 3), "fmax": rate / 2, "hop": 0.01,
             "f0": r(f0, 0), "formants": formants, "audio": save("en-female-orig16", x, rate)}
 
