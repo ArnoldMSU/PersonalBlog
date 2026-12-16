@@ -14,6 +14,8 @@ tags: [Template]
 import original from './audio/original.wav';
 import abs from './audio/abs-4k9.wav';
 import spec from './spectrograms.png';
+import { xs, loss, blurred, argmin } from './blur';
+export const b1 = blurred(0.15), b2 = blurred(0.5), b3 = blurred(1.2);
 
 <p class="lead">Gradient descent follows the normals of the loss surface. Momentum follows the normals of a different surface, and if we solve for it, it turns out to be a blurred copy of the loss.</p>
 
@@ -65,6 +67,30 @@ In the continuum limit $L_\kappa$ is $L$ convolved with a one-sided exponential 
 <Figure caption="Fig. 2 — Wide figure: spans the text and the notes column, for plots that need room." size="wide">
   <Visual kind="hopf" height={420} />
 </Figure>
+
+Plots are vector figures drawn in the page. Text stays at its real size on every screen and labels are placed so they never overlap each other or the curves:
+
+<Plot
+  caption="Fig. 3 — Blur keeps what is wide, not what is deep. With enough blur only the wide well is left, although the narrow hole is the global minimum."
+  legend={[{ label: 'loss', style: 'solid' }, { label: 'blurred, ℓ = 0.15, 0.5, 1.2', style: 'dashed' }, { label: 'minima', style: 'point' }]}
+  spec={{
+    x: [-5, 3], y: [-0.75, 1.0], aspect: 2.1, aspectPhone: 1.05, dots: true,
+    series: [
+      { x: xs, y: loss },
+      { x: xs, y: b1, style: 'dashed', opacity: 0.8 },
+      { x: xs, y: b2, style: 'dashed', opacity: 0.55 },
+      { x: xs, y: b3, style: 'dashed', opacity: 0.35 },
+    ],
+    points: [...argmin(loss), ...argmin(b1), ...argmin(b2), ...argmin(b3)].map((p) => ({ ...p, r: 3.5 })),
+    labels: [
+      { x: -2, y: 0, text: 'wide, shallow well', sub: 'survives every blur', prefer: 'below' },
+      { x: 2, y: Math.min(...loss), text: 'narrow, deep hole', sub: 'global min, blurred away', prefer: 'left' },
+      { x: 2, y: argmin(b1).at(-1).y, text: 'ℓ = 0.15', kind: 'tag', prefer: 'right' },
+      { x: 2.4, y: b3[xs.findIndex((x) => x >= 2.4)], text: 'ℓ = 1.2: hole gone', kind: 'tag', prefer: 'above', phone: false },
+    ],
+    ariaLabel: 'A loss with a wide shallow well and a narrow deep hole; as the blur grows the hole disappears and the wide well stays.',
+  }}
+/>
 
 <KeyIdea>As the ball slows down the blur length goes to zero, so the surface momentum follows sharpens back into the loss itself.</KeyIdea>
 

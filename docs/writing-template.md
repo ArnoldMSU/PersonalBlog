@@ -56,16 +56,61 @@ All of these work in any post without an import.
 | `<Theorem kind="Proposition" title="…">…</Theorem>` | A stated result. Numbered automatically (Proposition 1, Lemma 2, …), or pass `n`. Kinds: Proposition, Lemma, Theorem, Corollary, Definition, Claim. |
 | `<Proof>…</Proof>` | Proof of the result above it, folded by default, ends with ∎. `<Proof open>` for short ones. |
 | `<InShort>` | The findings card under the lead. |
-| `<Figure src caption size>` | `size="body"` (default), `"wide"` (text + notes column, for plots that need room), `"margin"` (small picture in the notes column). Captions start with "Fig. N —". |
+| `<Plot spec caption legend size>` | Every data plot: vector SVG drawn in the page, labels placed without overlaps. See "Figures" below. |
+| `<Figure src caption size>` | Photos, screenshots and spectrograms only (things that are raster by nature). `size="body"` (default), `"wide"` (text + notes column), `"margin"` (small picture in the notes column). Captions start with "Fig. N —". |
 | `<Audio src label meta note />` | One clip per row; original first, then each codec at its lowest good-sounding bitrate. One clip plays at a time. |
 | `<KeyIdea>` | At most one or two per post: the sentence you'd want quoted. |
 | `<RepoCode path lines title />` | Code from `code/<slug>/`, always in sync with the repo. |
 
 Post-specific interactive figures live in `src/components/<slug>/` and are imported in the post.
 
-## Figures and audio
+## Figures
 
-Figures use the site palette: `#f5f5f7` or white backgrounds, ink `#1d1d1f`, grey `#6e6e73`, Inter for labels
-and JetBrains Mono for numbers, no chart titles inside the image (the caption is the title). Export at 2× the
-displayed width. Audio clips are 8 or 16 kHz WAV or Opus next to the post, quality-checked before they go in;
-no deliberately bad examples.
+**Every plot and diagram is vector, drawn in the page.** No PNG/JPG plots: they blur on retina screens and
+their text shrinks with the image on phones. Raster is only for things that are raster by nature (photos,
+screenshots, spectrograms).
+
+**No text may overlap other text, a curve or a marker**, on desktop or on a 390 px phone. Check both before
+pushing.
+
+Use `<Plot>` for curves, points and annotations. It draws an SVG at the real pixel size of the box (so
+text is always 13–14 px, never scaled), in the site style: white card, dot grid, ink curves (solid, dashed,
+dotted), Inter labels, JetBrains Mono numbers. It redraws on resize. Labels are placed automatically:
+each label tries spots around its point, avoiding other labels, curves and markers, and gets a thin leader
+line if it had to move away.
+
+```mdx
+import { xs, loss, blurred } from './data';   // plain TS next to the post
+
+<Plot
+  caption="Fig. 3 — What to look at."
+  legend={[{ label: 'loss' }, { label: 'blurred', style: 'dashed' }, { label: 'minima', style: 'point' }]}
+  spec={{
+    x: [-5, 3], y: [-1, 2], aspect: 2, aspectPhone: 1.1,
+    series: [{ x: xs, y: loss }, { x: xs, y: blurred(0.5), style: 'dashed', opacity: 0.45 }],
+    points: [{ x: -2, y: 0 }],
+    labels: [{ x: -2, y: 0, text: 'wide well', sub: 'survives every blur', prefer: 'below' },
+             { x: 2.4, y: 1.1, text: 'ℓ = 1.2', kind: 'tag', phone: false }],
+    xAxis: { label: 'x' }, yAxis: { label: 'L' },
+  }}
+/>
+```
+
+- `kind: 'tag'` is a short mono label (values, parameters); the default is a sentence-case note.
+- `prefer` gives the first side to try; the placer moves it if that spot is taken.
+- `phone: false` drops a label on narrow screens. Use it when the phone plot is crowded, and make sure the
+  caption or text still carries that point.
+- Captions start with "Fig. N —", say what to look at, and are the figure's title (no titles inside).
+
+Interactive or unusual figures (3D, sliders, animations) live in `src/components/<slug>/` as Astro
+components that build SVG in a script at the real box size, and reuse `src/lib/plot.ts` for labels. Never
+put text in an SVG that is scaled with `viewBox` to fit the column: the text shrinks on phones and
+hand-placed labels collide.
+
+Palette: white or `#f5f5f7` backgrounds, ink `#1d1d1f`, grey `#6e6e73`. No colours unless the post needs
+to tell series apart that dashes can't.
+
+## Audio
+
+Clips are 8 or 16 kHz WAV or Opus next to the post, quality-checked before they go in; no deliberately bad
+examples.

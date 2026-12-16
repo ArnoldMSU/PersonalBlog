@@ -9,6 +9,7 @@ import Theorem from './Theorem.astro';
 import Proof from './Proof.astro';
 import InShort from './InShort.astro';
 import Audio from './Audio.astro';
+import Plot from './Plot.astro';
 import Visual from '../Visual.astro';
 
-export const mdxComponents = { Formula, KeyIdea, Figure, RepoCode, Aside, Where, Theorem, Proof, InShort, Audio, Visual };
+export const mdxComponents = { Formula, KeyIdea, Figure, RepoCode, Aside, Where, Theorem, Proof, InShort, Audio, Plot, Visual };
