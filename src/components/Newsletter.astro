@@ -3,17 +3,26 @@ import { site } from '../site.config';
 interface Props { dark?: boolean }
 const { dark = false } = Astro.props;
 const id = dark ? 'em-dark' : 'em-light';
+const action = site.newsletterUser ? `https://buttondown.com/api/emails/embed-subscribe/${site.newsletterUser}` : undefined;
 ---
 <section id="subscribe" class:list={['rv', 'nl', { dark }]}>
   <div class="t">
     <span class="eyebrow">Newsletter</span>
     <h2>New notes, <span class="muted">when they’re worth it.</span></h2>
   </div>
-  <form data-newsletter action={site.newsletterAction || undefined} method="post" target={site.newsletterAction ? '_blank' : undefined}>
+  <form data-newsletter action={action} method="post" target={action ? '_blank' : undefined}>
     <label for={id} class="sr-only">Email</label>
     <input id={id} name="email" type="email" required placeholder="you@company.com" autocomplete="email" />
+    <input type="hidden" name="embed" value="1" />
     <button type="submit">Subscribe</button>
-    <p class="mono msg" data-msg hidden>The newsletter isn’t connected yet. Follow along via <a href="/rss.xml">RSS</a> for now.</p>
+    {action ? (
+      <>
+        <p class="mono msg" data-msg="ok" hidden aria-live="polite">Almost there: check your inbox and confirm your email.</p>
+        <p class="mono msg" data-msg="note">Free. No spam, unsubscribe anytime. Or follow via <a href="/rss.xml">RSS</a>.</p>
+      </>
+    ) : (
+      <p class="mono msg" data-msg="ok" hidden>The newsletter isn’t connected yet. Follow along via <a href="/rss.xml">RSS</a> for now.</p>
+    )}
   </form>
 </section>
 

@@ -28,11 +28,11 @@ export const site = {
   },
 
   /**
-   * Newsletter form target. Leave empty until a provider is chosen.
-   * Example (Buttondown): 'https://buttondown.com/api/emails/embed-subscribe/<username>'
-   * The form POSTs a single `email` field.
+   * Newsletter (Buttondown). `newsletterUser` is the Buttondown username: the form posts to
+   * https://buttondown.com/api/emails/embed-subscribe/<user> and the archive lives at
+   * https://buttondown.com/<user>. Leave empty to show the "follow via RSS" note instead.
    */
-  newsletterAction: '',
+  newsletterUser: 'solodskikh',
 
   /** Custom cursor (white ring with difference blend) on devices with a mouse. */
   customCursor: true,

@@ -1,0 +1,55 @@
+/*
+ * Buttondown email styles matched to solodskikh.dev.
+ * Paste into Buttondown → Settings → Design → Custom CSS (email).
+ * Email clients ignore web fonts often, so the system font stack does the work.
+ */
+body, .email-body {
+  background: #f5f5f7;
+  color: #1d1d1f;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.email-body-content, .email-detail, main {
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 32px;
+}
+h1, h2, h3 {
+  color: #1d1d1f;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+h1 { font-size: 32px; }
+h2 { font-size: 24px; }
+p, li { color: #1d1d1f; }
+em { color: #6e6e73; }
+a { color: #1d1d1f; text-decoration: underline; text-underline-offset: 3px; }
+a.button, .button {
+  display: inline-block;
+  background: #1d1d1f;
+  color: #ffffff !important;
+  text-decoration: none;
+  border-radius: 999px;
+  padding: 12px 24px;
+}
+code, pre {
+  font-family: 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  background: #f5f5f7;
+  border-radius: 8px;
+}
+pre { padding: 16px; overflow-x: auto; }
+code { padding: 2px 6px; }
+blockquote {
+  margin: 0;
+  padding-left: 16px;
+  border-left: 2px solid #d2d2d7;
+  color: #6e6e73;
+  font-family: Newsreader, Georgia, serif;
+  font-style: italic;
+}
+hr { border: 0; border-top: 1px solid #e3e3e8; }
+footer, .footer, .unsubscribe { color: #86868b; font-size: 12px; }

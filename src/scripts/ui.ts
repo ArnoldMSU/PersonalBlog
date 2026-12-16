@@ -87,11 +87,30 @@ export function initCopy() {
 
 export function initNewsletter() {
   document.querySelectorAll<HTMLFormElement>('form[data-newsletter]').forEach((f) => {
-    if (f.getAttribute('action')) return;
-    f.addEventListener('submit', (e) => {
+    const show = () => {
+      f.querySelectorAll<HTMLElement>('[data-msg]').forEach((m) => { m.hidden = m.dataset.msg !== 'ok'; });
+    };
+    if (!f.getAttribute('action')) {
+      f.addEventListener('submit', (e) => { e.preventDefault(); show(); });
+      return;
+    }
+    // Subscribe in the background and show the result inline. Buttondown sends a confirmation email.
+    // If the request can't be made (blocked, offline), fall back to a normal submit in a new tab.
+    f.addEventListener('submit', async (e) => {
+      if (f.dataset.sent) return;
       e.preventDefault();
-      const msg = f.querySelector<HTMLElement>('[data-msg]');
-      if (msg) msg.hidden = false;
+      const btn = f.querySelector<HTMLButtonElement>('button[type=submit]');
+      if (btn) btn.disabled = true;
+      try {
+        await fetch(f.action, { method: 'POST', body: new FormData(f), mode: 'no-cors' });
+        f.reset();
+        show();
+      } catch {
+        f.dataset.sent = '1';
+        f.submit();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
   });
 }
