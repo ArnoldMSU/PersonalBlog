@@ -1,6 +1,6 @@
 # Why neural networks should be continuous — code
 
-Code for the post [Why neural networks should be continuous](https://solodskikh.com/writing/why-neural-networks-should-be-continuous/).
+Code for the post [Why neural networks should be continuous](https://solodskikh.dev/writing/why-neural-networks-should-be-continuous/).
 
 | File | What it does |
 |---|---|

@@ -1,6 +1,6 @@
 # <Post title> — code
 
-Code for the post [<Post title>](https://solodskikh.com/writing/<post-slug>/).
+Code for the post [<Post title>](https://solodskikh.dev/writing/<post-slug>/).
 
 | File | What it does |
 |---|---|
