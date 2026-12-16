@@ -114,3 +114,16 @@ export function ogPng(o: OgInput): Uint8Array {
   const r = new Resvg(ogSvg(o), { fitTo: { mode: 'width', value: OG_W }, font: { loadSystemFonts: false } });
   return r.render().asPng();
 }
+
+/** Figure-only banner for newsletter emails (1200×560): the post's surface on the dotted white panel, no text. */
+export const FIG_W = 1200;
+export const FIG_H = 560;
+export function figurePng(s: OgShape): Uint8Array {
+  const geo = toSvg(shape(s, FIG_W / 2, FIG_H / 2, FIG_H * 1.25));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${FIG_W}" height="${FIG_H}" viewBox="0 0 ${FIG_W} ${FIG_H}">
+<defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.1" fill="#d2d2d7"/></pattern></defs>
+<rect width="100%" height="100%" fill="#ffffff"/><rect width="100%" height="100%" fill="url(#dots)"/>
+${geo}
+</svg>`;
+  return new Resvg(svg, { fitTo: { mode: 'width', value: FIG_W }, font: { loadSystemFonts: false } }).render().asPng();
+}

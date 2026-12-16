@@ -1,0 +1,20 @@
+name: Newsletter drafts
+# After each push to main, create a Buttondown draft for any new published post.
+# Drafts are never sent automatically: review and send them at buttondown.com/emails.
+on:
+  push:
+    branches: [main]
+    paths: ['src/content/writing/**']
+  workflow_dispatch:
+concurrency: newsletter
+jobs:
+  drafts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/newsletter-drafts.mjs
+        env:
+          BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}
