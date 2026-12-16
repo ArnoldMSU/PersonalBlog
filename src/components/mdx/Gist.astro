@@ -1,0 +1,48 @@
+---
+/**
+ * The key message of a section, right under its heading: a short chain of logical steps a reader
+ * can keep if they skip the section, plus an optional small visual.
+ *
+ *   <Gist>
+ *   - Voice = filter + excitation.
+ *   - Excitation: periodic pulses (voiced) or noise (unvoiced).
+ *   - Filter: throat, mouth and lips, modelled as an all-pole filter.
+ *   <SourceFilter slot="visual" />
+ *   </Gist>
+ *
+ * Each bullet is one step and follows from the one above; the rail on the left shows the chain.
+ * `label` replaces "Key message"; `visual` is a slot for a small vector sketch (≤ 220 px wide).
+ */
+interface Props { label?: string }
+const { label = 'Key message' } = Astro.props;
+const hasVisual = Astro.slots.has('visual');
+---
+<aside class:list={['rv', 'gist', { vis: hasVisual }]}>
+  <div class="txt">
+    <span class="tag mono">{label}</span>
+    <div class="chain"><slot /></div>
+  </div>
+  {hasVisual && <div class="visual"><slot name="visual" /></div>}
+</aside>
+<style>
+  .gist { margin: 4px 0 36px; padding: 24px 28px 22px; border-radius: 24px; background: #fff; border: 1px solid rgba(29, 29, 31, .14); display: grid; gap: 20px 28px; }
+  .gist.vis { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .tag { display: inline-block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--ink); border-radius: 999px; padding: 4px 10px 3px; margin-bottom: 14px; }
+  .chain :global(ul), .chain :global(ol) { list-style: none; margin: 0; padding: 0; }
+  .chain :global(li) { position: relative; margin: 0; padding: 0 0 12px 26px; font-size: 17px; line-height: 1.5; color: var(--ink); }
+  .chain :global(li:last-child) { padding-bottom: 0; }
+  /* the rail: a dot per step joined by a line, so the bullets read as one argument */
+  .chain :global(li)::before { content: ''; position: absolute; left: 4px; top: .62em; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+  .chain :global(li:not(:last-child))::after { content: ''; position: absolute; left: 7.25px; top: calc(.62em + 10px); bottom: calc(-.62em + 2px); width: 1.5px; background: rgba(29, 29, 31, .25); }
+  .chain :global(p) { margin: 0; font-size: 17px; line-height: 1.5; }
+  .chain :global(li p) { margin: 0; }
+  .chain :global(strong) { font-weight: 600; }
+  .visual { display: flex; justify-content: center; }
+  .visual :global(svg) { display: block; max-width: 100%; height: auto; }
+  @media (max-width: 600px) {
+    .gist { padding: 20px 18px 18px; border-radius: 20px; }
+    .gist.vis { grid-template-columns: 1fr; }
+    .visual { justify-content: flex-start; }
+    .chain :global(li), .chain :global(p) { font-size: 16px; }
+  }
+</style>

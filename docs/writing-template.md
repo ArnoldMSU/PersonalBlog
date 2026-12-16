@@ -23,8 +23,14 @@ show inline as small white cards.
 
 1. **Cover** (`cover:` or `coverVisual:` in frontmatter) in the site's style. It is also the link preview.
 2. **Lead**: `<p class="lead">`, two or three sentences on what the post shows.
-3. **In short**: `<InShort>` with three or four findings a reader keeps if they stop there.
+3. **Overview** (required): `<Overview learn build fresh />` right under the lead. Three rows: what the reader
+   will learn, what we build, and what's new, meaning what the literature doesn't cover and what we prove or
+   connect here. One to three short items per row; "What's new" names the proposition or experiment that backs it.
+   `<InShort>` (findings) is optional and goes after it only when the findings aren't already clear.
 4. **Sections** (`##`, sentence case, a claim when possible: "Momentum is a moving blur"). Use `###` sparingly.
+   Every `##` and `###` opens with a `<Gist>` box: the section's key message as a short chain of logical steps,
+   each bullet following from the one before, with a small sketch when a picture says it faster. A reader who
+   reads only the headings and Gist boxes should get the whole argument. The prose after it explains and proves.
 5. **Limitations and next steps**: a paragraph or two on what the result does not cover.
 6. **References**: Markdown footnotes. They show in the margin and again at the end as "Notes and references".
 
@@ -55,6 +61,8 @@ All of these work in any post without an import.
 | `<Formula tex="…" caption="…" where={{…}} />` | The few formulas a reader should remember, on a white card, with an optional notation card. Everything else is plain `$$…$$`. |
 | `<Theorem kind="Proposition" title="…">…</Theorem>` | A stated result. Numbered automatically (Proposition 1, Lemma 2, …), or pass `n`. Kinds: Proposition, Lemma, Theorem, Corollary, Definition, Claim. |
 | `<Proof>…</Proof>` | Proof of the result above it, folded by default, ends with ∎. `<Proof open>` for short ones. |
+| `<Gist>…</Gist>` | The key message under **every section and subsection heading**: 2–4 bullets that form one chain of reasoning ("Voice = excitation + filter" → what the excitation is → what the filter is → what follows). Optional small vector sketch: `<MySketch slot="visual" />` (≤ 220 px wide, no text inside). `label="…"` replaces "Key message". |
+| `<Overview learn={[…]} build={[…]} fresh={[…]} />` | The opening card of every post (required). `$…$` works in items. `build` may be left out for a purely theoretical post. |
 | `<InShort>` | The findings card under the lead. |
 | `<Plot spec caption legend size>` | Every data plot: vector SVG drawn in the page, labels placed without overlaps. See "Figures" below. |
 | `<Figure src caption size>` | Photos, screenshots and spectrograms only (things that are raster by nature). `size="body"` (default), `"wide"` (text + notes column), `"margin"` (small picture in the notes column). Captions start with "Fig. N —". |
