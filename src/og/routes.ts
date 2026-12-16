@@ -29,10 +29,18 @@ function paperShape(topics: string[]): OgShape {
 
 /** The post's cover image, cropped to the card's photo panel (2x), as a JPEG data URI. */
 async function coverPhoto(p: Post): Promise<string | undefined> {
-  const fsPath = (p.data.cover as { fsPath?: string } | undefined)?.fsPath;
+  // Raster covers carry fsPath. SVG covers do not, so read the cover path from the post's frontmatter.
+  const c = p.data.cover as { fsPath?: string; format?: string } | undefined;
+  let fsPath = c?.fsPath;
+  if (!fsPath && c?.format === 'svg' && p.filePath) {
+    const { readFileSync } = await import('node:fs');
+    const { resolve, dirname } = await import('node:path');
+    const rel = readFileSync(p.filePath, 'utf8').match(/^cover:\s*['"]?([^'"\n]+?)['"]?\s*$/m)?.[1];
+    if (rel) fsPath = resolve(dirname(p.filePath), rel);
+  }
   if (!fsPath) return undefined;
   const sharp = (await import('sharp')).default;
-  const jpg = await sharp(fsPath).rotate().resize(1008, 1100, { fit: 'cover', position: 'attention' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
+  const jpg = await sharp(fsPath).rotate().resize(1008, 1100, p.data.coverFit === 'contain' ? { fit: 'contain', background: '#ffffff' } : { fit: 'cover', position: 'attention' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
   return `data:image/jpeg;base64,${jpg.toString('base64')}`;
 }
 

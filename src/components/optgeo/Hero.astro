@@ -28,7 +28,7 @@ const start = { x: X(4.5), y: Y(Lf(4.5)) };
         <line x1={X(gd.end) - 4} y1={Y(Lf(gd.end)) - 14} x2={X(2.6)} y2={P.t + 2} class="lead" />
         <text x={X(2.6)} y={P.t - 4} class="note" text-anchor="end">stops in the first well</text>
         <text x={X(0)} y={Y(9)} class="lab" text-anchor="middle">rebuilt surface = L:</text>
-        <text x={X(0)} y={Y(9) + 14} class="lab" text-anchor="middle">the same {gd.minima.length} wells</text>
+        <text x={X(0)} y={Y(9) + 16} class="lab" text-anchor="middle">the same {gd.minima.length} wells</text>
         {[-4, -2, 0, 2, 4].map((k) => <text x={X(k)} y={H - 8} class="tk" text-anchor="middle">{k}</text>)}
       </svg>
     </div>
@@ -44,8 +44,8 @@ const start = { x: X(4.5), y: Y(Lf(4.5)) };
         <line x1={X(hb.end) - 3} y1={hbY(hb.end) - 14} x2={X(-1.3)} y2={Y(5)} class="lead" />
         <text x={X(-1.3)} y={Y(5) - 6} class="note" text-anchor="middle">reaches the bottom</text>
         <text x={X(0)} y={Y(9)} class="lab" text-anchor="middle">rebuilt surface:</text>
-        <text x={X(0)} y={Y(9) + 14} class="lab" text-anchor="middle">{hb.minima.length} well, no ripples</text>
-        <text x={X(0)} y={Y(9) + 28} class="lab dim" text-anchor="middle">dashed: the loss L</text>
+        <text x={X(0)} y={Y(9) + 16} class="lab" text-anchor="middle">{hb.minima.length} well, no ripples</text>
+        <text x={X(0)} y={Y(9) + 32} class="lab dim" text-anchor="middle">dashed: the loss L</text>
         {[-4, -2, 0, 2, 4].map((k) => <text x={X(k)} y={H - 8} class="tk" text-anchor="middle">{k}</text>)}
       </svg>
     </div>

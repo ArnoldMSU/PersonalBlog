@@ -2,7 +2,7 @@
 (hollow ball) stops in its first well. The smooth curve is the surface rebuilt from
 heavy-ball steps; the momentum ball (black) rolls along it to the bottom.
 
-    python make_cover.py   # writes src/content/writing/optimizer-geometry/cover.png
+    python make_cover.py   # writes src/content/writing/optimizer-geometry/cover.svg
 """
 import json
 from pathlib import Path
@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 
 INK, BG, DOT = "#1d1d1f", "#f5f5f7", "#d2d2d7"
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "src/content/writing/optimizer-geometry/cover.png"
+OUT = ROOT / "src/content/writing/optimizer-geometry/cover.svg"
 hero = json.loads((ROOT / "src/content/writing/optimizer-geometry/data/hero.json").read_text())
 W, H, DPI = 1600, 1000, 100
 
@@ -25,6 +25,7 @@ phi = np.convolve(np.pad(phi, 6, mode='edge'), k, 'valid')
 phif = np.interp(xf, x, phi)
 
 plt.rcParams["mathtext.fontset"] = "cm"
+plt.rcParams["svg.fonttype"] = "path"     # text as outlines: the SVG needs no fonts
 SANS = "Inter"
 fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI)
 bg = fig.add_axes([0, 0, 1, 1]); bg.set_axis_off(); bg.set_xlim(0, W); bg.set_ylim(0, H)
@@ -55,5 +56,5 @@ def entry(x0, y, lw, alpha, name, eq):
     bg.text(x0 + 96, y - 8, eq, fontsize=34, color=INK, va="center")
 entry(170, 880, 2.4, 0.4, "THE LOSS", r"$L(x)=\frac{x^2}{2}+\frac{1-\cos 10x}{2}$")
 entry(850, 880, 7, 1.0, "WHAT MOMENTUM DESCENDS", r"$\tilde L = K_\ell * L,\ \ \ell\approx\frac{s}{1-\beta}$")
-fig.savefig(OUT, dpi=DPI, facecolor=BG)
+fig.savefig(OUT, facecolor=BG)   # vector: used by the post header, cards and the link-preview card
 print("wrote", OUT)
