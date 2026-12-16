@@ -20,13 +20,13 @@ export const b1 = blurred(0.15), b2 = blurred(0.5), b3 = blurred(1.2);
 
 <p class="lead">Gradient descent follows the normals of the loss surface. Momentum follows the normals of a different surface, and if we solve for it, it turns out to be a blurred copy of the loss.</p>
 
-<InShort>
-- Every optimizer defines a field of arrows. When the arrows are the slopes of some surface, we can rebuild that surface from the steps alone.
-- For heavy-ball momentum the surface is the loss blurred along the path behind the ball.
-- The blur fades as the ball slows down, so momentum still stops only at true critical points.
-</InShort>
+<Overview
+  learn={['Why gradient arrows are the normals of the loss surface', 'How to rebuild a surface from an optimizer\'s steps alone']}
+  build={['A small solver that recovers the surface momentum descends, from logged steps']}
+  fresh={['Heavy-ball momentum descends the loss blurred along its path: proved here (Proposition 1), not only observed', 'This connects momentum to smoothing methods that were studied separately']}
+/>
 
-The lead paragraph says what the post shows in two or three sentences. The "In short" card under it lists the findings a reader keeps if they stop reading here. After that the post is ordinary prose: paragraphs that each make one point, with bullet lists only where the content really is a list.
+The lead paragraph says what the post shows in two or three sentences. The overview card under it says what the reader will learn, what we build and what is new compared with the literature. After that the post is ordinary prose: paragraphs that each make one point, with bullet lists only where the content really is a list.
 
 ## Arrows are normals
 

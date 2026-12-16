@@ -11,6 +11,7 @@ import InShort from './InShort.astro';
 import Audio from './Audio.astro';
 import Plot from './Plot.astro';
 import Gist from './Gist.astro';
+import Overview from './Overview.astro';
 import Visual from '../Visual.astro';
 
-export const mdxComponents = { Formula, KeyIdea, Figure, RepoCode, Aside, Where, Theorem, Proof, InShort, Gist, Audio, Plot, Visual };
+export const mdxComponents = { Formula, KeyIdea, Figure, RepoCode, Aside, Where, Theorem, Proof, InShort, Overview, Gist, Audio, Plot, Visual };
