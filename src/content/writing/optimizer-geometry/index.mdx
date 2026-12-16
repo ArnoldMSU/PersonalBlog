@@ -219,7 +219,13 @@ This is what makes the blur safe. While the ball is fast, $\ell$ is large and it
 
 ## The same picture in 2D
 
-We use $L = \tfrac12(x^2 + 2y^2) + 0.3xy + 0.5(2 - \cos 6x - \cos 6y)$, a tilted bowl with an egg crate of 14 small wells, and $\eta = 0.02$. Twelve balls start on a circle. To rebuild the surfaces we use 30,000 random starts and drop the first $1/(1-\beta)$ steps of each run, while the ball is still speeding up.
+We use
+
+$$
+L(x, y) = \tfrac12(x^2 + 2y^2) + 0.3xy + 0.5(2 - \cos 6x - \cos 6y),
+$$
+
+a tilted bowl with an egg crate of 14 small wells, and $\eta = 0.02$. Twelve balls start on a circle. To rebuild the surfaces we use 30,000 random starts and drop the first $1/(1-\beta)$ steps of each run, while the ball is still speeding up.
 
 <Intuition2D />
 
