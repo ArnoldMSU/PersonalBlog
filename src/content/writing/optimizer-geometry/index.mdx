@@ -1,0 +1,219 @@
+---
+title: What surface does
+titleMuted: your optimizer descend?
+subtitle: Every optimizer follows the normals of some surface. We solve for that surface and find that momentum descends a blurred copy of the loss.
+excerpt: Gradient descent follows the normals of the loss. Momentum follows the normals of a blurred loss, and the blur fades as the ball slows down. We rebuild these surfaces from optimizer steps in 1D and 2D.
+category: research
+date: 2026-12-16
+cover: ./cover.png
+coverAlt: Wireframe of a loss surface that is rippled on the left and smooth on the right, with a heavy-ball path rolling to the bottom.
+tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
+---
+
+import { NormalsFig, BlurLab, Recon1D, Recon2D, Golf } from '../../../components/optgeo';
+
+<p class="lead">Gradient descent follows the normals of the loss surface. Momentum and Adam follow the normals of other surfaces. If we solve for those surfaces we can look at them, and the one for momentum turns out to be a blurred copy of the loss.</p>
+
+- All numbers and figures below come from [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry), numpy and scipy only.
+- The math that is exact is marked as a proposition. The rest is labelled as an approximation or a measurement.
+
+## Arrows are normals
+
+Gradient descent is the Euler discretization of gradient flow:
+
+$$
+\dot x = -\nabla L(x), \qquad x_{k+1} = x_k - h\,\nabla L(x_k).
+$$
+
+- The graph $z = L(x)$ has normal $n \propto (-\nabla L,\ 1)$.
+- Drop the normal onto the floor and you get $-\nabla L$, the flow direction.
+- Any optimizer gives a field of arrows: the average step $g(x) = -\mathbb E[\Delta x \mid x]/\eta$ at each point $x$, with $\eta$ the effective learning rate.
+
+<NormalsFig />
+
+The question of this post: given an optimizer's arrows $g$, which surface are they the normals of?
+
+## Solving for the surface behind the arrows
+
+We want $\Phi$ with
+
+$$
+\nabla \Phi(x) = g(x).
+$$
+
+- In 1D this is an ODE, $\Phi' = g$, so $\Phi(x) = \int_{x_0}^{x} g$. It always has a solution.
+- In 2D there are two equations for one unknown. A solution exists only if $\partial_y g_1 = \partial_x g_2$, i.e. $\operatorname{curl} g = 0$.
+- In general we take the closest surface in least squares. Its Euler–Lagrange equation is a Poisson problem:
+
+$$
+\Phi^\star = \arg\min_{\Phi} \int_\Omega \lVert \nabla\Phi - g \rVert^2
+\quad\Longleftrightarrow\quad
+\Delta \Phi = \nabla\!\cdot g \ \text{in } \Omega,\qquad \partial_\nu \Phi = g\cdot\nu \ \text{on } \partial\Omega .
+$$
+
+- What is left, $r = g - \nabla\Phi^\star$, is divergence free (Helmholtz–Hodge). We call $\lVert r\rVert / \lVert g\rVert$ the swirl: the share of the arrows that no surface explains.
+- This is the normal integration problem from photometric stereo, where a camera measures normals and we want the shape.[^ni] We borrow the solver and feed it optimizer steps instead of camera normals.
+
+On a grid it is a sparse least-squares problem with forward differences:
+
+<RepoCode path="code/optimizer-geometry/geometry.py" lines="103-132" title="geometry.py: surface from slopes" />
+
+Sanity check on the 2D loss used below: from the exact gradient the solver returns $L$ to 0.02% and swirl 0.
+
+## Small steps do not blur
+
+Backward error analysis says gradient descent with step $h$ follows the flow of a modified loss, up to $O(h^2)$ per step:[^igr]
+
+$$
+\tilde L_{\text{GD}} = L + \tfrac{h}{4}\lVert\nabla L\rVert^2, \qquad
+\tilde L_{\text{HB}} = L + \tfrac{(1+\beta)\,h}{4(1-\beta)^2}\lVert\nabla L\rVert^2 .
+$$
+
+The second one is heavy-ball momentum.[^ghosh] Both have the form $L + c\lVert\nabla L\rVert^2$.
+
+**Proposition 1.** Let $\tilde L = L + c\lVert\nabla L\rVert^2$ with $c > 0$. Every critical point of $L$ is a critical point of $\tilde L$, and every local minimum of $L$ is a local minimum of $\tilde L$.
+
+- Proof: $\nabla\tilde L = (I + 2cH)\nabla L$, which vanishes where $\nabla L$ does. Near a local minimum $x^\star$ we have $\tilde L(x) \ge L(x) \ge L(x^\star) = \tilde L(x^\star)$. ∎
+- So the first-order correction makes walls steeper and never fills a well.
+- Any blur we see comes from finite steps and long memory, beyond this expansion.
+
+## Momentum is a moving blur
+
+Heavy ball, written with effective learning rate $\eta = h/(1-\beta)$:
+
+$$
+v_{k+1} = \beta v_k + \nabla L(x_k), \qquad x_{k+1} = x_k - h\,v_{k+1}.
+$$
+
+Unrolled, the velocity is an exact average of past gradients:
+
+$$
+(1-\beta)\,v_{k+1} = \sum_{j\ge 0} (1-\beta)\beta^{j}\,\nabla L(x_{k-j}).
+$$
+
+**Proposition 2.** If the last steps lie on a line, $x_{k-j} = x_k - j s\,u$ with $\lVert u\rVert = 1$, then
+
+<Formula tex="(1-\beta)\,v_{k+1} = \nabla L_\kappa(x_k)" caption="Momentum = gradient of L blurred along the path behind the ball" />
+
+$$
+L_\kappa(x) = \sum_{j\ge0}(1-\beta)\beta^{j}\,L(x - j s\,u).
+$$
+
+- Proof: the gradient of a weighted sum of shifted copies of $L$ is the weighted sum of shifted gradients. ∎
+- In the continuum limit $L_\kappa$ is $L$ convolved with a one-sided exponential kernel, $\kappa_\ell(r) = \ell^{-1}e^{-r/\ell}$ for $r \ge 0$.
+- The blur length is the distance travelled during the memory time: $\ell = s/(-\ln\beta) \approx s/(1-\beta)$.
+- On real trajectories the path bends, so this is an approximation. Mid-flight on the 1D loss below: $(1-\beta)v = 2.419$, kernel prediction $2.434$, raw gradient $1.653$.
+
+What the kernel does to simple shapes:
+
+- Ripples: $\cos\omega x \ \mapsto\ \cos(\omega x - \varphi)/\sqrt{1+\omega^2\ell^2}$ with $\varphi = \arctan\omega\ell$. A low-pass filter with a phase lag.
+- Bowl: $\tfrac c2\lVert x\rVert^2$ has blurred gradient $c(x - \ell u)$. Its minimum sits $\ell$ ahead of the ball, which is overshoot seen as geometry.
+- Bowl plus ripples, $L = \tfrac c2 x^2 + A(1-\cos\omega x)$: the blurred loss is convex, so it has one minimum, once
+
+$$
+\ell > \frac{1}{\omega}\sqrt{\Big(\frac{A\omega^2}{c}\Big)^2 - 1}.
+$$
+
+The blur fades on its own:
+
+- Heavy ball stops only where $\nabla L(x) = 0$: a fixed point needs $v = 0$, and then $\nabla L(x) = 0$. So it stops only at true critical points of $L$.
+- As the ball slows down, $s \to 0$ and $\ell \to 0$, and the surface it follows sharpens back into $L$.
+- It is graduated optimization (blur first, sharpen later) with a schedule set by the ball's speed.[^gh]
+
+<BlurLab />
+
+Now the measured version. We run 401 balls, keep only their steps, and solve $\Phi' = g$:
+
+<Recon1D />
+
+- From GD steps the solved surface is $L$ again, wells included (two edge wells are never visited).
+- From heavy-ball steps it is one smooth bowl. The ripples are gone from the surface the ball descends.
+
+## In 2D
+
+The same experiment on $L = \tfrac12(x^2 + 2y^2) + 0.3xy + 0.5(2 - \cos 6x - \cos 6y)$, 30,000 random starts, $\eta = 0.02$.
+
+If the ball comes from all directions, the one-sided kernel averaged over directions is isotropic:
+
+$$
+K_\ell(r) = \frac{e^{-r/\ell}}{2\pi\,\ell\, r}, \qquad \int_{\mathbb R^2} K_\ell = 1, \qquad \widehat{K_\ell}(k) = \frac{1}{\sqrt{1 + \lVert k\rVert^2\ell^2}} .
+$$
+
+<Recon2D
+  panels={[
+    { key: 'L', title: 'Loss L' },
+    { key: 'gd', title: 'Solved from GD steps' },
+    { key: 'hb', title: 'Solved from heavy ball, β = 0.9' },
+    { key: 'pred0.4', title: 'Predicted: L ∗ K, ℓ = 0.4' },
+  ]}
+  cols={4}
+  caption="Fig. 4. Contours of the solved surfaces. Dots are local minima. Heavy ball keeps 3 of the 14 minima, close to the predicted blur."
+/>
+
+- GD: 15 minima, swirl 1.5% (binning noise).
+- Heavy ball: 3 minima, swirl 8%. The swirl is real: the blur points backwards along the path, so the arrows at a point depend on where the ball came from.
+
+## Blur keeps what is wide, not what is deep
+
+The claim "momentum removes small minima and keeps the global one" needs a condition.
+
+<Golf />
+
+- Blur removes features narrower than $\ell$, whatever their depth.
+- A narrow, deep global minimum (a golf hole) disappears just like a small local well.
+- The claim holds when the global minimum is the wide, low-frequency trend and the bad minima are the narrow ripples. This is close to the one-point convexity assumption under which SGD's noise blur is known to work.[^kly]
+
+## Adam: arrows without a surface
+
+Adam rescales each coordinate. With instant averaging and $\varepsilon \to 0$ its flow is sign descent:
+
+$$
+\dot x = -\operatorname{sign}\nabla L(x).
+$$
+
+- 1D: $\Phi' = \operatorname{sign} L'$. The surface is a tent of unit slopes with the same minima as $L$. Adam keeps the map of the minima and forgets the heights.
+- 2D, any diagonal preconditioner $P = \operatorname{diag}(p_1, p_2)$:
+
+$$
+\operatorname{curl}(P\nabla L) = \partial_x(p_2\,\partial_y L) - \partial_y(p_1\,\partial_x L) \ne 0 \ \text{in general}.
+$$
+
+So the arrows need not be normals of any surface. The solver gives the closest one and the swirl it leaves behind:
+
+<Recon2D
+  panels={[
+    { key: 'hb', title: 'Heavy ball, β = 0.9' },
+    { key: 'rmsprop', title: 'RMSProp (Adam, β₁ = 0)' },
+    { key: 'adam', title: 'Adam, β₁ = 0.9' },
+  ]}
+  arrows
+  cols={3}
+  caption="Fig. 6. Solved surfaces with the leftover swirl r = g − ∇Φ drawn as arrows. Same loss and starts as Fig. 4, learning rate 0.02."
+/>
+
+- RMSProp: all 15 minima kept, swirl 13%. Rescaling alone does not blur. It twists.
+- Adam: all 15 minima kept, swirl 11%. Its momentum blurs over $\ell \approx \eta/(1-\beta_1) \approx 0.2$, because Adam's step is about $\eta$ per coordinate however steep the slope is. In Fig. 4 it took $\ell \approx 0.4$ to remove most wells.
+- Because Adam's blur length is set by $\eta$ and not by the slope, it does not fade near a minimum. Learning-rate decay does that job instead.
+- Backward error analysis agrees on the direction: Adam's modified loss is $L + h\big(\tfrac{\beta_1}{1-\beta_1} - \tfrac{\beta_2}{1-\beta_2}\big)\lVert\nabla L\rVert_1$, with a negative coefficient for $\beta_1 < \beta_2$. It sharpens.[^cs]
+
+## The surfaces side by side
+
+| Optimizer | Surface it descends |
+|---|---|
+| Gradient descent | $L$, walls slightly steeper |
+| Heavy ball | $L$ blurred along the path, $\ell \approx$ step$/(1-\beta)$, fading as it stops |
+| SGD | $L$ blurred by a Gaussian of width set by the noise[^kly] |
+| Adam / RMSProp | none exactly: a tent-like surface plus swirl |
+
+## What is new here
+
+- Known: GD as Euler steps of gradient flow; modified losses from backward error analysis;[^igr][^ghosh][^cs] SGD as descent on a smoothed loss;[^kly] Gaussian homotopy;[^gh] an optimizer that rolls a ball of fixed radius to iron out small wrinkles.[^rbo]
+- We did not find written down: momentum as an exact directional blur with length = speed × memory, the threshold above, and solving for each optimizer's surface from its steps, with swirl as the test of whether a surface exists.
+
+[^ni]: Y. Quéau, J.-D. Durou, J.-F. Aujol, [Normal Integration: A Survey](https://arxiv.org/abs/1709.05940), J. Math. Imaging Vision, 2018.
+[^igr]: D. Barrett, B. Dherin, [Implicit Gradient Regularization](https://arxiv.org/abs/2009.11162), ICLR 2021.
+[^ghosh]: A. Ghosh, H. Lyu, X. Zhang, R. Wang, [Implicit regularization in heavy-ball momentum accelerated stochastic gradient descent](https://arxiv.org/abs/2302.00849), ICLR 2023.
+[^gh]: H. Mobahi, J. Fisher, [A Theoretical Analysis of Optimization by Gaussian Continuation](https://ojs.aaai.org/index.php/AAAI/article/view/9356), AAAI 2015.
+[^kly]: R. Kleinberg, Y. Li, Y. Yuan, [An Alternative View: When Does SGD Escape Local Minima?](https://proceedings.mlr.press/v80/kleinberg18a.html), ICML 2018.
+[^cs]: M. Cattaneo, B. Shigida, [How Memory in Optimization Algorithms Implicitly Modifies the Loss](https://arxiv.org/abs/2502.02132), 2025.
+[^rbo]: M. Belgoumri et al., [Rolling Ball Optimizer: Learning by ironing out loss landscape wrinkles](https://arxiv.org/abs/2505.19527), 2025.

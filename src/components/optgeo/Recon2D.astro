@@ -1,0 +1,57 @@
+---
+/** 2D contour panels: the loss, and surfaces solved from measured or predicted step fields. */
+import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
+import { scale } from './plot';
+interface Panel { key: string; title: string }
+interface Props { panels: Panel[]; caption: string; arrows?: boolean; cols?: number }
+const { panels, caption, arrows = false, cols = panels.length } = Astro.props;
+const S = 260, pad = 6;
+const [a, b] = data.extent;
+const X = scale(a, b, pad, S - pad), Y = scale(a, b, S - pad, pad);
+const all = (data as any).panels;
+const lineD = (ln: number[][]) => ln.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join('');
+---
+<figure class="rv og">
+  <div class="row" style={`--cols:${cols}`}>
+    {panels.map((p) => {
+      const d = all[p.key];
+      const n = d.minima.length;
+      return (
+        <div class="card dots white">
+          <p class="mono h">{p.title}</p>
+          <svg viewBox={`0 0 ${S} ${S}`} role="img" aria-label={`${p.title}: ${n} local minima`}>
+            <defs><marker id={`og-a-${p.key}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8z" fill="#1d1d1f" /></marker></defs>
+            <rect x={pad} y={pad} width={S - 2 * pad} height={S - 2 * pad} class="frame" />
+            {d.lines.map((ln: number[][]) => <path d={lineD(ln)} class="ct" />)}
+            {arrows && d.arrows && d.arrows.filter((_: number[], i: number) => i % 2 === 0).map(([x, y, u, v]: number[]) => {
+              const k = 7, len = Math.hypot(u, v);
+              if (len * k < 3) return null;
+              if (len * k > 14) { u *= 14 / (len * k); v *= 14 / (len * k); }
+              return <line x1={X(x)} y1={Y(y)} x2={X(x) + u * k} y2={Y(y) - v * k} class="sw" marker-end={`url(#og-a-${p.key})`} />;
+            })}
+            {d.minima.map(([x, y]: number[]) => <circle cx={X(x)} cy={Y(y)} r="3.4" class="pt" />)}
+          </svg>
+          <p class="mono s">{n} local {n === 1 ? 'minimum' : 'minima'}{d.swirl !== undefined && d.swirl > 0.0005 ? ` · swirl ${Math.round(d.swirl * 100)}%` : ''}</p>
+        </div>
+      );
+    })}
+  </div>
+  <figcaption class="mono">{caption}</figcaption>
+</figure>
+<style>
+  .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 12px; }
+  .card { border-radius: 20px; padding: 12px 8px 10px; min-width: 0; }
+  .h { margin: 0 6px 6px; font-size: 11px; color: var(--ink); }
+  .s { margin: 6px 6px 0; font-size: 10px; color: var(--ink-2); }
+  svg { display: block; width: 100%; height: auto; }
+  .frame { fill: none; stroke: rgba(29, 29, 31, .15); }
+  .ct { fill: none; stroke: rgba(29, 29, 31, .55); stroke-width: 1; }
+  .sw { stroke: #1d1d1f; stroke-width: 1.3; }
+  .pt { fill: #1d1d1f; stroke: #fff; stroke-width: 1.2; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .row { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .h { font-size: 12px; } .s { font-size: 12px; }
+  }
+</style>
