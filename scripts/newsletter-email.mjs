@@ -7,12 +7,13 @@
  * - One column, full width up to 560px, inline styles and tables only (Gmail, Outlook, Apple Mail).
  * - The figure is a PNG with its own grey dotted panel and rounded corners baked in
  *   (/og/email/<slug>.png), so it looks the same in light and dark.
- * - The button's dark fill is also set as a background-image gradient, which Gmail doesn't invert,
- *   so it stays dark with white text in both modes.
+ * - The button is an outlined pill (no fill): text and border share one colour, so whatever a
+ *   client's dark mode does to that colour, they stay readable together. A filled black pill failed
+ *   in Gmail iOS dark mode (it kept the fill but inverted the white text to dark).
  * - All important content is real text, so it reads fine with images off.
  *
  * Use Buttondown's "Classic" template: it adds only the unsubscribe footer around this.
- * Its link colour (the accent) overrides <a> colours, so the button text colour sits on an inner span.
+ * Its link colour (the accent) overrides <a> colours, so the button text colour also sits on an inner span.
  */
 
 const INK = '#1d1d1f';
@@ -66,8 +67,8 @@ ${lead ? `<tr><td style="padding:0 0 24px 0;font-family:${SANS};font-size:17px;l
 
 <tr><td style="padding:4px 0 36px 0;">
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
-    <tr><td align="center" bgcolor="${INK}" style="border-radius:999px;border:1px solid ${INK};background-color:${INK};background-image:linear-gradient(${INK},${INK});">
-      <a href="${url}" style="display:inline-block;padding:15px 30px;font-family:${SANS};font-size:16px;line-height:1;font-weight:500;color:#ffffff;text-decoration:none;border-radius:999px;white-space:nowrap;"><span style="color:#ffffff;">Read the post &rarr;</span></a>
+    <tr><td align="center" style="border-radius:999px;border:2px solid ${INK};">
+      <a href="${url}" style="display:inline-block;padding:14px 28px;font-family:${SANS};font-size:16px;line-height:1;font-weight:500;color:${INK};text-decoration:none;border-radius:999px;white-space:nowrap;"><span style="color:${INK};">Read the post &rarr;</span></a>
     </td></tr>
   </table>
 </td></tr>
