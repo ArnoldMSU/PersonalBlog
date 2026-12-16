@@ -1,9 +1,9 @@
 """Core of codecflow: a codec is a chain of stages that share named streams.
 
-Encoding runs the stages left to right. Every stage reads streams from a shared
-context and writes new ones; stages that put something on the wire declare it as a
-`Param` with a quantizer, and those params form the bitstream. Decoding starts from
-the dequantized params alone and runs the stages' `synthesize` right to left.
+Encoding runs the stages left to right. Every stage reads streams from a shared context
+and writes new ones; stages that put something on the wire declare it as a `Param` with a
+quantizer, and those params form the bitstream. Decoding starts from the dequantized
+params alone and runs the stages' `synthesize` right to left.
 
     codec = (Frames(180) >> LPC(10, quant=LAR(...)) >> Pitch(quant=...)
              >> Gain(...) >> Excitation())
@@ -36,7 +36,8 @@ class Quantizer:
 @dataclass
 class Param:
     """A stream that goes on the wire: one value (or vector) per frame, with its
-    quantizer."""
+    quantizer.
+    """
 
     name: str
     quant: Quantizer | None  # None = sent as is (used for "ideal" baselines)
@@ -45,7 +46,8 @@ class Param:
 
 class Context(dict):
     """Named streams shared by stages (signal, frames, coefficients, ...). Also carries
-    settings."""
+    settings.
+    """
 
     def __init__(self, rate: int, **kw):
         super().__init__(**kw)
@@ -111,8 +113,7 @@ class Result:
 
 
 class Codec:
-    """A chain of stages. Build with `>>` or Codec([...]); swap a stage with
-    .replace()."""
+    """Stages in a chain. Build: `>>` or Codec([...]); swap one: .replace()."""
 
     def __init__(self, stages: list[Stage], name: str = ""):
         self.stages = list(stages)
@@ -126,7 +127,8 @@ class Codec:
 
     def replace(self, kind: type, new: Stage) -> Codec:
         """Same codec with the first stage of type `kind` replaced, e.g. a different
-        excitation."""
+        excitation.
+        """
         stages = list(self.stages)
         i = next(i for i, s in enumerate(stages) if isinstance(s, kind))
         stages[i] = new
@@ -154,8 +156,7 @@ class Codec:
     def decode_streams(
         self, wire: dict[str, np.ndarray], rate: int, n_samples: int
     ) -> Context:
-        """Like decode, but returns every decoder-side stream (excitation, frames,
-        ...)."""
+        """Like decode, but returns every decoder-side stream (excitation, frames)."""
         ctx = Context(rate, n_samples=n_samples)
         for p in self.params():
             ctx[p.name] = p.quant.decode(wire[p.name]) if p.quant else wire[p.name]

@@ -60,16 +60,13 @@ def transform(kbps: float, noise_fill: bool = True) -> Codec:
     )
 
 
+# 22.5 ms frames; the vocal tract in 41 bits; the source coded in a closed loop
+# (pitch lag, gain, 2 bits per sample).
 hybrid = (
     PreEmphasis(0.9375)
-    >> Frames(180)  # 22.5 ms frames
-    >> LPC(10, quant=lar, gamma=0.9)  # the vocal tract: 41 bits
-    >> ResidualCoder(
-        lar,
-        bits=2,
-        subframes=4,  # the source, coded in a closed loop:
-        gain_quant=LogUniform(5, 1e-4, 1.0),
-    )  # pitch lag, gain, 2 bits per sample
+    >> Frames(180)
+    >> LPC(10, quant=lar, gamma=0.9)
+    >> ResidualCoder(lar, bits=2, subframes=4, gain_quant=LogUniform(5, 1e-4, 1.0))
 ).named("LPC + coded residual")
 hybrid3 = hybrid.replace(
     ResidualCoder,
@@ -231,10 +228,10 @@ def pipelines():
     st = codec.stages[0]
     frame = (w0 + 120) // 160 + 1
     X = np.abs(res.streams["shape"][frame])
-    win_, C = st._mdct_mats()
+    win_, C = st.mdct_mats()
     xp = np.pad(x, (160, 160 * (len(res.streams["band_db"])) - len(x)))
     Xtrue = np.abs(C @ (win_ * xp[frame * 160 : frame * 160 + 320]))
-    bits = st._alloc(res.streams["band_db"][frame], np.diff(st._edges), st._budget(SR))
+    bits = st.alloc(res.streams["band_db"][frame], np.diff(st.edges), st.budget(SR))
     db = lambda v: r(
         np.clip(20 * np.log10(v / (Xtrue.max() + 1e-12) + 1e-9) + 60, 0, 60) / 60, 3
     )
@@ -261,7 +258,7 @@ def pipelines():
                 "note": "loud bands get more",
                 "plot": {
                     "kind": "bars",
-                    "v": r(np.repeat(bits, np.diff(st._edges)) / 7, 3),
+                    "v": r(np.repeat(bits, np.diff(st.edges)) / 7, 3),
                     "steps": True,
                 },
             },

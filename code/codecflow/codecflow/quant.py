@@ -9,7 +9,8 @@ from .core import Quantizer
 
 class Uniform(Quantizer):
     """2**bits evenly spaced levels on [lo, hi] (midrise: the ends are levels' cell
-    edges)."""
+    edges).
+    """
 
     def __init__(self, bits: int, lo: float = -1.0, hi: float = 1.0):
         self.bits, self.lo, self.hi = bits, lo, hi
@@ -31,7 +32,8 @@ class Uniform(Quantizer):
 
 class MuLaw(Quantizer):
     """Telephone μ-law (G.711 style): uniform in the compressed domain
-    F(x)=sgn(x)ln(1+μ|x|)/ln(1+μ)."""
+    F(x)=sgn(x)ln(1+μ|x|)/ln(1+μ).
+    """
 
     def __init__(self, bits: int = 8, mu: float = 255.0):
         self.bits, self.mu, self.__u = bits, mu, Uniform(bits)
@@ -52,7 +54,8 @@ class MuLaw(Quantizer):
 
 class LogUniform(Quantizer):
     """Uniform in log scale on [lo, hi]. With zero=True, index 0 is reserved for exactly 0
-    (used for pitch: 0 means 'unvoiced')."""
+    (used for pitch: 0 means 'unvoiced').
+    """
 
     def __init__(self, bits: int, lo: float, hi: float, zero: bool = False):
         self.bits, self.lo, self.hi, self.zero = bits, lo, hi, zero
@@ -81,9 +84,9 @@ class LogUniform(Quantizer):
 
 class LAR(Quantizer):
     """Reflection coefficients k_i quantized as log-area ratios g_i =
-    log((1+k_i)/(1-k_i)),
-    with its own bit budget per coefficient (LPC-10 style: more bits for the first
-    ones)."""
+    log((1+k_i)/(1-k_i)), with its own bit budget per coefficient (LPC-10 style: more bits
+    for the first ones).
+    """
 
     def __init__(self, bits: list[int], span: float = 4.0):
         self.bit_list, self.span = list(bits), span

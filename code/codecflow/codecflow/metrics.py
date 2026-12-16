@@ -22,7 +22,8 @@ def segsnr(x, y, frame=256, lo=-10.0, hi=35.0) -> float:
 
 def log_spectral_distance(x, y, rate, n_fft=512) -> float:
     """RMS difference of log power spectra (dB), averaged over frames. Works for vocoders
-    too."""
+    too.
+    """
     from scipy.signal import stft
 
     n = min(len(x), len(y))

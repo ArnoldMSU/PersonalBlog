@@ -28,7 +28,8 @@ def _midrise(u, bits, step):
 # --------------------------------------------------------------------------------------
 class PreEmphasis(Stage):
     """y_n = x_n - α x_{n-1}: tilts the spectrum up so LPC fits the formants, not the
-    slope."""
+    slope.
+    """
 
     def __init__(self, alpha: float = 0.9375):
         self.alpha = alpha
@@ -42,7 +43,8 @@ class PreEmphasis(Stage):
 
 class Frames(Stage):
     """Cuts the signal into frames of `size` samples (analysis looks at a longer
-    `window`)."""
+    `window`).
+    """
 
     def __init__(self, size: int = 180, window: int | None = None):
         self.size, self.window = size, window or int(1.5 * size)
@@ -61,25 +63,22 @@ class Frames(Stage):
 
 class LPC(Stage):
     """Linear prediction s_n ≈ Σ a_k s_{n-k}. Sends reflection coefficients `k` (stable
-    after
-    quantization); the decoder filters the excitation through 1/A(z) with state kept
-    across frames."""
+    after quantization); the decoder filters the excitation through 1/A(z) with state kept
+    across frames.
+    """
 
     def __init__(
         self, order: int = 10, quant: Quantizer | None = None, gamma: float = 1.0
     ):
-        self.order, self.quant, self.gamma = (
-            order,
-            quant,
-            gamma,
-        )  # gamma < 1 widens formants a little
+        self.order = order
+        self.quant = quant
+        self.gamma = gamma  # gamma < 1 widens formants a little
 
     def params(self):
         return [Param("k", self.quant)]
 
     def coeffs(self, k):
-        """Predictor a_k from reflection coefficients, with bandwidth expansion a_k
-        γ^k."""
+        """Predictor a_k from reflection coefficients, bandwidth-expanded: a_k γ^k."""
         return dsp.k_to_a(k) * self.gamma ** np.arange(1, len(k) + 1)
 
     def analyze(self, ctx: Context):
@@ -116,7 +115,10 @@ class Pitch(Stage):
     def __init__(
         self, fmin=60.0, fmax=400.0, threshold=0.3, quant: Quantizer | None = None
     ):
-        self.fmin, self.fmax, self.threshold, self.quant = fmin, fmax, threshold, quant
+        self.fmin = fmin
+        self.fmax = fmax
+        self.threshold = threshold
+        self.quant = quant
 
     def params(self):
         return [Param("f0", self.quant)]
@@ -157,11 +159,10 @@ class Excitation(Stage):
     """Decoder-side source: pulses at F0 for voiced frames, white noise for unvoiced ones,
     scaled to unit power, times `gain`. Sends nothing.
 
-    kind="auto"  pulses or noise from the sent f0 (classic LPC vocoder)
-    kind="noise" always noise ("whisper")
-    kind="pulse" always pulses at `f0` Hz, ignoring the sent pitch ("robot")
-    source=array any signal as the source (e.g. a buzz or an instrument), whitened
-    per frame
+    kind="auto"  pulses or noise from the sent f0 (classic LPC vocoder) kind="noise"
+    always noise ("whisper") kind="pulse" always pulses at `f0` Hz, ignoring the sent
+    pitch ("robot") source=array any signal as the source (e.g. a buzz or an instrument),
+    whitened per frame
     """
 
     def __init__(
@@ -171,7 +172,9 @@ class Excitation(Stage):
         source: np.ndarray | None = None,
         seed: int = 0,
     ):
-        self.kind, self.f0, self.seed = kind, f0, seed
+        self.kind = kind
+        self.f0 = f0
+        self.seed = seed
         self.__source = source
 
     def synthesize(self, ctx: Context):
@@ -210,7 +213,8 @@ class Excitation(Stage):
 
 class Sync(Stage):
     """Frame sync bit(s): costs bits, carries nothing. Kept to match LPC-10's 54-bit
-    frame."""
+    frame.
+    """
 
     def __init__(self, bits: int = 1):
         self.bits = bits
@@ -241,17 +245,11 @@ class PCM(Stage):
         ctx["frames"] = ctx["samples"]
 
 
-# ----------------------------------------------------------------------------------------
-# --
-# The hybrid, waveform and transform families.
-# ----------------------------------------------------------------------------------------
-# --
-
-
 class ADPCM(Stage):
     """Waveform coder with prediction: send the quantized *difference* from a prediction
-    of the next sample, with a step size that adapts to loudness (IMA ADPCM rules).
-    4 bits per sample at 8 kHz = 32 kbps."""
+    of the next sample, with a step size that adapts to loudness (IMA ADPCM rules). 4 bits
+    per sample at 8 kHz = 32 kbps.
+    """
 
     STEPS = np.round(7 * 1.1 ** np.arange(89)).astype(int)
     INDEX = [-1, -1, -1, -1, 2, 4, 6, 8]
@@ -302,13 +300,12 @@ class ADPCM(Stage):
 class NoiseShapedPCM(Stage):
     """Adaptive PCM with noise shaping (sigma-delta style error feedback).
 
-    Per frame: scale σ = RMS (sent), samples quantized with b bits. The encoder
-    feeds the past
-    output errors r = ŷ − x back through the frame's LPC filter, so that
+    Per frame: scale σ = RMS (sent), samples quantized with b bits. The encoder feeds the
+    past output errors r = ŷ − x back through the frame's LPC filter, so that
         R(z) = Q(z) / A(z/γ):
     the quantization noise takes the shape of the speech envelope and hides under the
-    formants.
-    The filter lives only in the encoder, so shaping costs no bits. γ = 0 is plain PCM.
+    formants. The filter lives only in the encoder, so shaping costs no bits. γ = 0 is
+    plain PCM.
     """
 
     def __init__(
@@ -319,13 +316,11 @@ class NoiseShapedPCM(Stage):
         gamma: float = 0.9,
         scale_quant: Quantizer | None = None,
     ):
-        self.bits, self.frame, self.order, self.gamma, self.scale_quant = (
-            bits,
-            frame,
-            order,
-            gamma,
-            scale_quant,
-        )
+        self.bits = bits
+        self.frame = frame
+        self.order = order
+        self.gamma = gamma
+        self.scale_quant = scale_quant
 
     def params(self):
         return [Param("scale", self.scale_quant), Param("pcm", None)]
@@ -392,13 +387,11 @@ class ResidualCoder(Stage):
         gain_quant: Quantizer | None = None,
         ltp: bool = True,
     ):
-        self.lpc_quant, self.bits, self.subframes, self.gain_quant, self.ltp = (
-            lpc_quant,
-            bits,
-            subframes,
-            gain_quant,
-            ltp,
-        )
+        self.lpc_quant = lpc_quant
+        self.bits = bits
+        self.subframes = subframes
+        self.gain_quant = gain_quant
+        self.ltp = ltp
         pos = np.array(self.LEVELS[bits])
         self.__levels = np.r_[-pos[::-1], pos]
 
@@ -524,9 +517,9 @@ class MDCTCoder(Stage):
     """Transform coder: MDCT (sine window, 50 % overlap), coefficients grouped in bands.
 
     Per frame it sends each band's log energy (`band_db`, 1.5 dB steps) and the band
-    shapes, with bits given to bands by reverse water-filling: a band gets
-    ½·log2(energy / θ) bits per coefficient, θ chosen to fit `bits_per_frame`.
-    Bands that get 0 bits are filled with noise at their energy.
+    shapes, with bits given to bands by reverse water-filling: a band gets ½·log2(energy /
+    θ) bits per coefficient, θ chosen to fit `bits_per_frame`. Bands that get 0 bits are
+    filled with noise at their energy.
     """
 
     def __init__(
@@ -537,13 +530,11 @@ class MDCTCoder(Stage):
         seed: int = 0,
         noise_fill: bool = True,
     ):
-        self.hop, self.kbps, self.max_bits, self.seed, self.noise_fill = (
-            hop,
-            kbps,
-            max_bits,
-            seed,
-            noise_fill,
-        )
+        self.hop = hop
+        self.kbps = kbps
+        self.max_bits = max_bits
+        self.seed = seed
+        self.noise_fill = noise_fill
         edges = [
             0,
             4,
@@ -566,22 +557,22 @@ class MDCTCoder(Stage):
             136,
             160,
         ]
-        self.__edges = [int(e * hop / 160) for e in edges]
+        self.edges = [int(e * hop / 160) for e in edges]
 
     def params(self):
         return [
-            Param("band_db", None, bits_per_frame=5 * (len(self.__edges) - 1)),
+            Param("band_db", None, bits_per_frame=5 * (len(self.edges) - 1)),
             Param("shape", None, bits_per_frame=0),
         ]
 
     def wire_bits(self, name, streams):
-        bands = len(self.__edges) - 1
-        return 5 * bands if name == "band_db" else self.__budget(streams.rate)
+        bands = len(self.edges) - 1
+        return 5 * bands if name == "band_db" else self.budget(streams.rate)
 
-    def __budget(self, rate):
-        return int(self.kbps * 1000 * self.hop / rate) - 5 * (len(self.__edges) - 1)
+    def budget(self, rate):
+        return int(self.kbps * 1000 * self.hop / rate) - 5 * (len(self.edges) - 1)
 
-    def __mdct_mats(self):
+    def mdct_mats(self):
         N = self.hop
         n, k = np.arange(2 * N), np.arange(N)
         win = np.sin(np.pi * (n + 0.5) / (2 * N))
@@ -590,7 +581,7 @@ class MDCTCoder(Stage):
         )
         return win, C
 
-    def __alloc(self, e_db, widths, budget):
+    def alloc(self, e_db, widths, budget):
         lo, hi = -200.0, 60.0
         for _ in range(40):
             th = (lo + hi) / 2
@@ -603,24 +594,24 @@ class MDCTCoder(Stage):
 
     def analyze(self, ctx: Context):
         x, N = ctx["signal"], self.hop
-        win, C = self.__mdct_mats()
+        win, C = self.mdct_mats()
         count = int(np.ceil(len(x) / N)) + 1
         xp = np.pad(x, (N, count * N - len(x)))
-        budget = self.__budget(ctx.rate)
-        widths = np.diff(self.__edges)
+        budget = self.budget(ctx.rate)
+        widths = np.diff(self.edges)
         dbs, shapes = [], []
         for i in range(count):
             X = C @ (win * xp[i * N : i * N + 2 * N])
             e = np.array(
                 [
                     np.sqrt(np.mean(X[a:b] ** 2)) + 1e-9
-                    for a, b in zip(self.__edges[:-1], self.__edges[1:])
+                    for a, b in zip(self.edges[:-1], self.edges[1:])
                 ]
             )
             e_db = np.round(20 * np.log10(e) / 1.5) * 1.5
-            bits = self.__alloc(e_db, widths, budget)
+            bits = self.alloc(e_db, widths, budget)
             q = np.zeros(N)
-            for j, (a, b) in enumerate(zip(self.__edges[:-1], self.__edges[1:])):
+            for j, (a, b) in enumerate(zip(self.edges[:-1], self.edges[1:])):
                 if bits[j] == 0:
                     continue
                 g = 10 ** (e_db[j] / 20)
@@ -639,16 +630,16 @@ class MDCTCoder(Stage):
 
     def synthesize(self, ctx: Context):
         N = self.hop
-        win, C = self.__mdct_mats()
+        win, C = self.mdct_mats()
         rng = np.random.default_rng(self.seed)
-        widths = np.diff(self.__edges)
-        budget = self.__budget(ctx.rate)
+        widths = np.diff(self.edges)
+        budget = self.budget(ctx.rate)
         count = len(ctx["band_db"])
         y = np.zeros((count + 1) * N)
         for i, (e_db, q) in enumerate(zip(ctx["band_db"], ctx["shape"])):
-            bits = self.__alloc(e_db, widths, budget)
+            bits = self.alloc(e_db, widths, budget)
             X = q.copy()
-            for j, (a, b) in enumerate(zip(self.__edges[:-1], self.__edges[1:])):
+            for j, (a, b) in enumerate(zip(self.edges[:-1], self.edges[1:])):
                 if bits[j] == 0 and self.noise_fill:  # noise filling
                     X[a:b] = rng.standard_normal(b - a) * 10 ** (e_db[j] / 20) * 0.7
             y[i * N : i * N + 2 * N] += win * (C.T @ X)
@@ -659,15 +650,12 @@ class DCTLPC(Stage):
     """The vocal tract applied in the DCT domain (our 2023 idea; TCX in AMR-WB+ works the
     same way).
 
-    Each MDCT frame X is divided by the LPC envelope E_k = 1/|A(e^{jω_k})| sampled
-    at the bin
-    frequencies. What is left, U = X / (g E), is flat ("whitened") and is quantized
-    bin by bin.
-    The decoder knows E and g, so it can recompute how many bits each bin got: bins under
-    a loud
-    formant get more, bins in a valley get none and are filled with noise at the envelope
-    level.
-    Sends: reflection coefficients `k`, a gain `g` and the bins `u`.
+    Each MDCT frame X is divided by the LPC envelope E_k = 1/|A(e^{jω_k})| sampled at the
+    bin frequencies. What is left, U = X / (g E), is flat ("whitened") and is quantized
+    bin by bin. The decoder knows E and g, so it can recompute how many bits each bin got:
+    bins under a loud formant get more, bins in a valley get none and are filled with
+    noise at the envelope level. Sends: reflection coefficients `k`, a gain `g` and the
+    bins `u`.
     """
 
     def __init__(
@@ -682,19 +670,15 @@ class DCTLPC(Stage):
         noise_fill: float = 0.5,
         seed: int = 0,
     ):
-        self.hop, self.kbps, self.order, self.lpc_quant, self.gain_quant = (
-            hop,
-            kbps,
-            order,
-            lpc_quant,
-            gain_quant,
-        )
-        self.shape, self.max_bits, self.noise_fill, self.seed = (
-            shape,
-            max_bits,
-            noise_fill,
-            seed,
-        )
+        self.hop = hop
+        self.kbps = kbps
+        self.order = order
+        self.lpc_quant = lpc_quant
+        self.gain_quant = gain_quant
+        self.shape = shape
+        self.max_bits = max_bits
+        self.noise_fill = noise_fill
+        self.seed = seed
 
     def params(self):
         return [Param("k", self.lpc_quant), Param("g", self.gain_quant), Param("u", None)]
@@ -704,13 +688,13 @@ class DCTLPC(Stage):
             return self.lpc_quant.total_bits(self.order)
         if name == "g":
             return self.gain_quant.bits
-        return self.__budget(streams.rate)
+        return self.budget(streams.rate)
 
-    def __budget(self, rate):
+    def budget(self, rate):
         side = self.lpc_quant.total_bits(self.order) + self.gain_quant.bits
         return int(self.kbps * 1000 * self.hop / rate) - side
 
-    def __mdct(self):
+    def mdct(self):
         N = self.hop
         n, k = np.arange(2 * N), np.arange(N)
         win = np.sin(np.pi * (n + 0.5) / (2 * N))
@@ -726,9 +710,10 @@ class DCTLPC(Stage):
         A = 1 - np.exp(-1j * np.outer(w, np.arange(1, len(a) + 1))) @ a
         return 1 / np.abs(A)
 
-    def __alloc(self, E, budget):
+    def alloc(self, E, budget):
         """Water-filling on shape·log2 E: bits_k = round(shape·log2 E_k − θ), θ fits the
-        budget."""
+        budget.
+        """
         level = self.shape * np.log2(E)
         lo, hi = level.min() - self.max_bits - 1, level.max() + 1
         for _ in range(40):
@@ -739,10 +724,10 @@ class DCTLPC(Stage):
 
     def analyze(self, ctx: Context):
         x, N = ctx["signal"], self.hop
-        win, C = self.__mdct()
+        win, C = self.mdct()
         count = int(np.ceil(len(x) / N)) + 1
         xp = np.pad(x, (N, count * N - len(x)))
-        budget = self.__budget(ctx.rate)
+        budget = self.budget(ctx.rate)
         ks, gs, us, envs = [], [], [], []
         for i in range(count):
             seg = win * xp[i * N : i * N + 2 * N]
@@ -752,15 +737,14 @@ class DCTLPC(Stage):
                 -0.5 * (2 * np.pi * 60 / ctx.rate * np.arange(self.order + 1)) ** 2
             )
             _, k, _ = dsp.levinson(r, self.order)
-            k = self.lpc_quant.decode(self.lpc_quant.encode(k[None]))[
-                0
-            ]  # the decoder's envelope
+            # quantize now, so the encoder works with the decoder's envelope
+            k = self.lpc_quant.decode(self.lpc_quant.encode(k[None]))[0]
             E = self.envelope(k)
             X = C @ seg
             U = X / E
             g = np.sqrt(np.mean(U**2)) + 1e-9
             g = self.gain_quant.decode(self.gain_quant.encode(np.array([g])))[0]
-            bits = self.__alloc(E, budget)
+            bits = self.alloc(E, budget)
             q = np.zeros(N)
             for b in range(1, self.max_bits + 1):
                 m = bits == b
@@ -771,14 +755,14 @@ class DCTLPC(Stage):
 
     def synthesize(self, ctx: Context):
         N = self.hop
-        win, C = self.__mdct()
+        win, C = self.mdct()
         rng = np.random.default_rng(self.seed)
-        budget = self.__budget(ctx.rate)
+        budget = self.budget(ctx.rate)
         count = len(ctx["g"])
         y = np.zeros((count + 1) * N)
         for i, (k, g, q) in enumerate(zip(ctx["k"], np.ravel(ctx["g"]), ctx["u"])):
             E = self.envelope(k)
-            bits = self.__alloc(E, budget)
+            bits = self.alloc(E, budget)
             U = q.copy()
             hole = bits == 0
             U[hole] = rng.standard_normal(hole.sum()) * self.noise_fill
@@ -791,12 +775,13 @@ class DCTLPC(Stage):
 # --------------------------------------------------------------------------------------
 class Wavelet(Stage):
     """Splits the signal into octave bands with a `levels`-deep wavelet tree (db5 by
-    default):
-    at 8 kHz and 3 levels, 0–0.5, 0.5–1, 1–2 and 2–4 kHz. Writes `bands`, low band
-    first."""
+    default): at 8 kHz and 3 levels, 0–0.5, 0.5–1, 1–2 and 2–4 kHz. Writes `bands`, low
+    band first.
+    """
 
     def __init__(self, wavelet: str = "db5", levels: int = 3):
-        self.wavelet, self.levels = wavelet, levels
+        self.wavelet = wavelet
+        self.levels = levels
 
     def analyze(self, ctx: Context):
         import pywt
@@ -819,17 +804,14 @@ class AdaptiveDelta(Stage):
     """Adaptive quantization of wavelet bands, built on our closed-loop delta quantizer
     (garch `AdaptiveDeltaQuantizer`).
 
-    Per frame and band the encoder sends a scale σ (5 bits, log): the RMS of the
-    band, or of its
-    first differences in "delta" mode. Then every sample is coded with b bits:
+    Per frame and band the encoder sends a scale σ (5 bits, log): the RMS of the band, or
+    of its first differences in "delta" mode. Then every sample is coded with b bits:
         pcm:    d_n = Q_b(x_n/σ)
         delta:  d_n = Q_b(x_n/σ − x̂_{n−1}),  x̂_n = x̂_{n−1} + d_n   (decoder = running sum)
-    With `budget` set, b is chosen per frame and band from the scales (which the
-    decoder has):
-    b_j = round(log2 σ_j + w_j − θ), θ fitted to the budget. Loud bands get more
-    bits, quiet
-    bands none (sent as noise at σ). `shaping` adds error feedback (sigma-delta
-    noise shaping).
+    With `budget` set, b is chosen per frame and band from the scales (which the decoder
+    has): b_j = round(log2 σ_j + w_j − θ), θ fitted to the budget. Loud bands get more
+    bits, quiet bands none (sent as noise at σ). `shaping` adds error feedback (sigma-
+    delta noise shaping).
     """
 
     def __init__(
@@ -844,17 +826,13 @@ class AdaptiveDelta(Stage):
         shaping=None,
         seed: int = 0,
     ):
-        self.bits, self.budget, self.frame, self.modes = (
-            tuple(bits),
-            budget,
-            frame,
-            tuple(modes),
-        )
-        self.weights, self.max_bits, self.scale_quant = (
-            np.array(weights, float),
-            max_bits,
-            scale_quant,
-        )
+        self.bits = tuple(bits)
+        self.budget = budget
+        self.frame = frame
+        self.modes = tuple(modes)
+        self.weights = np.array(weights, float)
+        self.max_bits = max_bits
+        self.scale_quant = scale_quant
         self.shaping, self.seed = (
             shaping,
             seed,
@@ -886,7 +864,8 @@ class AdaptiveDelta(Stage):
     @staticmethod
     def __quantize(xt, b, mode, h):
         """Closed loop: each step sees the decoder's own reconstruction (and, with h, past
-        errors)."""
+        errors).
+        """
         step, top = GAUSS_STEP[b], 2 ** (b - 1)
         out, prev, err = np.zeros_like(xt), 0.0, np.zeros(len(h) if h else 0)
         for n in range(len(xt)):

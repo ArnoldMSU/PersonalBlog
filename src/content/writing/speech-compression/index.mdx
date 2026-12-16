@@ -1,7 +1,7 @@
 ---
 title: Speech compression
 titleMuted: from a vocal tract to a neural codec in the browser
-subtitle: Classic codecs you can hear stage by stage, a neural codec trained on TheStage AI, and a call app that runs it.
+subtitle: Classic codecs built one stage at a time in Python, with audio at every step. Later parts add a neural codec trained on TheStage AI and a call app that runs it.
 excerpt: How speech codecs work, built one stage at a time in Python, with audio at every step. From 64 kbps telephone PCM to 2.4 kbps vocoders, and on to a neural codec.
 category: research
 date: 2026-12-16
@@ -10,134 +10,299 @@ coverCaption: Fig. 1 — Speech spectra over time. Harmonics ride on the vocal-t
 tags: [Speech compression, Signal processing, Codecs]
 ---
 
-import { T, CodecPipeline, SourceSwap, LanguageGrid, FrameViews, Spectrogram, SourceFilter, VowelSynth, CodecTable } from '../../../components/speech';
+import { CodecPipeline, SourceSwap, LanguageGrid, FrameViews, Spectrogram, SourceFilter, VowelSynth, CodecTable, SigmaDelta } from '../../../components/speech';
 import audio from './data/audio.json';
+import coders from './data/coders.json';
 import frames from './data/frames.json';
 import spec from './data/spectrogram.json';
 import specImg from './data/spectrogram.png';
 
-<p class="lead">A second of telephone speech is 64,000 bits. Codecs send the same second in 2,000 to 20,000 bits. This write-up builds them one stage at a time, so you can hear what each stage does.</p>
+export const table = [...audio.table, ...coders.table].sort((a, b) => b.kbps - a.kbps);
+export const sd = coders.sigma_delta.curves;
+export const lg = (p) => p.map(([n]) => Math.log2(n));
+export const spectra = coders.dct_lpc.spectra;
 
-- Four families of classic codecs, each at the lowest bitrate where it still sounds good.
-- Later sections: CELP and its post-filters, wavelets with an adaptive quantizer, a neural codec trained on TheStage AI, and a browser call app.
-- Every codec is a few lines in one small Python framework. All code is in the repo.
+<p class="lead">A second of telephone speech is 64,000 bits. Speech codecs send the same second in 2,000 to 30,000 bits. This write-up builds them one stage at a time in a small Python framework, so you can hear what each stage does to the sound.</p>
 
-<CodecTable rows={audio.table} caption="Measured on four LibriTTS-R sentences, 8 kHz. Tap a column name for what it measures, tap again to sort." />
+<InShort>
+- Every classic codec splits speech into a slowly changing vocal tract and a fast source. The families differ in how much of the source they send.
+- Adaptive quantization and prediction take plain 64 kbps PCM down to 26–32 kbps with no knowledge of speech beyond its loudness.
+- Putting the vocal-tract envelope into the frequency domain gives a transform coder at 20 kbps whose noise follows the formants. This is the representation our neural codec starts from.
+- Sigma-delta trades bits for samples: one bit per sample, 64× oversampled, reaches PESQ 4.46. Its error bound is proved below in a few lines.
+</InShort>
 
-## The framework
+The table lists every codec in this part, each at the lowest bitrate where it still sounds good. Quality is measured with PESQ (1 to 4.5)[^pesq] and STOI (0 to 1)[^stoi] on four English sentences from LibriTTS-R[^libritts], at 8 kHz.
 
-Every codec here is a chain of stages written with `>>`.
+<CodecTable rows={table} caption="Tap a column name for what it measures, tap again to sort." />
 
-- A stage has two halves. `analyze` runs in the encoder, `synthesize` in the decoder.
-- Stages share named streams: `frames`, `k`, `f0`, `residual`.
-- A stage that sends something declares a `Param` with a quantizer. Those params are the bitstream.
-- The decoder sees only the dequantized params and runs the stages right to left.
-- Running a codec gives the audio and a bit table, so every bitrate in this post is counted, not estimated.
+## Every codec is a chain of stages
 
-<RepoCode path="code/codecflow/codecflow/stages.py" lines="175-188" title="A whole stage: 8-bit PCM" />
+All codecs in this post are written in one framework, `codecflow`, of about a thousand lines. A codec is a chain of stages joined with `>>`. Each stage has an encoder half (`analyze`) and a decoder half (`synthesize`), and the stages share named streams such as `frames`, `k` or `residual`. A stage that puts something on the wire declares it as a `Param` with a quantizer; these params together are the bitstream. The decoder sees only the dequantized params and runs the stages right to left, so it cannot cheat by reading the input.
 
-Swapping one stage makes a new codec: `vocoder.replace(Excitation, Excitation("noise"))` turns it into a whisper.
+Running a codec returns the decoded audio and a table of bits per stream. Every bitrate in this post is counted from that table. Here is a complete stage, 8-bit PCM:
+
+<RepoCode path="code/codecflow/codecflow/stages.py" lines="232-245" title="A whole stage: PCM" />
+
+Swapping one stage makes a new codec. `vocoder.replace(Excitation, Excitation("noise"))` turns the vocoder of the last section into a whisper.
 
 ## What a voice is made of
 
+Fig. 2 shows one 32 ms frame of a vowel in three views. In time it repeats: each repeat is one puff of air through the vocal folds, and the repeat rate is the fundamental frequency $F_0$. In the spectrum the repetition becomes a comb of harmonics at multiples of $F_0$. An /s/ does not repeat, so its spectrum is noise with no comb. Every spectrum, voiced or not, follows a smooth curve (black): the resonances of the vocal tract, whose peaks are called formants.
+
 <FrameViews data={frames} caption="Fig. 2 — One 32 ms frame: the wave, its spectrum with the LPC envelope, and its DCT." />
 
-- Vowels repeat. Each repeat is one puff of air through the vocal folds; the rate is the <T id="f0" />.
-- In the spectrum, repetition becomes a comb of <T id="harm" />.
-- An /s/ doesn't repeat: <T id="unvoiced" /> noise, no comb.
-- Every spectrum follows a smooth curve (black). That curve is the vocal tract, and its peaks are the <T id="formant" />.
+The two parts move independently, which you can hear in Fig. 3. The pitch slider moves the comb and the vowel stays; the vowel buttons move the curve and the pitch stays.
 
 <VowelSynth />
 
-- The pitch slider moves the comb. The vowel stays.
-- The vowel buttons move the curve. The pitch stays.
-
 ### Source and filter
+
+This separation is the source–filter model[^fant]. The source $e_n$ is a pulse train for voiced sounds and noise for unvoiced ones, and the vocal tract is an all-pole filter:
+
+<Where items={{ 'e_n': 'the source: pulses every $T_0$ samples, or noise', 'A(z)': 'the vocal tract, an all-pole filter', 'a_k': 'its $p$ coefficients; $p = 10$ at 8 kHz', 'G': 'gain' }} />
+
+$$
+S(z) = \frac{G}{A(z)}\,E(z), \qquad A(z) = 1 - \sum_{k=1}^{p} a_k z^{-k}
+$$
 
 <SourceFilter />
 
-<Formula tex="S(z) = \frac{G}{A(z)}\,E(z), \qquad A(z) = 1 - \sum_{k=1}^{p} a_k z^{-k}" caption="Speech = gain × source through an all-pole vocal tract" />
+The filter changes slowly, about every 20 ms, so codecs send it once per frame. Fig. 4 shows a whole sentence: harmonics as stripes, formants as dots, the pitch as the bottom line.
 
-- <T id="en" />: the source, pulses every <T id="T0" /> samples or noise.
-- <T id="Az" />: the vocal tract, <T id="p" /> numbers <T id="ak" />. Ten is enough at 8 kHz.
+<Spectrogram img={specImg} data={spec} caption="Fig. 4 — A whole sentence. Stripes are harmonics, dots are formants, the bottom line is the pitch. Press play." />
 
-<Spectrogram img={specImg} data={spec} caption="Fig. 3 — A whole sentence. Stripes are harmonics, dots are formants, the bottom line is the pitch. Press play." />
+## Waveform coders: send the samples, cleverly
 
-- Formants and pitch change slowly, about every 20 ms. Codecs send them once per frame.
+A waveform coder sends the samples themselves and makes no assumption about speech. Telephone PCM (G.711) uses 8 bits per sample with a logarithmic scale and gives 64 kbps. Two ideas cut that in half.
 
-## Four ways to code a voice
+The first is prediction. The next sample is close to the last one, so the coder sends only the difference from a prediction, and the decoder adds it back. The second is adaptive quantization: the step size follows the loudness, so quiet passages get fine steps and loud ones coarse steps. IMA ADPCM combines both and sends 4 bits per sample, 32 kbps. Fig. 5 shows each stage with its sound.
 
-Each diagram is one codec. Press play on any stage to hear the signal at that point.
+<CodecPipeline family="Waveform coder · ADPCM" data={audio.pipelines.waveform} caption="Fig. 5 — ADPCM. Press play on a stage to hear the signal at that point." />
 
-### Waveform: send the samples
+<RepoCode path="code/speech-compression/make_assets.py" lines="54-54" title="ADPCM in the framework" />
 
-<CodecPipeline family="Waveform coder · ADPCM" data={audio.pipelines.waveform} />
+### Adaptive quantization on wavelet bands
 
-- Predict the next sample, send only the <T id="adpcm" /> difference in 4 bits.
-- The step size follows the loudness, so quiet parts get fine steps.
-- Works on any sound, not only speech. That generality costs bits: 32 kbps.
+Speech has most of its energy below 1 kHz, and the ear is less sensitive to noise in the loud low bands than in the quiet high ones. A wavelet tree splits the signal into octave bands (0–0.5, 0.5–1, 1–2 and 2–4 kHz with three levels of the db5 wavelet[^daub]), and each band gets its own bits. This is the structure of our 2023 WAX codec.
 
-### Transform: send the frequencies
+Inside each band we use adaptive quantization. For every 20 ms frame and band the encoder sends a scale $\sigma$ (5 bits, logarithmic) and then codes each sample $x_n/\sigma$ with $b$ bits, using the step that is optimal for a unit Gaussian[^max]. The decoder multiplies back by $\sigma$. Fig. 6 lets you hear every band on its own.
 
-<CodecPipeline family="Transform coder · MDCT" data={audio.pipelines.transform} />
+<CodecPipeline family="Wavelet + adaptive quantizer" data={coders.wavelet.pipeline} caption="Fig. 6 — Four octave bands with 5, 4, 4 and 2 bits per sample. Each band plays alone." />
 
-- The <T id="mdct" /> turns 20 ms into 160 frequency coefficients. Most of them are tiny.
-- Loud bands get bits, quiet bands get none and are filled with noise at the right level.
-- At 16 kbps the noise fill is what you no longer notice. Play the "quantized" stage to hear the holes it covers.
+<RepoCode path="code/speech-compression/make_coders.py" lines="34-37" title="The wavelet codec" />
 
-### Hybrid: send the vocal tract and a coded source
+The original WAX codec coded the low band with our closed-loop delta quantizer (`AdaptiveDeltaQuantizer` in garch): instead of $x_n$, it codes the difference from the decoder's last value, $d_n = Q(x_n - \hat x_{n-1})$, and the decoder sums the $d_n$. The loop is closed because the encoder subtracts its own reconstruction, not the true previous sample. Proposition 1 says what this buys.
 
-Linear prediction guesses each sample from the past <T id="p" />:
+<Where items={{ 'Q': '$b$-bit midrise quantizer with step $\\Delta$', '\\hat x_n': 'what the decoder has after step $n$', 'e_n': 'reconstruction error $x_n - \\hat x_n$' }} />
 
-<Formula tex="e_n = x_n - \sum_{k=1}^{p} a_k\, x_{n-k}" caption="The prediction residual is the source" />
+<Theorem kind="Proposition" title="Closed-loop delta coding does not accumulate error">
 
-- The <T id="ak" /> solve a Toeplitz system in the <T id="rtau" />. Levinson–Durbin solves it in p² steps and returns <T id="ki" />, which are sent as <T id="lar" />.
-- The residual is coded in a closed loop, like ADPCM, after a <T id="ltp" /> removes most of each pitch pulse.
+Let $d_n = Q(x_n - \hat x_{n-1})$ and $\hat x_n = \hat x_{n-1} + d_n$, with $|e_0| \le \Delta/2$. If every step of the signal satisfies
 
-<CodecPipeline family="Hybrid coder · LPC + coded residual" data={audio.pipelines.hybrid} />
+$$
+|x_n - x_{n-1}| \le \left(2^{b-1} - \tfrac12\right)\Delta ,
+$$
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="44-50" title="The hybrid codec" />
+then $|e_n| \le \Delta/2$ for all $n$. If $x_n = f(n/N)$ for an $L$-Lipschitz $f$, this holds with $\Delta = \frac{2L}{N(2^b-1)}$, so the error is $L/N$ times that of a plain $b$-bit quantizer.
 
-### Parametric: send a description
+</Theorem>
+<Proof>
 
-Keep the vocal tract, throw the residual away. Per 22.5 ms frame:
+By definition $e_n = (x_n - \hat x_{n-1}) - Q(x_n - \hat x_{n-1})$, and $x_n - \hat x_{n-1} = (x_n - x_{n-1}) + e_{n-1}$. Suppose $|e_{n-1}| \le \Delta/2$. Then the quantizer input is at most $(2^{b-1} - \frac12)\Delta + \frac12\Delta = 2^{b-1}\Delta$ in absolute value, which is inside the range where a midrise quantizer errs by at most $\Delta/2$. So $|e_n| \le \Delta/2$, and induction finishes the proof. For the Lipschitz case, $|x_n - x_{n-1}| \le L/N$; choosing $\Delta$ as stated makes the condition hold, and $\Delta/2 = \frac{L}{N}\cdot\frac{1}{2^b-1}$ is $L/N$ times the plain error $\frac{1}{2^b-1}$.
 
-- 10 reflection coefficients: 41 bits
-- pitch or "unvoiced": 7 bits
-- gain: 5 bits, sync: 1 bit
+</Proof>
 
-54 bits per frame is 2.4 kbps, the budget of the LPC-10 vocoder (1984).
+The gain is $L/N$: the step between neighbouring samples relative to the full range. That is small when the signal is oversampled and close to 1 when it is not. Wavelet bands are critically sampled (each band is decimated to its own Nyquist rate), so the proposition predicts little gain, and that is what we measure: on the low band, plain adaptive quantization is slightly better than the delta loop at every budget.
 
-<CodecPipeline family="Parametric coder · LPC vocoder" data={audio.pipelines.parametric} />
+| Bits per band | Bitrate | PESQ, plain | PESQ, delta on low band |
+|---|---|---|---|
+| 4 · 4 · 3 · 2 | 23.5 kbps | 3.15 | 3.01 |
+| 5 · 4 · 4 · 2 | 26.5 kbps | 3.42 | 3.36 |
+| 5 · 5 · 4 · 3 | 31.6 kbps | 3.80 | 3.71 |
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="53-61" title="The vocoder" />
+<Audio src={coders.wavelet.audio[0].src} label="Original" />
+<Audio src={coders.wavelet.audio[1].src} label="Wavelet + adaptive quantizer" meta="26 kbps" />
+<Audio src={coders.wavelet.audio[2].src} label="Wavelet + adaptive quantizer" meta="32 kbps" />
 
-- Every word survives. The voice sounds buzzy, because a real source is never only pulses or only noise.
-- This is the floor for a hand-made source. Later sections get a much better one: first from a codebook (CELP), then from a neural network.
+The delta loop pays off when consecutive samples are close, and the extreme case of that is sigma-delta.
 
-## Swap the source
+## Sigma-delta: one bit, many samples
 
-The filter carries the words. The source carries the voice. Same 46 bits of filter and gain per frame, six different sources:
+Sigma-delta modulation[^inose] swaps the two halves of the delta loop. It integrates the error before the quantizer and lets the decoder low-pass filter the output:
 
-<SourceSwap data={audio.swap} caption="Fig. 4 — Top: the source's spectrogram. Bottom: the same vocal tract applied to it." />
+<Where items={{ 'x_n': 'input, $|x_n| \\le 1$', 'q_n': 'what is sent, one of $2^b$ levels', 'u_n': 'running sum of all past errors', 'N': 'samples per unit of time (oversampling)' }} />
 
-- Real source: the residual itself, sounds like the original.
-- Pulses or noise: the vocoder. Noise only: a whisper. Fixed pitch: a robot.
-- Chord and melody: the vocal tract talking through an instrument.
+$$
+q_n = Q(x_n + u_{n-1}), \qquad u_n = u_{n-1} + x_n - q_n .
+$$
+
+The error at each step is now a difference, $x_n - q_n = u_n - u_{n-1}$. Any single $q_n$ is a poor copy of $x_n$, but an average of $M$ consecutive outputs is good because the sum of differences telescopes. Fig. 7 lets you try it: with a plain quantizer the filtered error stays at about $\Delta/2$ however long the filter, while with sigma-delta it falls like $\Delta/M$.
+
+<SigmaDelta caption="Fig. 7 — A smooth signal coded by a plain quantizer and by sigma-delta, both averaged over M samples. Raise the oversampling and the filter length, and compare the errors." />
+
+The two facts behind the figure are short to prove. Both use a $b$-bit midrise quantizer with levels $-1 + k\Delta$, $\Delta = 2/(2^b-1)$, so that one bit gives $Q = \mathrm{sign}$.
+
+<Theorem kind="Proposition" title="Sigma-delta is stable">
+
+If $|x_n| \le 1$ for all $n$ and $u_0 = 0$, then $|u_n| \le \Delta/2$ for all $n$.
+
+</Theorem>
+<Proof open>
+
+If $|u_{n-1}| \le \Delta/2$, the quantizer input $x_n + u_{n-1}$ is at most $1 + \Delta/2$ in absolute value, inside the range where $Q$ errs by at most $\Delta/2$. So $|u_n| = |x_n + u_{n-1} - q_n| \le \Delta/2$.
+
+</Proof>
+
+<Theorem kind="Proposition" title="Averaging removes sigma-delta noise, but not plain quantization noise">
+
+Let $x_n = f(n/N)$ with $f$ $L$-Lipschitz and $|f| \le 1$, and let $\tilde x_n$ be the centred moving average of $q$ over $M = 2m + 1$ samples. For sigma-delta, at every interior $n$,
+
+$$
+|\tilde x_n - x_n| \le \frac{L(M^2-1)}{4MN} + \frac{\Delta}{M}.
+$$
+
+With $M \approx 2\sqrt{\Delta N / L}$ this is at most $\sqrt{L\Delta/N} + L/(2N)$, which goes to zero as $N$ grows. For a plain quantizer the error of $f \equiv 0$ is $\Delta/2$ for every $M$.
+
+</Theorem>
+<Proof>
+
+Write $\tilde x_n - x_n = \frac1M\sum_{|k| \le m}(x_{n-k} - x_n) - \frac1M\sum_{|k|\le m}(x_{n-k} - q_{n-k})$.
+
+The first sum is the blur of the filter. Since $|x_{n-k} - x_n| \le L|k|/N$, it is at most $\frac{L}{NM}\sum_{|k|\le m}|k| = \frac{L\,m(m+1)}{NM} = \frac{L(M^2-1)}{4MN}$.
+
+The second sum telescopes: $x_j - q_j = u_j - u_{j-1}$, so $\frac1M\sum_{j=n-m}^{n+m}(u_j - u_{j-1}) = \frac{u_{n+m} - u_{n-m-1}}{M}$. By the previous proposition both terms are at most $\Delta/2$, giving $\Delta/M$.
+
+The function $aM + \Delta/M$ with $a = L/(4N)$ is smallest at $M^* = \sqrt{\Delta/a} = 2\sqrt{\Delta N/L}$, where it equals $\sqrt{L\Delta/N}$; an odd $M$ in $[M^*, M^*+2]$ adds at most $2a = L/(2N)$.
+
+For the plain quantizer and $f \equiv 0$: zero is a decision threshold of a midrise quantizer, so $q_n = \Delta/2$ for all $n$, and every average of the $q_n$ is $\Delta/2$.
+
+</Proof>
+
+The second-order scheme in Fig. 7 integrates twice, so its error is a second difference and the noise is shaped by $(1-z^{-1})^2$. In frequency terms, sigma-delta does not remove quantization noise; it moves it above the signal band, where the decoder's low-pass filter discards it. For speech this means upsampling, coding one bit per sample and decimating back. Fig. 8 measures it on our sentences: a second-order loop at 64× oversampling reaches PESQ 4.46, close to the original.
+
+<Plot
+  caption="Fig. 8 — PESQ of one-bit sigma-delta on speech, against oversampling. Each doubling helps the second-order loop far more than the first-order one."
+  legend={[{ label: 'second order', style: 'solid' }, { label: 'first order', style: 'dashed' }]}
+  spec={{
+    x: [2.8, 7.2], y: [1, 4.6], aspect: 2, aspectPhone: 1.2,
+    series: [
+      { x: lg(sd[1].points), y: sd[1].points.map((p) => p[1]) },
+      { x: lg(sd[0].points), y: sd[0].points.map((p) => p[1]), style: 'dashed' },
+    ],
+    points: [...sd[1].points.map(([n, v]) => ({ x: Math.log2(n), y: v })), ...sd[0].points.map(([n, v]) => ({ x: Math.log2(n), y: v, hollow: true }))],
+    labels: [{ x: 6, y: 4.46, text: '64×: 4.46', kind: 'tag', prefer: 'above' }],
+    xAxis: { label: 'oversampling, log₂ (3 = 8×, 7 = 128×)', ticks: [3, 4, 5, 6, 7] },
+    yAxis: { label: 'PESQ', ticks: [1, 2, 3, 4] },
+  }}
+/>
+
+<Audio src={coders.sigma_delta.audio[0].src} label="Original" />
+<Audio src={coders.sigma_delta.audio[1].src} label="Sigma-delta, 1 bit at 64×" meta="2nd order" />
+
+At 64× and one bit the stream is 512 kbps, so sigma-delta is not a compressor by itself; it is how most audio converters work. Its lesson for codecs is noise shaping: the same amount of noise is far less audible in the right place. The transform coders below get this for free.
+
+## Transform coders: send the frequencies
+
+A transform coder turns each frame into frequency coefficients and spends bits where the spectrum is loud. Ours uses the MDCT[^mdct] with 160 coefficients per 20 ms. It sends the log energy of 19 bands, gives each band bits by reverse water-filling on those energies, and fills bands that got no bits with noise at their energy.
+
+<CodecPipeline family="Transform coder · MDCT" data={audio.pipelines.transform} caption="Fig. 9 — The MDCT coder at 16 kbps. The quantized stage plays without noise fill, so you can hear the holes it covers." />
+
+<RepoCode path="code/speech-compression/make_assets.py" lines="57-60" title="The MDCT codec" />
+
+### The vocal tract in the DCT domain
+
+The band energies above are a rough envelope that costs 95 bits per frame. The LPC filter is a better one and costs 41. Our 2023 codec put the two together: divide each MDCT frame by the LPC envelope sampled at the bin frequencies, and code what is left. TCX in AMR-WB+ does the same[^tcx].
+
+<Where items={{ 'X_k': 'MDCT coefficient $k$ of the frame', 'E_k': 'LPC envelope at bin $k$', '\\omega_k': 'bin frequency, $\\pi(k+\\frac12)/N$', 'U_k': 'the flat remainder that is quantized', 'g': 'one gain per frame' }} />
+
+$$
+E_k = \frac{1}{\left|A(e^{j\omega_k})\right|}, \qquad U_k = \frac{X_k}{g\,E_k}, \qquad \hat X_k = g\,E_k\,\hat U_k .
+$$
+
+Dividing by $E_k$ is the frequency-domain version of the LPC residual: $U_k$ is flat, the source as seen by the transform. Two things follow. The decoder knows $E_k$, so the bit allocation (more bits for bins under a formant) costs nothing to send. And the quantization error of $U_k$ is multiplied by $E_k$ on the way back, so the noise takes the shape of the formants, the same noise shaping that sigma-delta does with feedback. Fig. 10 shows the stages and Fig. 11 the noise.
+
+<CodecPipeline family="Transform coder · DCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 10 — The LPC envelope applied in the MDCT domain, 20 kbps. Bits per bin follow the envelope and are not sent." />
+
+<RepoCode path="code/codecflow/codecflow/stages.py" lines="756-770" title="DCTLPC decoder: X = g · E · U, then the inverse MDCT" />
+
+<Plot
+  caption="Fig. 11 — Long-term spectrum of the speech and of the coding noise (input minus output) at 20 kbps, in dB below the speech peak. Below 2 kHz the noise follows the speech envelope about 20 dB under it. Above 3 kHz most bins get no bits and are filled with noise, so the two curves meet."
+  legend={[{ label: 'speech', style: 'solid' }, { label: 'coding noise', style: 'dashed' }]}
+  spec={{
+    x: [0, 4], y: [-50, 4], aspect: 2, aspectPhone: 1.2,
+    series: [{ x: spectra.f, y: spectra.speech }, { x: spectra.f, y: spectra.noise, style: 'dashed' }],
+    xAxis: { label: 'frequency, kHz', ticks: [0, 1, 2, 3, 4] },
+    yAxis: { ticks: [-40, -20, 0] },
+  }}
+/>
+
+| Bitrate | 12 kbps | 16 kbps | 20 kbps | 24 kbps |
+|---|---|---|---|---|
+| PESQ | 2.98 | 3.33 | 3.58 | 3.76 |
+| STOI | 0.918 | 0.939 | 0.953 | 0.964 |
+
+<Audio src={coders.dct_lpc.audio[0].src} label="Original" />
+<Audio src={coders.dct_lpc.audio[1].src} label="DCT-domain LPC" meta="20 kbps" />
+<Audio src={coders.dct_lpc.audio[2].src} label="DCT-domain LPC" meta="24 kbps" />
+
+At equal bitrate the band-energy MDCT coder is still a little better (PESQ 3.51 against 3.33 at 16 kbps): a 10th-order envelope cannot follow the harmonics, so the flat remainder $U_k$ is not quite flat. That gap is what a decoder network can close, and it is why this representation, a cheap envelope plus a flat remainder in the DCT domain, is the input of the neural codec in the next part.
+
+## Hybrid coders: the vocal tract plus a coded source
+
+Linear prediction guesses each sample from the past $p$:
+
+$$
+e_n = x_n - \sum_{k=1}^{p} a_k\, x_{n-k}.
+$$
+
+The coefficients $a_k$ solve a Toeplitz system in the autocorrelation of the frame. Levinson–Durbin solves it in $p^2$ steps and returns reflection coefficients, which stay stable after quantization and are sent as log-area ratios. The residual $e_n$ is the source. A hybrid coder sends the filter (41 bits per frame) and codes the residual in a closed loop: a long-term predictor copies the previous pitch period, and 2 bits per sample code what remains. Fig. 12 has every stage.
+
+<CodecPipeline family="Hybrid coder · LPC + coded residual" data={audio.pipelines.hybrid} caption="Fig. 12 — LPC with a closed-loop coded residual, 20.5 kbps." />
+
+<RepoCode path="code/speech-compression/make_assets.py" lines="63-70" title="The hybrid codec" />
+
+## Parametric coders: send a description
+
+A vocoder keeps the filter and throws the residual away. Per 22.5 ms frame it sends 10 reflection coefficients (41 bits), the pitch or "unvoiced" (7 bits), the gain (5 bits) and one sync bit. That is 54 bits per frame, 2.4 kbps, the budget of the LPC-10 vocoder[^lpc10]. The decoder makes up a source of pulses at the pitch, or noise, and filters it.
+
+<CodecPipeline family="Parametric coder · LPC vocoder" data={audio.pipelines.parametric} caption="Fig. 13 — The LPC vocoder at 2.4 kbps." />
+
+<RepoCode path="code/speech-compression/make_assets.py" lines="76-84" title="The vocoder" />
+
+Every word survives, but the voice sounds buzzy, because a real source is never only pulses or only noise. This is the floor for a hand-made source. CELP gets a better one from a codebook, and the neural codec from a network.
+
+### Swap the source
+
+The filter carries the words and the source carries the voice. Fig. 14 keeps the same 46 bits of filter and gain per frame and changes only the source: the real residual sounds like the original, pulses or noise give the vocoder, noise alone a whisper, a fixed pitch a robot, and a chord or a melody make the vocal tract talk through an instrument.
+
+<SourceSwap data={audio.swap} caption="Fig. 14 — Top: the source's spectrogram. Bottom: the same vocal tract applied to it." />
 
 ## Other languages
 
-The same codecs on German, Spanish and Italian audiobook speech.
+Nothing above is specific to English. The same codecs on German, Spanish and Italian audiobook speech from Multilingual LibriSpeech[^mls]:
 
-<LanguageGrid langs={audio.languages} note="Multilingual LibriSpeech, CC BY 4.0. English clips: LibriTTS-R, CC BY 4.0." />
+<LanguageGrid langs={audio.languages} note="Multilingual LibriSpeech and LibriTTS-R, both CC BY 4.0." />
 
-<KeyIdea>Send the wave: 32–64 kbps. Send the vocal tract and a coded source: about 20 kbps. Send the vocal tract and a description of the source: 2.4 kbps. The rest of this write-up is about getting the quality of the second at the bitrate of the third.</KeyIdea>
+## Limitations and next steps
 
-## Next in this write-up
+All numbers here are narrowband (8 kHz) and measured with PESQ and STOI on a handful of clean sentences; they rank codecs well but are no substitute for a listening test. The codecs are teaching versions: no entropy coding, no packet-loss handling, and no post-filters, which is where CELP codecs such as AMR win much of their quality.
+
+The next parts of this write-up continue from the DCT-domain LPC representation:
 
 - CELP and AMR: the source from a codebook, and the post-filters that make it sound clean.
-- Wavelets with an adaptive quantizer, and why sigma-delta helps.
-- A neural codec on top of the LPC idea, trained on TheStage AI.
+- A neural decoder on the DCT-domain envelope and remainder, trained on TheStage AI.
 - A browser call app that runs it.
 
 Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression) and the framework [`code/codecflow`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/codecflow).
+
+[^pesq]: ITU-T Recommendation P.862, *Perceptual evaluation of speech quality (PESQ)*, 2001. Narrowband mode.
+[^stoi]: C. H. Taal, R. C. Hendriks, R. Heusdens, J. Jensen, [An algorithm for intelligibility prediction of time–frequency weighted noisy speech](https://doi.org/10.1109/TASL.2011.2114881), IEEE TASLP 2011.
+[^libritts]: Y. Koizumi et al., [LibriTTS-R: a restored multi-speaker text-to-speech corpus](https://arxiv.org/abs/2305.18802), Interspeech 2023. Clips are from dev-clean.
+[^fant]: G. Fant, *Acoustic Theory of Speech Production*, Mouton 1960.
+[^daub]: I. Daubechies, *Ten Lectures on Wavelets*, SIAM 1992.
+[^max]: J. Max, [Quantizing for minimum distortion](https://doi.org/10.1109/TIT.1960.1057548), IRE Trans. Information Theory 1960. We use the best uniform step for each bit depth.
+[^inose]: H. Inose, Y. Yasuda, J. Murakami, A telemetering system by code modulation: Δ-Σ modulation, IRE Trans. Space Electronics and Telemetry 1962. Proofs follow the style of I. Daubechies and R. DeVore, [Approximating a bandlimited function using very coarsely quantized data](https://doi.org/10.4007/annals.2003.158.679), Annals of Mathematics 2003.
+[^mdct]: J. Princen, A. Bradley, [Analysis/synthesis filter bank design based on time domain aliasing cancellation](https://doi.org/10.1109/TASSP.1986.1164954), IEEE TASSP 1986.
+[^tcx]: R. Lefebvre, R. Salami, C. Laflamme, J.-P. Adoul, High quality coding of wideband audio signals using transform coded excitation (TCX), ICASSP 1994; 3GPP TS 26.290 (AMR-WB+).
+[^lpc10]: T. E. Tremain, The government standard linear predictive coding algorithm: LPC-10, Speech Technology 1982.
+[^mls]: V. Pratap et al., [MLS: a large-scale multilingual dataset for speech research](https://arxiv.org/abs/2012.03411), Interspeech 2020.

@@ -1,0 +1,197 @@
+---
+/**
+ * Interactive: plain quantizer vs sigma-delta on a smooth signal, both followed by the same
+ * moving-average filter. Drawn as SVG at the real box size; all text is HTML outside it.
+ *   <SigmaDelta caption="Fig. N — …" />
+ * The maths is Propositions 2–3 of the post (sigma-delta error ≤ bias + Δ/M, plain stays Δ/2).
+ */
+interface Props { caption?: string }
+const { caption } = Astro.props;
+---
+<figure class="rv sd" data-sd>
+  <div class="card panel dots white">
+    <div class="ctl">
+      <div class="grp" role="group" aria-label="Scheme order">
+        <span class="mono k">order</span>
+        <button type="button" class="chip on" data-order="1">1</button>
+        <button type="button" class="chip" data-order="2">2</button>
+      </div>
+      <div class="grp" role="group" aria-label="Bits per sample">
+        <span class="mono k">bits</span>
+        <button type="button" class="chip on" data-bits="1">1</button>
+        <button type="button" class="chip" data-bits="2">2</button>
+        <button type="button" class="chip" data-bits="3">3</button>
+      </div>
+    </div>
+    <label class="mono sl">oversampling <input type="range" min="3" max="9" step="1" value="6" data-n /> <output data-nout>64×</output></label>
+    <label class="mono sl">filter length <input type="range" min="1" max="81" step="2" value="15" data-m /> <output data-mout>M = 15</output></label>
+    <div class="plot" data-sdplot aria-label="Signal, plain quantizer and sigma-delta after the same filter" role="img"></div>
+    <ul class="legend mono" aria-hidden="true">
+      <li><i class="ln solid"></i>signal x</li>
+      <li><i class="ln dotted"></i>plain, filtered</li>
+      <li><i class="ln dashed"></i>sigma-delta, filtered</li>
+      <li><i class="ln bits"></i>sigma-delta bits q</li>
+    </ul>
+    <div class="nums">
+      <div><span class="mono k">max error, plain</span><span class="v" data-ep>–</span></div>
+      <div><span class="mono k">max error, sigma-delta</span><span class="v" data-es>–</span></div>
+      <div><span class="mono k">bound, Prop. 2</span><span class="v" data-eb>–</span></div>
+    </div>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  // Smooth test signal on [0, 1], |f| ≤ 0.7; L = max|f'| is used for the bound.
+  const f = (t: number) => 0.45 * Math.sin(2 * Math.PI * 1.3 * t) + 0.25 * Math.sin(2 * Math.PI * 3.1 * t + 1);
+  const L = 2 * Math.PI * (0.45 * 1.3 + 0.25 * 3.1);
+
+  function quantize(y: number, bits: number) {
+    // midrise, levels −1 + kΔ, Δ = 2/(2^b − 1): the quantizer of the proofs
+    const delta = 2 / (2 ** bits - 1);
+    const k = Math.min(2 ** bits - 1, Math.max(0, Math.round((y + 1) / delta)));
+    return -1 + k * delta;
+  }
+
+  function run(n: number, bits: number, order: number) {
+    const x = new Float64Array(n), plain = new Float64Array(n), sd = new Float64Array(n);
+    let u1 = 0, u2 = 0;
+    for (let i = 0; i < n; i++) {
+      x[i] = f(i / n);
+      plain[i] = quantize(x[i], bits);
+      if (order === 1) {
+        sd[i] = quantize(x[i] + u1, bits);
+        u1 = u1 + x[i] - sd[i];
+      } else {
+        // two integrators in a loop: the error is shaped by (1 − z⁻¹)² (stable for |x| ≤ 0.7)
+        sd[i] = quantize(u2, bits);
+        u1 += x[i] - sd[i];
+        u2 += u1 - sd[i];
+      }
+    }
+    return { x, plain, sd };
+  }
+
+  function smooth(v: Float64Array, m: number, order: number) {
+    // r-fold centred moving average of length m (Prop. 3 uses the r-fold box)
+    let cur = v;
+    for (let r = 0; r < order; r++) {
+      const out = new Float64Array(cur.length), h = (m - 1) / 2;
+      for (let i = 0; i < cur.length; i++) {
+        let s = 0, c = 0;
+        for (let k = -h; k <= h; k++) {
+          const j = i + k;
+          if (j >= 0 && j < cur.length) { s += cur[j]; c++; }
+        }
+        out[i] = s / c;
+      }
+      cur = out;
+    }
+    return cur;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-sd]').forEach((root) => {
+    const host = root.querySelector<HTMLElement>('[data-sdplot]')!;
+    const nIn = root.querySelector<HTMLInputElement>('[data-n]')!;
+    const mIn = root.querySelector<HTMLInputElement>('[data-m]')!;
+    const state = { order: 1, bits: 1 };
+
+    function draw() {
+      const n = 2 ** Number(nIn.value) * 4;  // samples over the window: 32 … 2048
+      const m = Number(mIn.value);
+      root.querySelector('[data-nout]')!.textContent = `${n / 4}×`;
+      root.querySelector('[data-mout]')!.textContent = `M = ${m}`;
+      const { x, plain, sd } = run(n, state.bits, state.order);
+      const ps = smooth(plain, m, state.order), ss = smooth(sd, m, state.order);
+      const edge = Math.ceil((state.order * (m - 1)) / 2) + 1;  // interior indices only
+      let ep = 0, es = 0;
+      for (let i = edge; i < n - edge; i++) {
+        ep = Math.max(ep, Math.abs(ps[i] - x[i]));
+        es = Math.max(es, Math.abs(ss[i] - x[i]));
+      }
+      const delta = 2 / (2 ** state.bits - 1), N = n;
+      const bound = state.order === 1 ? (L * (m * m - 1)) / (4 * m * N) + delta / m : NaN;
+      root.querySelector('[data-ep]')!.textContent = ep.toFixed(3);
+      root.querySelector('[data-es]')!.textContent = es.toFixed(3);
+      root.querySelector('[data-eb]')!.textContent = Number.isNaN(bound) ? 'order 1 only' : bound.toFixed(3);
+
+      host.textContent = '';
+      const W = host.clientWidth, H = W < 560 ? 220 : 280, pad = 8;
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('width', String(W));
+      svg.setAttribute('height', String(H));
+      host.appendChild(svg);
+      const X = (i: number) => pad + (i / (n - 1)) * (W - 2 * pad);
+      const Y = (v: number) => H / 2 - v * (H / 2 - pad) * 0.92;
+      const line = (v: Float64Array, cls: string, from = 0, to = n) => {
+        let d = '';
+        for (let i = from; i < to; i++) d += `${i === from ? 'M' : 'L'}${X(i).toFixed(1)} ${Y(v[i]).toFixed(1)}`;
+        const p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', d);
+        p.setAttribute('class', cls);
+        svg.appendChild(p);
+      };
+      // the bits, as faint ticks: only when they are few enough to see
+      if (n <= 512) {
+        const g = document.createElementNS(NS, 'path');
+        let d = '';
+        for (let i = 0; i < n; i++) d += `M${X(i).toFixed(1)} ${Y(0).toFixed(1)}V${Y(sd[i] * 0.98).toFixed(1)}`;
+        g.setAttribute('d', d);
+        g.setAttribute('class', 'q');
+        svg.appendChild(g);
+      }
+      line(x, 'x');
+      line(ps, 'p', edge, n - edge);
+      line(ss, 's', edge, n - edge);
+    }
+
+    root.querySelectorAll<HTMLButtonElement>('[data-order]').forEach((b) => b.addEventListener('click', () => {
+      state.order = Number(b.dataset.order);
+      root.querySelectorAll('[data-order]').forEach((o) => o.classList.toggle('on', o === b));
+      draw();
+    }));
+    root.querySelectorAll<HTMLButtonElement>('[data-bits]').forEach((b) => b.addEventListener('click', () => {
+      state.bits = Number(b.dataset.bits);
+      root.querySelectorAll('[data-bits]').forEach((o) => o.classList.toggle('on', o === b));
+      draw();
+    }));
+    nIn.addEventListener('input', draw);
+    mIn.addEventListener('input', draw);
+    new ResizeObserver(draw).observe(host);
+  });
+</script>
+<style>
+  .sd { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .ctl { display: flex; gap: 20px; flex-wrap: wrap; }
+  .grp { display: flex; gap: 6px; align-items: center; }
+  .k { font-size: 12px; color: var(--ink-2); }
+  .chip { all: unset; cursor: pointer; font: 400 13px var(--mono); padding: 8px 14px; border-radius: 999px; background: var(--chip); }
+  .chip.on { background: var(--ink); color: #fff; }
+  .sl { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink); }
+  .sl input { flex: 1; accent-color: #1d1d1f; min-width: 0; }
+  .sl output { min-width: 64px; text-align: right; color: var(--ink-2); }
+  .plot { width: 100%; }
+  .plot :global(svg) { display: block; }
+  .plot :global(.x) { fill: none; stroke: var(--ink); stroke-width: 2; }
+  .plot :global(.p) { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 1.5 4; stroke-linecap: round; }
+  .plot :global(.s) { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-dasharray: 6 5; }
+  .plot :global(.q) { stroke: var(--ink-2); stroke-width: 1; opacity: .18; }
+  .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--ink-2); }
+  .sd .legend li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font: 400 12px var(--mono); color: var(--ink-2); }
+  .sd .legend li::before { content: none; }
+  .ln { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ink); }
+  .ln.dotted { border-top: 2px dotted var(--ink); }
+  .ln.dashed { border-top: 2px dashed var(--ink-2); }
+  .ln.bits { border-top: 6px solid var(--ink-2); opacity: .2; width: 3px; }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .nums div { display: flex; flex-direction: column; gap: 4px; }
+  .v { font: 400 20px var(--mono); color: var(--ink); }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) {
+    .card { padding: 16px; }
+    .nums { grid-template-columns: 1fr; }
+    .nums div { flex-direction: row; justify-content: space-between; align-items: baseline; }
+    .v { font-size: 16px; }
+  }
+</style>

@@ -8,3 +8,4 @@ export { default as VowelSynth } from './VowelSynth.astro';
 export { default as CodecTable } from './CodecTable.astro';
 export { default as CodecPipeline } from './CodecPipeline.astro';
 export { default as SourceSwap } from './SourceSwap.astro';
+export { default as SigmaDelta } from './SigmaDelta.astro';
