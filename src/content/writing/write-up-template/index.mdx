@@ -11,6 +11,7 @@ coverCaption: Fig. 1 — The cover. Every write-up has one, in the site's style;
 tags: [Template]
 ---
 
+import SourceFilter from '../../../components/write-up-template/SourceFilter.astro';
 import original from './audio/original.wav';
 import abs from './audio/abs-4k9.wav';
 import spec from './spectrograms.png';
@@ -29,6 +30,12 @@ The lead paragraph says what the post shows in two or three sentences. The "In s
 
 ## Arrows are normals
 
+<Gist>
+- Gradient descent follows the arrows $-\nabla L$.
+- Those arrows are the normals of the graph $z = L(x)$, dropped onto the floor.
+- So any optimizer's average step defines a surface: the one its arrows are normal to.
+</Gist>
+
 <Aside label="Reading this layout">Short asides like this one live in the margin. On a phone they appear inline as small cards.</Aside>
 
 Gradient descent is the Euler discretization of gradient flow. The graph $z = L(x)$ has normal $n \propto (-\nabla L, 1)$, and dropping that normal onto the floor gives $-\nabla L$, the direction of the flow. Any optimizer gives a field of arrows in the same way, the average step at each point, and the question of this post is which surface those arrows are the normals of.[^ni]
@@ -42,6 +49,12 @@ $$
 A notation card sits next to each important formula and lists only the symbols that formula introduces. Inline references use Markdown footnotes, which become numbered notes beside the line that cites them.[^igr] The full list is repeated at the end of the post for printing and RSS readers.
 
 ## Momentum is a moving blur
+
+<Gist>
+- Momentum's velocity is a weighted average of past gradients.
+- An average of gradients along the path is the gradient of a blurred loss.
+- So momentum descends a blurred copy of $L$, and the blur shrinks as the ball slows down.
+</Gist>
 
 Heavy-ball momentum keeps a running sum of past gradients. Unrolled, the velocity is an exact weighted average of the gradients along the path, which already suggests a blur.[^ghosh]
 
@@ -95,6 +108,14 @@ Plots are vector figures drawn in the page. Text stays at its real size on every
 <KeyIdea>As the ball slows down the blur length goes to zero, so the surface momentum follows sharpens back into the loss itself.</KeyIdea>
 
 ## Hearing the difference
+
+<Gist>
+- **Voice = excitation + filter.**
+- Excitation: periodic pulses at the pitch (voiced sounds) or noise (unvoiced).
+- Filter: throat, mouth and lips shape the spectrum, modelled as an all-pole filter.
+- A codec sends the filter and the pitch, not the waveform, and the listener rebuilds the voice.
+<SourceFilter slot="visual" />
+</Gist>
 
 Audio comparisons use one row per clip. The original comes first, then each codec at the lowest bitrate where it still sounds good, and only one clip plays at a time.
 
