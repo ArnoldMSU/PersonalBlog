@@ -28,34 +28,32 @@ plt.rcParams["mathtext.fontset"] = "cm"
 SANS = "Inter"
 fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI)
 bg = fig.add_axes([0, 0, 1, 1]); bg.set_axis_off(); bg.set_xlim(0, W); bg.set_ylim(0, H)
-gx, gy = np.meshgrid(np.arange(12, W, 24), np.arange(12, H, 24))
-bg.scatter(gx.ravel(), gy.ravel(), s=2.2, c=DOT, linewidths=0)
+BG = "#ffffff"   # plain white: the post header shows the image whole inside a white card
 fig.patch.set_facecolor(BG)
-# The post header crops this image to a wide band (about y 21-79 %), phones to x 19-81 %,
-# so the drawing and its legend stay inside that central box.
-ax = fig.add_axes([0.27, 0.27, 0.46, 0.40]); ax.set_axis_off(); ax.patch.set_alpha(0)
+# Shown whole in the post header (coverFit: contain); cards crop to 4:3, so keep x within 9-91 %.
+ax = fig.add_axes([0.14, 0.07, 0.72, 0.68]); ax.set_axis_off(); ax.patch.set_alpha(0)
 ax.set_xlim(-4.6, 4.6); ax.set_ylim(-0.9, 11.0)
 
-ax.plot(xf, Lf, color=INK, lw=1.6, alpha=0.4, solid_capstyle="round")        # the loss
-ax.plot(xf, phif, color=INK, lw=4.5, solid_capstyle="round")                 # what momentum descends
+ax.plot(xf, Lf, color=INK, lw=2.4, alpha=0.4, solid_capstyle="round")        # the loss
+ax.plot(xf, phif, color=INK, lw=7, solid_capstyle="round")                 # what momentum descends
 trail = np.linspace(4.2, 0.45, 8)
 for k, t in enumerate(trail):
-    ax.scatter([t], [np.interp(t, x, phi) + 0.42], s=120, color=INK, alpha=0.08 + 0.06 * k, linewidths=0, zorder=4)
-ax.scatter([0], [np.interp(0, x, phi) + 0.55], s=420, color=INK, edgecolors=BG, linewidths=2.5, zorder=6)
+    ax.scatter([t], [np.interp(t, x, phi) + 0.5], s=260, color=INK, alpha=0.08 + 0.06 * k, linewidths=0, zorder=4)
+ax.scatter([0], [np.interp(0, x, phi) + 0.62], s=900, color=INK, edgecolors=BG, linewidths=2.5, zorder=6)
 xs = hero["gd"]["end"]
-ys = 0.5 * xs**2 + 0.5 * (1 - np.cos(10 * xs)) + 0.55
-ax.scatter([xs], [ys], s=420, color=BG, edgecolors=INK, linewidths=2.5, zorder=6)
-ax.annotate("gradient descent: stuck", (xs, ys), xytext=(-18, 4), textcoords="offset points",
-            ha="right", va="center", fontsize=15, family="DejaVu Sans Mono", color="#6e6e73")
-ax.annotate("momentum: bottom", (0, 0.3), xytext=(0, -30), textcoords="offset points",
-            ha="center", va="top", fontsize=15, family="DejaVu Sans Mono", color="#6e6e73")
+ys = 0.5 * xs**2 + 0.5 * (1 - np.cos(10 * xs)) + 0.62
+ax.scatter([xs], [ys], s=900, color=BG, edgecolors=INK, linewidths=2.5, zorder=6)
+ax.annotate("gradient descent: stuck", (xs, ys), xytext=(-26, 4), textcoords="offset points",
+            ha="right", va="center", fontsize=21, family="DejaVu Sans Mono", color="#6e6e73")
+ax.annotate("momentum: bottom", (0, 0.3), xytext=(0, -34), textcoords="offset points",
+            ha="center", va="top", fontsize=21, family="DejaVu Sans Mono", color="#6e6e73")
 
 # legend: each curve with its equation
 def entry(x0, y, lw, alpha, name, eq):
-    bg.plot([x0, x0 + 56], [y, y], color=INK, lw=lw, alpha=alpha, solid_capstyle="round")
-    bg.text(x0 + 76, y + 14, name, fontsize=15, family="DejaVu Sans Mono", color="#6e6e73", va="bottom")
-    bg.text(x0 + 76, y - 6, eq, fontsize=25, color=INK, va="center")
-entry(330, 725, 1.6, 0.4, "THE LOSS", r"$L(x)=\frac{x^2}{2}+\frac{1-\cos 10x}{2}$")
-entry(830, 725, 4.5, 1.0, "WHAT MOMENTUM DESCENDS", r"$\tilde L = K_\ell * L,\ \ \ell\approx\frac{s}{1-\beta}$")
+    bg.plot([x0, x0 + 70], [y, y], color=INK, lw=lw, alpha=alpha, solid_capstyle="round")
+    bg.text(x0 + 96, y + 22, name, fontsize=20, family="DejaVu Sans Mono", color="#6e6e73", va="bottom")
+    bg.text(x0 + 96, y - 8, eq, fontsize=34, color=INK, va="center")
+entry(170, 880, 2.4, 0.4, "THE LOSS", r"$L(x)=\frac{x^2}{2}+\frac{1-\cos 10x}{2}$")
+entry(850, 880, 7, 1.0, "WHAT MOMENTUM DESCENDS", r"$\tilde L = K_\ell * L,\ \ \ell\approx\frac{s}{1-\beta}$")
 fig.savefig(OUT, dpi=DPI, facecolor=BG)
 print("wrote", OUT)

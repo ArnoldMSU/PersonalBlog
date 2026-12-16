@@ -68,7 +68,7 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
     {hasCover && (
       <div class="wrap in dcv">
         <figure class="cf">
-          <div class="cover-box" data-big><Cover post={post} ratio="auto" class="cover" sizes="100vw" /></div>
+          <div class:list={['cover-box', { whole: d.coverFit === 'contain' }]} data-big><Cover post={post} ratio="auto" class="cover" sizes="100vw" /></div>
           {d.coverCaption && <figcaption class="mono">{d.coverCaption}</figcaption>}
         </figure>
       </div>
@@ -142,6 +142,9 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   .cf { margin: 0; display: flex; flex-direction: column; gap: 12px; }
   .cf figcaption { font-size: 12px; color: var(--ink-2); }
   .cover-box :global(.cover) { height: 620px; border-radius: 40px; aspect-ratio: auto !important; background-color: #fff; }
+  .cover-box.whole { border-radius: 40px; overflow: hidden; background: #fff; }
+  .cover-box.whole :global(.cover) { height: 440px; border-radius: 0; background-color: transparent; }
+  .cover-box.whole :global(.cover img) { object-fit: contain; }
   .body { padding-top: 96px; }
   .agrid { display: grid; grid-template-columns: 220px minmax(0, 700px) 1fr; gap: 64px; }
   .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; }
@@ -170,6 +173,8 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
     .head { padding-top: 56px; gap: 24px; }
     .sub { font-size: 19px; }
     .cover-box :global(.cover) { height: 340px; border-radius: 28px; }
+    .cover-box.whole { border-radius: 28px; }
+    .cover-box.whole :global(.cover) { height: auto; aspect-ratio: 16 / 10 !important; }
     .body { padding-top: 56px; }
     .agrid { display: block; }
     .toc, .side { display: none; }

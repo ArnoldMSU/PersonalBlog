@@ -1,8 +1,9 @@
 ---
 /**
- * Live heavy ball on L = x²/2 + 0.5(1 − cos 10x). The thick curve is the surface the ball
- * currently descends: L blurred along its path with an exponential kernel of length ℓ = s̄ / (−ln β),
- * where s̄ is the step length averaged over the ball's memory (the same EMA as the velocity).
+ * Live heavy ball on L = x²/2 + 0.5(1 − cos 10x). The run is simulated first. The thick curve is L
+ * blurred with an exponential kernel of width ℓ̄, the ball's average memory length on this run
+ * (ℓ = s̄/(−ln β), s̄ the EMA of step lengths). The ball is drawn on that curve while it is fast and
+ * settles back onto L as its memory shrinks.
  */
 const betas = [0, 0.9, 0.95, 0.99];
 const etas = [0.005, 0.01, 0.02];
@@ -20,99 +21,98 @@ const etas = [0.005, 0.01, 0.02];
         {etas.map((e) => <button type="button" class:list={['chip', 'mono', { on: e === 0.01 }]} data-eta={e}>{e}</button>)}
       </div>
     </div>
-    <canvas role="img" aria-label="A ball rolling on a rippled loss; a thick curve shows the blurred loss it currently follows"></canvas>
-    <p class="mono out" aria-live="polite">Press play. Thin grey: the loss L. Thick black: L blurred over the ball's memory, the surface it rolls on right now.</p>
+    <canvas role="img" aria-label="A rippled loss and its blurred copy, with the ball rolling along the blurred copy"></canvas>
+    <p class="mono out" aria-live="polite">Press play. Grey: the loss L. Black: L blurred over the ball's memory, the surface it rolls along.</p>
   </div>
-  <figcaption class="mono">Fig. 4. Heavy ball from x = 4.5. The blur is wide while the ball is fast and disappears as it stops. Try β = 0.9 (stuck), 0.99 (reaches 0), and η = 0.02 with β = 0.99 (overshoots).</figcaption>
+  <figcaption class="mono">Fig. 4. Heavy ball from x = 4.5. Black: the loss blurred over the ball's average memory ℓ on this run (shifted down by a constant, which changes no slope). With β = 0 there is no blur and the ball stops in the first well; with β = 0.99 the small wells are gone. As the ball slows, its memory shrinks and it settles back onto L. Try β = 0.9 and η = 0.02 with β = 0.99.</figcaption>
 </figure>
 <script>
-  const c = 1, A = 0.5, w = 10, X0 = 4.5, XMIN = -5, XMAX = 5, YMAX = 13.5;
+  const c = 1, A = 0.5, w = 10, X0 = 4.5, XMIN = -5, XMAX = 5, YMAX = 13.5, NB = 500;
   const L = (x: number) => 0.5 * c * x * x + A * (1 - Math.cos(w * x));
   const dL = (x: number) => c * x + A * w * Math.sin(w * x);
+  const ux = (i: number) => XMIN + (i / (NB - 1)) * (XMAX - XMIN);
   const Q = 48, quant = Array.from({ length: Q }, (_, i) => -Math.log1p(-(i + 0.5) / Q)); // Exp(1) quantiles
-  // blurred loss: E_r L(x - dir * r), r ~ Exp(ell); dir = direction of motion, so memory lies behind the ball
-  const Lb = (x: number, ell: number, dir: number) => {
+  // L blurred with the two-sided exponential kernel e^{-|r|/ℓ}/(2ℓ)
+  const blur = (x: number, ell: number) => {
     if (ell < 1e-4) return L(x);
-    let s = 0; for (const q of quant) s += L(x - dir * q * ell); return s / Q;
+    let s = 0; for (const q of quant) s += L(x - q * ell) + L(x + q * ell); return s / (2 * Q);
   };
+  const wells = (f: Float64Array) => { let n = 0; for (let b = 1; b < NB - 1; b++) if (f[b] < f[b - 1] && f[b] <= f[b + 1]) n++; return n; };
+  const Lgrid = Float64Array.from({ length: NB }, (_, b) => L(ux(b)));
+  const wellsOfL = wells(Lgrid);
+
+  // Simulate the run first; ℓ̄ is the ball's memory length averaged over the part of the run where it moves.
+  function run(beta: number, eta: number) {
+    const h = eta * (1 - beta), xs = [X0], ells = [0];
+    let x = X0, v = 0, sbar = 0;
+    for (let it = 0; it < 6000; it++) {
+      v = beta * v + dL(x); const dx = -h * v; x += dx;
+      sbar = beta * sbar + (1 - beta) * Math.abs(dx);          // step length averaged over the same memory as v
+      xs.push(x); ells.push(beta > 0 ? sbar / -Math.log(beta) : 0);
+      if (it > 200 && Math.abs(dx) < 1e-6 && Math.abs(dL(x)) < 1e-3) break;
+    }
+    const peak = Math.max(...ells);
+    const moving = ells.filter((e) => e > 0.25 * peak);
+    const ell = moving.length ? moving.reduce((a, b) => a + b, 0) / moving.length : 0;
+    const Lt = Float64Array.from({ length: NB }, (_, b) => blur(ux(b), ell));
+    // Blurring lifts the curve by a constant (the bowl's variance term). A constant does not change any
+    // slope, so shift it back down to run through the middle of the ripples.
+    let lift = 0; for (let b = 0; b < NB; b++) lift += (Lt[b] - Lgrid[b]) / NB;
+    for (let b = 0; b < NB; b++) Lt[b] -= lift;
+    return { xs, ells, ell, lift, Lt, wells: wells(Lt), end: x };
+  }
+
   document.querySelectorAll<HTMLElement>('.blurlab').forEach((fig) => {
     const cv = fig.querySelector('canvas')!, ctx = cv.getContext('2d')!;
     const out = fig.querySelector('.out')!, go = fig.querySelector<HTMLButtonElement>('.go')!;
-    let beta = 0.99, eta = 0.01, x = X0, v = 0, ell = 0, sbar = 0, dir = -1, it = 0, raf = 0, running = false;
-    const trail: number[] = [];
+    let beta = 0.99, eta = 0.01, r = run(beta, eta), k = 0, raf = 0, running = false;
     const draw = () => {
       const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
       cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-      const pb = 22, X = (u: number) => 8 + ((u - XMIN) / (XMAX - XMIN)) * (W - 16), top = W < 520 ? 84 : 62, Y = (y: number) => H - pb - (y / YMAX) * (H - pb - top);
+      const small = W < 520, pb = 22, top = small ? 84 : 62;
+      const X = (u: number) => 8 + ((u - XMIN) / (XMAX - XMIN)) * (W - 16);
+      const Y = (y: number) => H - pb - (y / YMAX) * (H - pb - top);
       ctx.strokeStyle = 'rgba(29,29,31,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(8, H - pb); ctx.lineTo(W - 8, H - pb); ctx.stroke();
       ctx.font = '11px "JetBrains Mono", monospace'; ctx.fillStyle = '#6e6e73'; ctx.textAlign = 'center';
-      for (let k = -4; k <= 4; k += 2) ctx.fillText(String(k), X(k), H - 6);
-      const N = Math.max(200, Math.round(W));
-      const curve = (f: (u: number) => number) => { ctx.beginPath(); for (let i = 0; i <= N; i++) { const u = XMIN + (i / N) * (XMAX - XMIN), y = f(u); i ? ctx.lineTo(X(u), Y(y)) : ctx.moveTo(X(u), Y(y)); } ctx.stroke(); };
-      const blurred = ell > 1e-3, Lt = (u: number) => Lb(u, ell, dir);
+      for (let q = -4; q <= 4; q += 2) ctx.fillText(String(q), X(q), H - 6);
+      const line = (f: Float64Array) => { ctx.beginPath(); for (let b = 0; b < NB; b++) b ? ctx.lineTo(X(ux(b)), Y(f[b])) : ctx.moveTo(X(ux(b)), Y(f[b])); ctx.stroke(); };
       ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, W, H); ctx.clip();   // keep the curves below the legend
-      ctx.strokeStyle = 'rgba(29,29,31,.38)'; ctx.lineWidth = 1.5; curve(L);
-      ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; curve(blurred ? Lt : L);
+      ctx.strokeStyle = 'rgba(29,29,31,.38)'; ctx.lineWidth = 1.5; line(Lgrid);
+      ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; line(r.Lt);
       ctx.restore();
-      ctx.fillStyle = 'rgba(29,29,31,.18)';
-      for (const t of trail) { ctx.beginPath(); ctx.arc(X(t), Y(L(t)), 2, 0, 7); ctx.fill(); }
-      // the ball rides the thick surface; a hollow dot marks its true loss L(x)
-      const yb = Y(blurred ? Lt(x) : L(x));
-      if (blurred && Math.abs(yb - Y(L(x))) > 6) {
-        ctx.strokeStyle = 'rgba(29,29,31,.45)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
-        ctx.beginPath(); ctx.moveTo(X(x), yb); ctx.lineTo(X(x), Y(L(x))); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(X(x), Y(L(x)), 3.5, 0, 7); ctx.fill(); ctx.stroke();
-      }
+      // the ball rides the blurred curve while its memory is long, and settles onto L as it shrinks
+      const i = Math.min(k, r.xs.length - 1), x = r.xs[i];
+      const wgt = r.ell > 0 ? Math.min(1, r.ells[i] / r.ell) : 0;
+      const yb = Y(L(x) + wgt * (blur(x, r.ell) - r.lift - L(x)));
       ctx.fillStyle = '#1d1d1f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(X(x), yb - 8, 8, 0, 7); ctx.fill(); ctx.stroke();
       // legend: each curve with its formula
-      const small = W < 520, lx = 12;
       const key = (y: number, lw: number, col: string, name: string, eq: string) => {
-        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(lx, y - 4); ctx.lineTo(lx + 24, y - 4); ctx.stroke();
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(12, y - 4); ctx.lineTo(36, y - 4); ctx.stroke();
         ctx.textAlign = 'left'; ctx.fillStyle = '#1d1d1f'; ctx.font = `500 ${small ? 12 : 13}px Inter, system-ui, sans-serif`;
-        ctx.fillText(name, lx + 32, y);
+        ctx.fillText(name, 44, y);
         const nw = ctx.measureText(name).width;
         ctx.fillStyle = '#6e6e73'; ctx.font = `${small ? 11 : 12}px "JetBrains Mono", monospace`;
-        if (small) ctx.fillText(eq, lx + 32, y + 15); else ctx.fillText(eq, lx + 32 + nw + 10, y);
+        if (small) ctx.fillText(eq, 44, y + 15); else ctx.fillText(eq, 44 + nw + 10, y);
       };
       key(20, 1.5, 'rgba(29,29,31,.38)', 'loss L', 'L(x) = x²/2 + (1 − cos 10x)/2');
-      key(small ? 56 : 42, 3.5, '#1d1d1f', 'what the ball rolls on', 'L̃(x) = mean of L over the last ℓ of path');
-      if (ell > 0.03) {
-        // memory bar: the stretch of path the velocity still remembers (mean distance ℓ)
-        const y0 = yb - 30, x1 = X(x), x2 = X(Math.max(XMIN, Math.min(XMAX, x - dir * ell)));
-        ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x1, y0); ctx.lineTo(x2, y0);
-        ctx.moveTo(x2, y0 - 4); ctx.lineTo(x2, y0 + 4); ctx.stroke();
-        ctx.font = '11px "JetBrains Mono", monospace'; ctx.fillStyle = '#1d1d1f'; ctx.textAlign = 'center';
-        ctx.fillText('memory ℓ', (x1 + x2) / 2, y0 - 7);
-      }
+      key(small ? 56 : 42, 3.5, '#1d1d1f', 'blurred loss the ball rolls on', `L blurred over ℓ = ${r.ell.toFixed(2)}, minus a constant`);
     };
-    const wells = () => {
-      let n = 0, prev = Lb(XMIN, ell, dir), cur = Lb(XMIN + 0.01, ell, dir);
-      for (let u = XMIN + 0.02; u <= XMAX; u += 0.01) { const nx = Lb(u, ell, dir); if (cur < prev && cur < nx) n++; prev = cur; cur = nx; }
-      return n;
+    const status = () => {
+      const done = k >= r.xs.length - 1, x = r.xs[Math.min(k, r.xs.length - 1)];
+      const where = !done ? `x = ${x.toFixed(2)}`
+        : Math.abs(r.end) < 0.05 ? `stopped at x = ${r.end.toFixed(2)}, the global minimum` : `stopped at x = ${r.end.toFixed(2)}, a small well of L`;
+      out.textContent = `${where} · wells: ${r.wells} on the black curve, ${wellsOfL} on the loss`;
     };
-    const status = (done: boolean) => {
-      if (done) {
-        out.textContent = Math.abs(x) < 0.05 ? `Stopped at x = ${x.toFixed(2)}: the global minimum.` : `Stopped at x = ${x.toFixed(2)}: a local well.`;
-      } else out.textContent = `blur ℓ = ${ell.toFixed(2)} · minima of the thick curve: ${wells()}`;
-    };
-    const reset = () => { x = X0; v = 0; ell = 0; sbar = 0; it = 0; trail.length = 0; draw(); };
     const frame = () => {
-      const h = eta * (1 - beta);
-      for (let k = 0; k < 6; k++) {
-        v = beta * v + dL(x); const dx = -h * v; x += dx; it++;
-        sbar = beta * sbar + (1 - beta) * Math.abs(dx);   // step length averaged over the same memory as v
-        if (Math.abs(v) > 1e-12) dir = -Math.sign(v);
-        ell = beta > 0 ? sbar / -Math.log(beta) : 0;
-        if (it % 40 === 0) trail.push(x);
-      }
-      const done = it > 6000 || (it > 200 && Math.abs(v * h) < 1e-6 && Math.abs(dL(x)) < 1e-3);
-      draw(); if (it % 60 < 6 || done) status(done);
-      if (done) { running = false; fig.classList.add('done'); return; }
+      k += 6; draw(); if (k % 60 < 6 || k >= r.xs.length - 1) status();
+      if (k >= r.xs.length - 1) { running = false; return; }
       raf = requestAnimationFrame(frame);
     };
-    go.addEventListener('click', () => { cancelAnimationFrame(raf); reset(); running = true; fig.classList.remove('done'); fig.classList.add('ran'); raf = requestAnimationFrame(frame); });
+    go.addEventListener('click', () => {
+      cancelAnimationFrame(raf); r = run(beta, eta); k = 0; running = true;
+      fig.classList.add('ran'); raf = requestAnimationFrame(frame);
+    });
     const pick = (attr: string, set: (v: number) => void) => fig.querySelectorAll<HTMLButtonElement>(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => {
       fig.querySelectorAll(`[data-${attr}]`).forEach((o) => o.classList.toggle('on', o === b)); set(Number(b.dataset[attr])); go.click();
     }));
