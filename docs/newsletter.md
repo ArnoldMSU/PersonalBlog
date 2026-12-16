@@ -16,7 +16,7 @@ automatically: open buttondown.com → Emails → Drafts, check it, press Send.
 Skipped: `draft: true` posts, placeholders (title or excerpt in `[brackets]`), posts dated before
 2026-12-16, and posts whose URL already appears in any Buttondown email.
 
-Needs the repository secret `BUTTONDOWN_API_KEY` (GitHub → Settings → Secrets → Actions).
+Needs the Buttondown API key as repository secret `BLOG` (or `BUTTONDOWN_API_KEY`) (GitHub → Settings → Secrets → Actions).
 Run by hand: Actions → Newsletter drafts → Run workflow. Local check: `node scripts/newsletter-drafts.mjs --dry-run`.
 
 ## Email look
@@ -27,4 +27,4 @@ It uses tables and inline styles, so it holds up in Gmail, Outlook, Apple Mail a
 Preview locally: `node scripts/newsletter-drafts.mjs --preview <slug>` and open `newsletter-preview.html`.
 
 Buttondown settings used: sender `kirill@mail.solodskikh.dev` (managed DNS: two NS records for
-`mail` in Cloudflare), Modern template, accent `#1d1d1f`.
+`mail` in Cloudflare), **Classic** template (no extra frame), accent `#1d1d1f`.

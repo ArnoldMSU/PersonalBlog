@@ -1,24 +1,23 @@
 /**
  * HTML email for a new post, styled like solodskikh.dev.
  *
- * Email clients (Gmail, Outlook, Apple Mail) ignore most CSS, so this is the classic
- * recipe: nested tables, inline styles only, system fonts with Inter first, a 600px
- * column that shrinks on phones, and real text for everything important so the email
- * still reads well with images turned off. The picture is the post's social card
- * geometry figure (no text), served from the site at /og/email/<slug>.png.
+ * Built to survive email clients, including dark mode:
+ * - Flat layout, no background colours on blocks: Gmail's dark mode inverts colours, and nested
+ *   grey/white boxes turn into dark frames that eat the width on phones.
+ * - One column, full width up to 560px, inline styles and tables only (Gmail, Outlook, Apple Mail).
+ * - The figure is a PNG with its own grey dotted panel and rounded corners baked in
+ *   (/og/email/<slug>.png), so it looks the same in light and dark.
+ * - The button's dark fill is also set as a background-image gradient, which Gmail doesn't invert,
+ *   so it stays dark with white text in both modes.
+ * - All important content is real text, so it reads fine with images off.
  *
- * Buttondown puts this HTML inside its own frame and adds the unsubscribe footer.
+ * Use Buttondown's "Classic" template: it adds only the unsubscribe footer around this.
  */
 
-const C = {
-  bg: '#f5f5f7',
-  card: '#ffffff',
-  ink: '#1d1d1f',
-  ink2: '#6e6e73',
-  muted: '#86868b',
-  line: '#e3e3e8',
-  ok: '#34c759',
-};
+const INK = '#1d1d1f';
+const INK2 = '#6e6e73';
+const MUTED = '#86868b';
+const LINE = '#d2d2d7';
 const SANS = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
 const MONO = "'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace";
 
@@ -34,56 +33,56 @@ const esc = (s = '') =>
 export function renderEmail(post, site) {
   const url = `${site}/writing/${post.slug}/`;
   const img = `${site}/og/email/${post.slug}.png`;
-  const label = [CATEGORIES[post.category] || 'New note', post.minutes ? `${post.minutes} min read` : '']
+  const fullTitle = [post.title, post.titleMuted].filter(Boolean).join(' ');
+  const eyebrow = [CATEGORIES[post.category] || 'New note', post.minutes ? `${post.minutes} min read` : '']
     .filter(Boolean)
     .join(' · ');
-  const lead = post.excerpt || post.subtitle || '';
-  const sub = post.excerpt && post.subtitle ? post.subtitle : '';
+  const sub = post.subtitle || '';
+  const lead = post.excerpt && post.excerpt !== sub ? post.excerpt : '';
 
   const html = `<!-- email:solodskikh.dev -->
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:${C.bg};">
-<tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;max-width:600px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+<tr><td align="center" style="padding:8px 0 0 0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;max-width:560px;">
 
-  <tr><td style="padding:0 8px 16px 8px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
-      <tr>
-        <td style="font-family:${SANS};font-size:15px;font-weight:500;color:${C.ink};">
-          <span style="color:${C.ok};font-size:14px;">&#9679;</span>&nbsp;Kirill Solodskikh
-        </td>
-        <td align="right" style="font-family:${MONO};font-size:12px;letter-spacing:.02em;color:${C.ink2};">
-          <a href="${site}/" style="color:${C.ink2};text-decoration:none;">solodskikh.dev</a>
-        </td>
-      </tr>
-    </table>
-  </td></tr>
+<tr><td style="padding:0 0 28px 0;font-family:${MONO};font-size:12px;line-height:1.5;letter-spacing:.06em;text-transform:uppercase;color:${MUTED};">
+  <span style="color:#34c759;">&#9679;</span>&nbsp; ${esc(eyebrow)}
+</td></tr>
 
-  <tr><td style="background:${C.card};border-radius:28px;padding:36px 32px 32px 32px;">
-    <div style="font-family:${MONO};font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:${C.ink2};margin:0 0 18px 0;">${esc(label)}</div>
-    <h1 style="margin:0 0 16px 0;font-family:${SANS};font-size:34px;line-height:1.08;letter-spacing:-0.035em;font-weight:500;color:${C.ink};">
-      <a href="${url}" style="color:${C.ink};text-decoration:none;">${esc(post.title)}${post.titleMuted ? ` <span style="color:${C.muted};">${esc(post.titleMuted)}</span>` : ''}</a>
-    </h1>
-    ${sub ? `<p style="margin:0 0 24px 0;font-family:${SANS};font-size:17px;line-height:1.5;font-weight:400;color:${C.ink2};">${esc(sub)}</p>` : ''}
-    <a href="${url}" style="display:block;text-decoration:none;margin:8px 0 24px 0;">
-      <img src="${img}" width="536" alt="${esc([post.title, post.titleMuted].filter(Boolean).join(' '))}" style="display:block;width:100%;max-width:536px;height:auto;border-radius:20px;border:1px solid ${C.line};" />
-    </a>
-    ${lead ? `<p style="margin:0 0 28px 0;font-family:${SANS};font-size:17px;line-height:1.6;font-weight:400;color:${C.ink};">${esc(lead)}</p>` : ''}
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
-      <tr><td align="center" bgcolor="${C.ink}" style="border-radius:999px;background:${C.ink};">
-        <a href="${url}" style="display:inline-block;padding:15px 30px;font-family:${SANS};font-size:16px;font-weight:500;color:#ffffff;text-decoration:none;border-radius:999px;">Read the post &rarr;</a>
-      </td></tr>
-    </table>
-  </td></tr>
+<tr><td style="padding:0 0 16px 0;">
+  <h1 style="margin:0;font-family:${SANS};font-size:32px;line-height:1.1;letter-spacing:-0.03em;font-weight:500;color:${INK};">
+    <a href="${url}" style="color:${INK};text-decoration:none;">${esc(post.title)}${post.titleMuted ? ` <span style="color:${MUTED};">${esc(post.titleMuted)}</span>` : ''}</a>
+  </h1>
+</td></tr>
 
-  <tr><td style="padding:20px 8px 0 8px;font-family:${MONO};font-size:11px;line-height:1.7;letter-spacing:.02em;color:${C.muted};">
-    New notes, when they&rsquo;re worth it. Research, companies, and making neural networks fast enough to run anywhere.<br />
-    <a href="${site}/writing/" style="color:${C.ink2};">All writing</a> &nbsp;&middot;&nbsp; <a href="${site}/papers/" style="color:${C.ink2};">Papers</a> &nbsp;&middot;&nbsp; <a href="${site}/rss.xml" style="color:${C.ink2};">RSS</a>
-  </td></tr>
+${sub ? `<tr><td style="padding:0 0 28px 0;font-family:${SANS};font-size:18px;line-height:1.5;font-weight:400;color:${INK2};">${esc(sub)}</td></tr>` : ''}
+
+<tr><td style="padding:0 0 28px 0;">
+  <a href="${url}" style="display:block;text-decoration:none;"><img src="${img}" width="560" alt="${esc(fullTitle)}" style="display:block;width:100%;max-width:560px;height:auto;border:0;outline:none;" /></a>
+</td></tr>
+
+${lead ? `<tr><td style="padding:0 0 24px 0;font-family:${SANS};font-size:17px;line-height:1.6;font-weight:400;color:${INK};">${esc(lead)}</td></tr>` : ''}
+
+<tr><td style="padding:4px 0 36px 0;">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+    <tr><td align="center" bgcolor="${INK}" style="border-radius:999px;border:1px solid ${INK};background-color:${INK};background-image:linear-gradient(${INK},${INK});">
+      <a href="${url}" style="display:inline-block;padding:15px 30px;font-family:${SANS};font-size:16px;line-height:1;font-weight:500;color:#ffffff;text-decoration:none;border-radius:999px;white-space:nowrap;">Read the post &rarr;</a>
+    </td></tr>
+  </table>
+</td></tr>
+
+<tr><td style="border-top:1px solid ${LINE};padding:20px 0 0 0;font-family:${MONO};font-size:12px;line-height:1.8;letter-spacing:.02em;color:${MUTED};">
+  New notes, when they&rsquo;re worth it.<br />
+  <a href="${site}/" style="color:${INK2};text-decoration:underline;">solodskikh.dev</a> &nbsp;&middot;&nbsp;
+  <a href="${site}/writing/" style="color:${INK2};text-decoration:underline;">Writing</a> &nbsp;&middot;&nbsp;
+  <a href="${site}/papers/" style="color:${INK2};text-decoration:underline;">Papers</a> &nbsp;&middot;&nbsp;
+  <a href="${site}/rss.xml" style="color:${INK2};text-decoration:underline;">RSS</a>
+</td></tr>
 
 </table>
 </td></tr>
 </table>`;
 
-  const subject = [post.title, post.titleMuted].filter(Boolean).join(' ');
-  return { subject, body: html, url };
+  // One line, no indentation: Markdown editors would read indented lines as code blocks.
+  return { subject: fullTitle, body: html.replace(/\n\s*/g, ''), url };
 }

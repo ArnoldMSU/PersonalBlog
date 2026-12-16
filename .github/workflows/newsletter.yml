@@ -4,7 +4,7 @@ name: Newsletter drafts
 on:
   push:
     branches: [main]
-    paths: ['src/content/writing/**']
+    paths: ['src/content/writing/**', 'scripts/newsletter-*.mjs', '.github/workflows/newsletter.yml']
   workflow_dispatch:
 concurrency: newsletter
 jobs:
@@ -17,4 +17,4 @@ jobs:
           node-version-file: .nvmrc
       - run: node scripts/newsletter-drafts.mjs
         env:
-          BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}
+          BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY || secrets.BLOG }}

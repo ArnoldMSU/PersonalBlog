@@ -105,9 +105,14 @@ const candidates = posts().filter(
   (p) => p.draft !== 'true' && !isPlaceholder(p.title) && !isPlaceholder(p.excerpt) && (p.date || '') >= NEWSLETTER_SINCE,
 );
 console.log(`Published posts eligible for the newsletter: ${candidates.map((p) => p.slug).join(', ') || 'none'}`);
-if (!candidates.length) process.exit(0);
 if (!key) {
   console.log('BUTTONDOWN_API_KEY is not set; nothing to do.');
+  process.exit(0);
+}
+if (!candidates.length) {
+  // Still check that the key works, so a bad secret shows up as a failed run right away.
+  const drafts = await api('/emails?status=draft');
+  console.log(`Buttondown API key OK (${drafts.count ?? (drafts.results || []).length} drafts). Nothing to create.`);
   process.exit(0);
 }
 
