@@ -1,0 +1,273 @@
+---
+/**
+ * One small diagram of the main idea of a paper or patent, on the site's dotted panel.
+ * Set `figure: <kind>` (and optionally `figureCaption`) on an entry in src/data/papers.yaml or patents.yaml.
+ *
+ * Live canvas kinds (shared with the home page): inn | hopf | wind
+ * Static SVG kinds: qsin | mixed | sr-operator | molecule | clip | transform
+ */
+import Visual from './Visual.astro';
+
+interface Props { kind: string; caption?: string; formula?: string }
+const { kind, caption, formula } = Astro.props;
+
+const live = kind === 'inn' || kind === 'hopf' || kind === 'wind';
+
+const f = (n: number) => n.toFixed(1);
+const pathOf = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f(x)} ${f(y)}`).join(' ');
+
+/* ---------- qsin: periodic penalty with minima on the integer grid ---------- */
+const Q = { x0: 171, x1: 629, axis: 250, unit: 80, amp: 120, lo: 200, hi: 600 };
+const qsinPath = (() => {
+  const pts: [number, number][] = [];
+  for (let x = Q.x0; x <= Q.x1; x += 2) {
+    const u = (x - Q.lo) / Q.unit;
+    let r: number;
+    if (x < Q.lo) r = Math.PI ** 2 * ((x - Q.lo) / Q.unit) ** 2;
+    else if (x > Q.hi) r = Math.PI ** 2 * ((x - Q.hi) / Q.unit) ** 2;
+    else r = Math.sin(Math.PI * u) ** 2;
+    pts.push([x, Q.axis - r * Q.amp]);
+  }
+  return pathOf(pts);
+})();
+const qsinGrid = Array.from({ length: 6 }, (_, i) => Q.lo + i * Q.unit);
+// weights start between grid points and settle on the nearest one
+const qsinDots = [214, 251, 268, 307, 333, 349, 392, 421, 455, 470, 512, 547, 566, 590].map((x) => {
+  const g = Math.round((x - Q.lo) / Q.unit) * Q.unit + Q.lo;
+  return { x, dx: g - x };
+});
+
+/* ---------- mixed: constant-size ellipse k1·b1² + k2·b2² = C ---------- */
+const M = { ox: 90, oy: 300, a: 300, b: 190 };
+const ellipse = (() => {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= 60; i++) { const t = (i / 60) * (Math.PI / 2); pts.push([M.ox + M.a * Math.cos(t), M.oy - M.b * Math.sin(t)]); }
+  return pathOf(pts);
+})();
+const arc = (t0: number, t1: number) => {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= 40; i++) { const t = t0 + ((t1 - t0) * i) / 40; pts.push([M.ox + M.a * Math.cos(t), M.oy - M.b * Math.sin(t)]); }
+  return pathOf(pts);
+};
+const levelSets = [0.55, 0.78].map((s) => {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= 40; i++) { const t = (i / 40) * (Math.PI / 2); pts.push([M.ox + M.a * s * Math.cos(t), M.oy - M.b * s * Math.sin(t)]); }
+  return pathOf(pts);
+});
+const bars = [8, 4, 3, 2, 4, 6, 8];
+
+/* ---------- clip: integer inputs clamped to [lo, hi] ---------- */
+const C = { x0: 80, x1: 720, y: 150, lo: 230, hi: 570 };
+const clipDots = [110, 150, 190, 260, 300, 345, 390, 430, 470, 520, 555, 610, 650, 700].map((x) => ({ x, dx: x < C.lo ? C.lo - x : x > C.hi ? C.hi - x : 0 }));
+const bits = Array.from({ length: 16 }, (_, i) => i);
+
+/* ---------- transform: a gamma-like curve gives dark pixels more levels ---------- */
+const T = { ox: 90, oy: 310, s: 210 };
+const gamma = (x: number) => Math.sqrt(x);
+const tCurve = pathOf(Array.from({ length: 51 }, (_, i) => { const x = i / 50; return [T.ox + x * T.s, T.oy - gamma(x) * T.s]; }));
+const levels = Array.from({ length: 9 }, (_, i) => i / 8);
+---
+<figure class="fig">
+  <div class="panel dots">
+    {live && <Visual kind={kind} label={caption} height="100%" class="lv" />}
+
+    {kind === 'qsin' && (
+      <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="A periodic penalty whose minima sit on the integer quantization grid; weights slide into the nearest minimum.">
+        <text x="40" y="44" class="lb">{formula ?? 'R(w) = sin²(πw/s) inside the range, quadratic outside'}</text>
+        <line x1={Q.x0} x2={Q.x1} y1={Q.axis} y2={Q.axis} class="ax" />
+        <line x1={Q.lo} x2={Q.lo} y1={Q.axis - 140} y2={Q.axis + 8} class="dash" />
+        <line x1={Q.hi} x2={Q.hi} y1={Q.axis - 140} y2={Q.axis + 8} class="dash" />
+        <path d={qsinPath} class="curve" />
+        {qsinGrid.map((x, i) => <>
+          <line x1={x} x2={x} y1={Q.axis - 5} y2={Q.axis + 5} class="ax" />
+          <text x={x} y={Q.axis + 26} class="tk" text-anchor="middle">{i}</text>
+        </>)}
+        {qsinDots.map((d, i) => <circle cx={d.x} cy={Q.axis} r="5" class="dot mv" style={`--dx:${d.dx}px;--i:${i}`} />)}
+        <text x={Q.lo} y={Q.axis + 60} class="tk" text-anchor="middle">r_b</text>
+        <text x={Q.hi} y={Q.axis + 60} class="tk" text-anchor="middle">r_t</text>
+        <text x={Q.x1 + 24} y={Q.axis + 5} class="tk">w / s</text>
+      </svg></div>
+    )}
+
+    {kind === 'mixed' && (
+      <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="The bit-width variables of two layers move along an ellipse of constant model size; on the right, bits per layer of a mixed-precision network.">
+        <line x1={M.ox} x2={M.ox + M.a + 40} y1={M.oy} y2={M.oy} class="ax" />
+        <line x1={M.ox} x2={M.ox} y1={M.oy} y2={M.oy - M.b - 40} class="ax" />
+        <text x={M.ox + M.a + 40} y={M.oy + 24} class="tk" text-anchor="end">x₁ (bits b₁ = x₁²)</text>
+        <text x={M.ox + 10} y={M.oy - M.b - 30} class="tk">x₂</text>
+        {levelSets.map((d) => <path d={d} class="faint" />)}
+        <path d={ellipse} class="curve" />
+        <path d={arc(0.35, 1.2)} class="trail" />
+        <circle r="6" class="dot ride" style={`offset-path: path('${arc(0.35, 1.2)}')`} />
+        <text x="40" y="44" class="lb">Σ kᵢ·xᵢ² = C : every point is the same model size</text>
+        <g transform="translate(520 0)">
+          {bars.map((b, i) => <>
+            <rect x={i * 34} y={M.oy - b * 22} width="22" height={b * 22} rx="4" class="bar" style={`--i:${i}`} />
+            <text x={i * 34 + 11} y={M.oy + 24} class="tk" text-anchor="middle">{b}</text>
+          </>)}
+          <text x="0" y={M.oy + 50} class="tk">bits per layer</text>
+        </g>
+      </svg></div>
+    )}
+
+    {kind === 'sr-operator' && (
+      <div class="sc"><svg viewBox="0 0 960 360" role="img" aria-label="Pipeline: low-resolution image, finite-difference operator to edges, fully 4-bit super-resolution network, regularized PDE solver, high-resolution image.">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d1d1f" /></marker></defs>
+        <g transform="translate(40 120)">
+          {Array.from({ length: 16 }, (_, i) => <rect x={(i % 4) * 24} y={Math.floor(i / 4) * 24} width="24" height="24" fill={`rgba(29,29,31,${(0.12 + ((i * 7) % 11) / 18).toFixed(2)})`} />)}
+          <text x="48" y="130" class="tk" text-anchor="middle">LR image</text>
+        </g>
+        <line x1="150" x2="200" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
+        <g transform="translate(206 128)">
+          <rect width="96" height="80" rx="14" class="node" />
+          <text x="48" y="46" class="op" text-anchor="middle">∇, Δ</text>
+          <text x="48" y="122" class="tk" text-anchor="middle">finite differences</text>
+        </g>
+        <line x1="308" x2="356" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
+        <g transform="translate(362 120)">
+          <rect width="96" height="96" rx="6" class="paper" />
+          <path d="M14 70 L40 30 L58 62 L82 22" class="curve thin" />
+          <path d="M18 84 L80 84" class="curve thin" />
+          <text x="48" y="130" class="tk" text-anchor="middle">sparse edges</text>
+        </g>
+        <line x1="464" x2="512" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
+        <g transform="translate(518 108)">
+          <rect width="170" height="120" rx="18" class="node dk" />
+          {[0, 1, 2, 3, 4].map((i) => <rect x={22 + i * 27} y="30" width="18" height="60" rx="4" class="layer" style={`--i:${i}`} />)}
+          <text x="85" y="142" class="tk" text-anchor="middle">SR net, all layers W4A4</text>
+        </g>
+        <line x1="694" x2="742" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
+        <g transform="translate(748 128)">
+          <rect width="96" height="80" rx="14" class="node" />
+          <text x="48" y="38" class="op sm" text-anchor="middle">PDE</text>
+          <text x="48" y="58" class="op sm" text-anchor="middle">solver</text>
+          <text x="48" y="122" class="tk" text-anchor="middle">regularized, FFT</text>
+        </g>
+        <line x1="850" x2="880" y1="168" y2="168" class="ax" marker-end="url(#ah)" />
+        <g transform="translate(884 128)">
+          {Array.from({ length: 64 }, (_, i) => <rect x={(i % 8) * 6} y={Math.floor(i / 8) * 10} width="6" height="10" fill={`rgba(29,29,31,${(0.1 + (((i % 8) + Math.floor(i / 8)) % 9) / 14).toFixed(2)})`} />)}
+          <text x="24" y="122" class="tk" text-anchor="middle">HR</text>
+        </g>
+        <text x="40" y="44" class="lb">quantization error lands on the few edge pixels, smooth areas stay clean</text>
+      </svg></div>
+    )}
+
+    {kind === 'molecule' && (
+      <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="A marked molecule: atoms joined by edges carrying r and epsilon marks, a family carrying the n mark, mapped to a graph-manifold and its Reidemeister torsion.">
+        <text x="40" y="44" class="lb">marked molecule  →  Q³  →  Reidemeister torsion τ(Q³)</text>
+        <ellipse cx="260" cy="200" rx="200" ry="92" class="dash" />
+        <text x="440" y="120" class="tk">n</text>
+        <line x1="120" x2="260" y1="200" y2="200" class="curve" />
+        <line x1="260" x2="400" y1="200" y2="200" class="curve" />
+        {[[120, 200, 'A'], [260, 200, 'B'], [400, 200, 'A']].map(([x, y, l]) => <>
+          <circle cx={x} cy={y} r="22" class="atom" />
+          <text x={x} y={Number(y) + 5} class="op sm" text-anchor="middle">{l}</text>
+        </>)}
+        <text x="190" y="188" class="tk" text-anchor="middle">r, ε</text>
+        <text x="330" y="188" class="tk" text-anchor="middle">r, ε</text>
+        <line x1="490" x2="560" y1="200" y2="200" class="ax" marker-end="url(#ah2)" />
+        <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d1d1f" /></marker></defs>
+        <g transform="translate(570 150)">
+          <rect width="190" height="100" rx="18" class="node" />
+          <text x="95" y="44" class="op sm" text-anchor="middle">τ = ∏ atoms</text>
+          <text x="95" y="70" class="op sm" text-anchor="middle">× ∏ stable orbits</text>
+        </g>
+      </svg></div>
+    )}
+
+    {kind === 'clip' && (
+      <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="Integer inputs outside the range lo to hi are clipped to its ends, so the layer's sum always fits the accumulator register.">
+        <text x="40" y="44" class="lb">x ← min(max(x, lo), hi)</text>
+        <rect x={C.lo} y={C.y - 28} width={C.hi - C.lo} height="56" rx="10" class="zone" />
+        <line x1={C.x0} x2={C.x1} y1={C.y} y2={C.y} class="ax" />
+        <line x1={C.lo} x2={C.lo} y1={C.y - 36} y2={C.y + 36} class="curve" />
+        <line x1={C.hi} x2={C.hi} y1={C.y - 36} y2={C.y + 36} class="curve" />
+        <text x={C.lo} y={C.y + 58} class="tk" text-anchor="middle">lo</text>
+        <text x={C.hi} y={C.y + 58} class="tk" text-anchor="middle">hi</text>
+        {clipDots.map((d, i) => <circle cx={d.x} cy={C.y} r="5" class:list={['dot', { mv: d.dx !== 0 }]} style={`--dx:${d.dx}px;--i:${i}`} />)}
+        <g transform="translate(160 250)">
+          {bits.map((i) => <rect x={i * 28} y="0" width="24" height="30" rx="4" class="bit" style={`--i:${i}`} />)}
+          <rect x={16 * 28} y="0" width="24" height="30" rx="4" class="ghost" />
+          <text x="0" y="56" class="tk">accumulator register: Σ wᵢ·xᵢ always fits, no overflow</text>
+        </g>
+      </svg></div>
+    )}
+
+    {kind === 'transform' && (
+      <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="A nonlinear curve stretches dark pixel values before the quantized model, giving them more quantization levels; the inverse curve is applied after.">
+        <line x1={T.ox} x2={T.ox + T.s + 10} y1={T.oy} y2={T.oy} class="ax" />
+        <line x1={T.ox} x2={T.ox} y1={T.oy} y2={T.oy - T.s - 10} class="ax" />
+        <line x1={T.ox} x2={T.ox + T.s} y1={T.oy} y2={T.oy - T.s} class="faint" />
+        {levels.map((v) => <line x1={T.ox} x2={T.ox + v * v * T.s} y1={T.oy - v * T.s} y2={T.oy - v * T.s} class="faint" />)}
+        {levels.map((v) => <line x1={T.ox + v * v * T.s} x2={T.ox + v * v * T.s} y1={T.oy} y2={T.oy + 10} class="ax" />)}
+        <path d={tCurve} class="curve" />
+        <text x={T.ox + T.s} y={T.oy + 30} class="tk" text-anchor="end">pixel value x</text>
+        <text x={T.ox + 10} y={T.oy - T.s - 14} class="tk">f(x)</text>
+        <text x="40" y="36" class="lb">a crowded range of pixel values gets more quantization levels</text>
+        <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d1d1f" /></marker></defs>
+        <g transform="translate(400 140)">
+          <text x="0" y="45" class="op sm">x</text>
+          <line x1="18" x2="48" y1="40" y2="40" class="ax" marker-end="url(#ah3)" />
+          <rect x="52" y="16" width="50" height="48" rx="12" class="node" /><text x="77" y="46" class="op sm" text-anchor="middle">f</text>
+          <line x1="106" x2="136" y1="40" y2="40" class="ax" marker-end="url(#ah3)" />
+          <rect x="140" y="4" width="120" height="72" rx="16" class="node dk" />
+          {[0, 1, 2, 3].map((i) => <rect x={156 + i * 24} y="22" width="16" height="36" rx="3" class="layer" style={`--i:${i}`} />)}
+          <line x1="264" x2="294" y1="40" y2="40" class="ax" marker-end="url(#ah3)" />
+          <rect x="298" y="16" width="50" height="48" rx="12" class="node" /><text x="323" y="46" class="op sm" text-anchor="middle">f⁻¹</text>
+          <line x1="352" x2="372" y1="40" y2="40" class="ax" marker-end="url(#ah3)" />
+          <text x="200" y="110" class="tk" text-anchor="middle">quantized model</text>
+        </g>
+      </svg></div>
+    )}
+
+    {!live && caption && <span class="mono badge">{caption}</span>}
+  </div>
+</figure>
+<script>
+  // On narrow screens the diagram scrolls sideways: start centred.
+  document.querySelectorAll<HTMLElement>('.fig .sc').forEach((el) => { el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; });
+</script>
+<style>
+  .fig { margin: 0; }
+  .panel { position: relative; border-radius: 24px; overflow: hidden; height: 380px; }
+  .panel :global(.lv) { height: 100%; border-radius: 0; }
+  .sc { position: absolute; inset: 0; overflow-x: auto; scrollbar-width: none; }
+  .sc::-webkit-scrollbar { display: none; }
+  svg { display: block; width: 100%; height: 100%; padding: 8px 16px 40px; }
+  .ax { stroke: #1d1d1f; stroke-width: 1.2; fill: none; }
+  .faint { stroke: rgba(29, 29, 31, .18); stroke-width: 1; fill: none; }
+  .dash { stroke: rgba(29, 29, 31, .35); stroke-width: 1; stroke-dasharray: 4 5; fill: none; }
+  .curve { stroke: #1d1d1f; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .curve.thin { stroke-width: 1.6; }
+  .trail { stroke: #1d1d1f; stroke-width: 4; fill: none; opacity: .14; stroke-linecap: round; }
+  .dot { fill: #1d1d1f; }
+  .node { fill: #fff; stroke: #1d1d1f; stroke-width: 1.2; }
+  .node.dk { fill: #1d1d1f; stroke: none; }
+  .paper { fill: #fff; stroke: rgba(29, 29, 31, .2); }
+  .atom { fill: #fff; stroke: #1d1d1f; stroke-width: 1.6; }
+  .layer { fill: rgba(255, 255, 255, .85); }
+  .bar { fill: #1d1d1f; }
+  .zone { fill: rgba(29, 29, 31, .06); }
+  .bit { fill: #1d1d1f; opacity: .85; }
+  .ghost { fill: none; stroke: rgba(29, 29, 31, .3); stroke-dasharray: 3 4; }
+  .lb { font: 400 15px var(--mono); fill: var(--ink); letter-spacing: .02em; }
+  .tk { font: 400 12px var(--mono); fill: var(--ink-2); letter-spacing: .02em; }
+  .op { font: 500 24px var(--sans); fill: var(--ink); }
+  .op.sm { font-size: 16px; }
+
+  /* motion: gentle, and off for reduced motion */
+  .mv { animation: settle 5s var(--ease) infinite alternate; animation-delay: calc(var(--i) * 60ms); transform-box: fill-box; }
+  @keyframes settle { 0%, 25% { transform: none; } 70%, 100% { transform: translateX(var(--dx)); } }
+  .ride { offset-rotate: 0deg; animation: ride 6s ease-in-out infinite alternate; }
+  @keyframes ride { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+  .layer { animation: blink 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * 180ms); }
+  @keyframes blink { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) {
+    .mv { animation: none; transform: translateX(var(--dx)); }
+    .ride, .layer { animation: none; }
+  }
+  @media (max-width: 900px) {
+    .panel { height: 320px; }
+    svg { width: 720px; padding: 4px 8px 40px; }
+  }
+</style>

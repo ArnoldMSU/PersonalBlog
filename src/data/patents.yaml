@@ -10,6 +10,9 @@
 #   publications  list of { number, url, status } — every publication in the family
 #   links         extra { label, url } links
 #   topics        free tags
+#   summary       plain-language description written for the site
+#   figure        diagram of the main idea: qsin | clip | transform | inn (see src/components/ItemFigure.astro)
+#   year          priority year of the family
 
 - id: training-ann-quantized-parameters
   title: Method for training an artificial neural network comprising quantized parameters
@@ -17,8 +20,18 @@
   offices: [WO, EP, US, CN]
   status: granted
   granted: EP4150531B1
+  inventors: [Kirill Igorevich Solodskikh, Vladimir Maximovich Chikin, Anna Dmitrievna Telegina, Valery Nikolaevich Glukhov]
   publications:
+    - { number: WO2021246892A1, status: Published, url: 'https://patents.google.com/patent/WO2021246892A1/en' }
     - { number: EP4150531B1, status: Granted, url: 'https://patents.google.com/patent/EP4150531B1/en' }
+    - { number: US20230112397A1, status: Application, url: 'https://patents.google.com/patent/US20230112397A1/en' }
+    - { number: CN115552424A, status: Application, url: 'https://patents.google.com/patent/CN115552424A/en' }
+  figure: qsin
+  figureFormula: 'loss = task loss + λ · periodic penalty R(w)'
+  summary: |
+    The patent behind our smooth-regularizer approach to quantization. During training, the loss gets an extra term built from a differentiable periodic function whose minima sit exactly on the values allowed by the chosen quantization scheme. Gradient descent then pushes weights and activations toward those values, so the trained network can be converted to integers with little loss.
+
+    The integer range of the grid sets the bit-width (for example int8 or uint8), trainable scale factors fit the grid to each tensor, and separate multipliers control how strongly weights and activations are pulled. The European patent was granted in 2026.
   topics: [Quantization]
 
 - id: quantizing-a-neural-network
@@ -37,6 +50,21 @@
   title: Operation of a neural network with clipped input data
   year: 2022
   offices: [WO, EP, US, CN, JP, TW]
+  status: granted
+  granted: JP7929154B2
+  inventors: [Timofey Mikhailovich Solovyev, Sergey Yurievich Ikonin, Elena Alexandrovna Alshina, Johannes Sauer, Esin Koyuncu, Maxim Borisovitch Sychev, Alexander Alexandrovich Karabutov, Mikhail Vyacheslavovich Sosulnikov, Kirill Igorevich Solodskikh, Vladimir Mikhailovich Kryzhanovskiy, Alexander Nikolaevich Filippov]
+  publications:
+    - { number: WO2023177317A1, status: Published, url: 'https://patents.google.com/patent/WO2023177317A1/en' }
+    - { number: EP4449313A1, status: Application, url: 'https://patents.google.com/patent/EP4449313A1/en' }
+    - { number: US20250005331A1, status: Application, url: 'https://patents.google.com/patent/US20250005331A1/en' }
+    - { number: CN118871926A, status: Application, url: 'https://patents.google.com/patent/CN118871926A/en' }
+    - { number: JP7929154B2, status: Granted, url: 'https://patents.google.com/patent/JP7929154B2/en' }
+    - { number: TW202348029A, status: Application, url: 'https://patents.google.com/patent/TW202348029A/en' }
+  figure: clip
+  summary: |
+    Neural codecs for images and video must give bit-exact results on the encoder and the decoder, which may run on different hardware. Integer arithmetic makes that possible, but only if no intermediate sum overflows the accumulator register.
+
+    The invention clips the integer inputs of a layer to a lower and an upper threshold before the layer is applied. With bounded inputs and known weights, the largest possible accumulated sum is known in advance, so the accumulator can never overflow and every device computes the same result. The Japanese patent was granted in 2026.
   topics: [Quantization, Inference]
 
 - id: transforming-data
@@ -45,9 +73,18 @@
   offices: [WO, EP, US, CN]
   status: granted
   granted: US12804182B2
+  inventors: [Alexander Nikolaevich Filippov, Kirill Igorevich Solodskikh, Vladimir Maximovich Chikin, Dehua Song, Stanislav Yuryevich Kamenev, Irina Zhelavskaya]
   publications:
+    - { number: WO2023224509A1, status: Published, url: 'https://patents.google.com/patent/WO2023224509A1/en' }
+    - { number: EP4512083A1, status: Application, url: 'https://patents.google.com/patent/EP4512083A1/en' }
     - { number: US12804182B2, status: Granted, url: 'https://patents.google.com/patent/US12804182B2/en' }
-  topics: [Inference]
+    - { number: CN119213772A, status: Application, url: 'https://patents.google.com/patent/CN119213772A/en' }
+  figure: transform
+  summary: |
+    Pixel values are rarely spread evenly: much of an image often sits in a narrow range, and a uniform quantizer wastes many of its levels elsewhere. The invention applies a nonlinear transformation to the input pixels before a quantized model, and the inverse transformation to the model's output.
+
+    The transformation can be a low-degree polynomial evaluated with Horner's scheme, a gamma-style curve, or a lookup table. It stretches the crowded range so that it gets more of the quantization levels, improving the quality of the quantized model at almost no extra inference cost. The US patent was granted in 2026.
+  topics: [Inference, Quantization]
 
 - id: data-processing-electronic-device
   title: Data processing method and electronic device
