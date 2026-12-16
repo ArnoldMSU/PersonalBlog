@@ -9,9 +9,11 @@
  * A post is skipped when it is a draft, a placeholder (title or excerpt in [brackets]),
  * dated before NEWSLETTER_SINCE, or already mentioned in an existing Buttondown email.
  * Usage: node scripts/newsletter-drafts.mjs [--dry-run]
+ *        node scripts/newsletter-drafts.mjs --preview <slug>   (writes newsletter-preview.html)
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { renderEmail } from './newsletter-email.mjs';
 
 const SITE = 'https://solodskikh.dev';
 const NEWSLETTER_SINCE = '2026-12-16'; // posts dated earlier never get an email
@@ -49,7 +51,10 @@ function posts() {
       slug = name.replace(/\.mdx?$/, '');
     }
     if (!file) continue;
-    list.push({ slug, ...frontmatter(readFileSync(file, 'utf8')) });
+    const src = readFileSync(file, 'utf8');
+    const words = src.replace(/^---[\s\S]*?---/, '').replace(/<[^>]+>|\{[^}]*\}/g, ' ').split(/\s+/).filter(Boolean).length;
+    const fm = frontmatter(src);
+    list.push({ slug, minutes: Number(fm.readingTime) || Math.max(1, Math.round(words / 220)), ...fm });
   }
   return list;
 }
@@ -80,14 +85,20 @@ async function existingBodies() {
 }
 
 function email(post) {
-  const url = `${SITE}/writing/${post.slug}/`;
-  const title = [post.title, post.titleMuted].filter(Boolean).join(' ');
-  const lines = [
-    post.subtitle && `*${post.subtitle}*`,
-    post.excerpt && !isPlaceholder(post.excerpt) ? post.excerpt : '',
-    `[Read the post →](${url})`,
-  ].filter(Boolean);
-  return { subject: title, body: lines.join('\n\n'), status: 'draft' };
+  const { subject, body } = renderEmail(post, SITE);
+  // The editor-mode comment tells Buttondown to send our HTML as is instead of reading it as Markdown.
+  return { subject, body: `<!-- buttondown-editor-mode: plaintext -->${body}`, status: 'draft' };
+}
+
+const previewAt = process.argv.indexOf('--preview');
+if (previewAt > -1) {
+  const slug = process.argv[previewAt + 1];
+  const post = posts().find((p) => p.slug === slug);
+  if (!post) throw new Error(`No post ${slug}`);
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync('newsletter-preview.html', `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0">${renderEmail(post, SITE).body}`);
+  console.log('Wrote newsletter-preview.html');
+  process.exit(0);
 }
 
 const candidates = posts().filter(

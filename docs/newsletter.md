@@ -20,4 +20,11 @@ Needs the repository secret `BUTTONDOWN_API_KEY` (GitHub → Settings → Secret
 Run by hand: Actions → Newsletter drafts → Run workflow. Local check: `node scripts/newsletter-drafts.mjs --dry-run`.
 
 ## Email look
-`newsletter/email.css` matches the site's colors and type. Paste it into Buttondown's design settings.
+`scripts/newsletter-email.mjs` builds the email HTML: same colors and type as the site, the post's
+geometry figure (`/og/email/<slug>.png`, rendered at build time), and a black "Read the post" button.
+It uses tables and inline styles, so it holds up in Gmail, Outlook, Apple Mail and on phones
+(Buttondown's custom CSS needs a paid plan, inline styles don't).
+Preview locally: `node scripts/newsletter-drafts.mjs --preview <slug>` and open `newsletter-preview.html`.
+
+Buttondown settings used: sender `kirill@mail.solodskikh.dev` (managed DNS: two NS records for
+`mail` in Cloudflare), Modern template, accent `#1d1d1f`.
