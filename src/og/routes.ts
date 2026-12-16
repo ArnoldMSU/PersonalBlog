@@ -19,7 +19,7 @@ function paperShape(topics: string[]): OgShape {
 export async function ogRoutes(): Promise<{ slug: string; input: OgInput }[]> {
   const [posts, papers, patents] = await Promise.all([getPosts(), getPapers(), getPatents()]);
   const routes: { slug: string; input: OgInput }[] = [
-    { slug: 'index', input: { eyebrow: 'CEO & co-founder — TheStage AI', title: 'Kirill Solodskikh', titleMuted: 'compresses intelligence.', shape: 'klein' } },
+    { slug: 'index', input: { eyebrow: 'CEO & co-founder — TheStage AI', title: 'Compression', titleMuted: '= Intelligence', shape: 'klein' } },
     { slug: 'writing', input: { eyebrow: 'Writing', title: 'Notes on research, companies', titleMuted: 'and fast AI.', shape: 'torus' } },
     { slug: 'papers', input: { eyebrow: 'Peer-reviewed · Patented', title: 'Papers', titleMuted: '& Patents', shape: 'klein' } },
     ...(Object.keys(categories) as CategoryKey[]).map((k) => ({
