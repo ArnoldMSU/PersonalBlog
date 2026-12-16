@@ -10,8 +10,8 @@ const buttons = [
   <div class="grid">
     <div class="tx">
       <div class="top">
-        <p class="eyebrow in">CEO &amp; co-founder — TheStage AI</p>
-        <h1 class="in d1">{site.name}<br class="hide-m" /> <span class="muted">compresses intelligence.</span></h1>
+        <p class="eyebrow in">{site.name} — CEO &amp; co-founder, TheStage AI</p>
+        <h1 class="in d1">Compression<br /><span class="muted nw">= Intelligence.</span></h1>
         <p class="in d2 lede">{site.description}</p>
         <div class="in d3 btns hide-m">{buttons.map((b) => <a class:list={['pill', 'lg', { dark: b.dark }]} href={b.href}>{b.label}</a>)}</div>
       </div>
@@ -40,6 +40,7 @@ const buttons = [
   .tx { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 48px; padding: 48px 0; position: relative; z-index: 3; }
   .top { display: flex; flex-direction: column; gap: 32px; }
   .eyebrow { margin: 0; }
+  .nw { white-space: nowrap; }
   h1 { margin: 0; font-size: clamp(56px, 7.2vw, 112px); line-height: .92; letter-spacing: -0.055em; font-weight: 500; }
   .lede { margin: 0; max-width: 440px; font-size: 20px; line-height: 1.45; color: var(--ink-2); }
   .btns { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -59,7 +60,7 @@ const buttons = [
     .tx { flex: none; padding: 0; gap: 0; }
     .top { gap: 20px; }
     .eyebrow { font-size: 11px; }
-    h1 { font-size: 52px; }
+    h1 { font-size: min(52px, 14.5vw); }
     .lede { font-size: 17px; }
     .card { flex: none; height: 460px; border-radius: 32px; }
     .lens, .int2 { font-size: 11px; padding: 6px 12px; }

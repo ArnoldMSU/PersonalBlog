@@ -4,6 +4,17 @@ import type { OgShape } from './geometry';
 import { getPosts, getPapers, getPatents, categoryLabel, readingTime } from '../lib/content';
 import { categories, type CategoryKey } from '../site.config';
 
+/** Bump when the card design changes, so apps that cached old previews fetch the new ones. */
+const OG_DESIGN = 2;
+let inputs: Promise<Map<string, string>> | undefined;
+/** Short content hash of a page's card, added as ?v= so Telegram, LinkedIn etc. refetch it when it changes. */
+export async function ogVersion(pathname: string): Promise<string> {
+  inputs ??= ogRoutes().then((rs) => new Map(rs.map((r) => [r.slug, JSON.stringify(r.input)])));
+  const slug = ogPathFor(pathname).slice(4, -4);
+  const { createHash } = await import('node:crypto');
+  return createHash('sha1').update(`${OG_DESIGN}:${(await inputs).get(slug) ?? slug}`).digest('hex').slice(0, 8);
+}
+
 export const ogPathFor = (pathname: string) => `/og${pathname === '/' ? '/index' : pathname.replace(/\/$/, '')}.png`;
 
 const visualShape: Record<string, OgShape> = { wind: 'torus', klein: 'klein', hopf: 'hopf', inn: 'inn' };
