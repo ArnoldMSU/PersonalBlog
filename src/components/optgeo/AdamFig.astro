@@ -1,21 +1,38 @@
 ---
-/** Adam's arrows: the closest surface plus the leftover swirl, and a comparison of all four optimizers. */
+/**
+ * Adam's arrows: the closest surface plus the leftover swirl, and a comparison of all
+ * four optimizers.
+ */
 import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
 import { contourSpec } from './plot';
 const D = (data as any).panels;
 const ad = D.adam;
 const big = ad.arrows.filter(([, , u, v]: number[]) => Math.hypot(u, v) > 0.35);
 const rows = [
-  { k: 'gd', n: 'Gradient descent' }, { k: 'hb', n: 'Heavy ball, β = 0.9' },
-  { k: 'rmsprop', n: 'RMSProp' }, { k: 'adam', n: 'Adam' },
+  { k: 'gd', n: 'Gradient descent' },
+  { k: 'hb', n: 'Heavy ball, β = 0.9' },
+  { k: 'rmsprop', n: 'RMSProp' },
+  { k: 'adam', n: 'Adam' },
 ];
 const nL = D.L.minima.length;
 const spec = contourSpec([-3, 3], ad.lines, {
-  opacity: 0.3, width: 0.8, minima: ad.minima, arrowScale: 0.28, arrowMax: 0.28, arrowMin: 0,
-  arrows: big.map(([x, y, u, v]: number[]) => { const k = 1 / Math.max(1, Math.hypot(u, v)); return [x, y, u * k, v * k]; }),
-  ariaLabel: "Contours of the surface closest to Adam's arrows, with arrows showing the part no surface explains",
+  opacity: 0.3,
+  width: 0.8,
+  minima: ad.minima,
+  arrowScale: 0.28,
+  arrowMax: 0.28,
+  arrowMin: 0,
+  arrows: big.map(([x, y, u, v]: number[]) => {
+    const k = 1 / Math.max(1, Math.hypot(u, v));
+    return [x, y, u * k, v * k];
+  }),
+  ariaLabel: [
+    "Contours of the surface closest to Adam's arrows, with arrows showing the",
+    'part no surface explains',
+  ].join(' '),
 });
 ---
+
 <figure class="rv og">
   <div class="row">
     <div class="card dots white">
@@ -26,50 +43,160 @@ const spec = contourSpec([-3, 3], ad.lines, {
     <div class="card dots white bars">
       <p class="mono h">Same loss ({nL} wells), four optimizers</p>
       <div class="tbl">
-        <span class="mono c">wells left</span><span class="mono c">swirl</span>
+        <span class="mono c">wells left</span>
+        <span class="mono c">swirl</span>
         {rows.map((r) => {
-          const n = D[r.k].minima.length, s = D[r.k].swirl;
-          return <>
-            <span class="nm">{r.n}</span>
-            <span class="bar"><span class="tr"><i style={`width:${(n / 16) * 100}%`} /></span><b class="mono">{n}</b></span>
-            <span class="bar"><span class="tr"><i style={`width:${(s / 0.15) * 100}%`} /></span><b class="mono">{Math.round(s * 100)}%</b></span>
-          </>;
+          const n = D[r.k].minima.length,
+            s = D[r.k].swirl;
+          return (
+            <>
+              <span class="nm">{r.n}</span>
+              <span class="bar">
+                <span class="tr">
+                  <i style={`width:${(n / 16) * 100}%`} />
+                </span>
+                <b class="mono">{n}</b>
+              </span>
+              <span class="bar">
+                <span class="tr">
+                  <i style={`width:${(s / 0.15) * 100}%`} />
+                </span>
+                <b class="mono">{Math.round(s * 100)}%</b>
+              </span>
+            </>
+          );
         })}
       </div>
-      <p class="mono s">Momentum removes wells. Rescaling (RMSProp, Adam) keeps them and adds swirl.</p>
+      <p class="mono s">
+        Momentum removes wells. Rescaling (RMSProp, Adam) keeps them and adds swirl.
+      </p>
     </div>
   </div>
-  <figcaption class="mono">Fig. 8 — Swirl is the share of the arrows that no surface explains (1.5% for GD is grid noise). Same 30,000 runs as Fig. 5, learning rate 0.02.</figcaption>
+  <figcaption class="mono">
+    Fig. 8 — Swirl is the share of the arrows that no surface explains (1.5% for GD is
+    grid noise). Same 30,000 runs as Fig. 5, learning rate 0.02.
+  </figcaption>
 </figure>
 <script>
   import { mountAll } from '../../lib/plot';
   mountAll();
 </script>
 <style>
-  .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
-  .row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 12px; }
-  .card { border-radius: 20px; padding: 12px 8px 10px; min-width: 0; }
-  .h { margin: 0 6px 6px; font-size: 12px; color: var(--ink); }
-  .s { margin: 8px 6px 0; font-size: 11px; color: var(--ink-2); }
-  .host { width: 100%; aspect-ratio: 1; }
-  .host :global(svg) { width: 100%; height: 100%; }
-  .card { background: #fff; }
-  .frame { fill: none; stroke: rgba(29, 29, 31, .15); }
-  .ct { fill: none; stroke: rgba(29, 29, 31, .3); stroke-width: .8; }
-  .pt { fill: #1d1d1f; }
-  .sw { stroke: #1d1d1f; stroke-width: 1.4; }
-  .bars { display: flex; flex-direction: column; }
-  .tbl { display: grid; grid-template-columns: auto 1fr 1fr; gap: 10px 12px; align-items: center; padding: 8px 6px; flex: 1; align-content: center; }
-  .c { font-size: 11px; color: var(--ink-2); }
-  .tbl > .c:first-child { grid-column: 2; }
-  .nm { font-size: 14px; color: var(--ink); white-space: nowrap; }
-  .bar { display: flex; align-items: center; gap: 6px; }
-  .tr { position: relative; flex: 1; height: 22px; background: var(--chip); border-radius: 6px; overflow: hidden; }
-  .tr i { position: absolute; inset: 0 auto 0 0; background: #1d1d1f; border-radius: 6px; }
-  .bar b { flex: 0 0 3.2em; text-align: right; font-size: 11px; font-weight: 400; color: var(--ink); }
-  figcaption { font-size: 12px; color: var(--ink-2); }
+  .og {
+    margin: 48px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 12px;
+  }
+  .card {
+    border-radius: 20px;
+    padding: 12px 8px 10px;
+    min-width: 0;
+  }
+  .h {
+    margin: 0 6px 6px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .s {
+    margin: 8px 6px 0;
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .host {
+    width: 100%;
+    aspect-ratio: 1;
+  }
+  .host :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+  .card {
+    background: #fff;
+  }
+  .frame {
+    fill: none;
+    stroke: rgba(29, 29, 31, 0.15);
+  }
+  .ct {
+    fill: none;
+    stroke: rgba(29, 29, 31, 0.3);
+    stroke-width: 0.8;
+  }
+  .pt {
+    fill: #1d1d1f;
+  }
+  .sw {
+    stroke: #1d1d1f;
+    stroke-width: 1.4;
+  }
+  .bars {
+    display: flex;
+    flex-direction: column;
+  }
+  .tbl {
+    display: grid;
+    grid-template-columns: auto 1fr 1fr;
+    gap: 10px 12px;
+    align-items: center;
+    padding: 8px 6px;
+    flex: 1;
+    align-content: center;
+  }
+  .c {
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .tbl > .c:first-child {
+    grid-column: 2;
+  }
+  .nm {
+    font-size: 14px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tr {
+    position: relative;
+    flex: 1;
+    height: 22px;
+    background: var(--chip);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .tr i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: #1d1d1f;
+    border-radius: 6px;
+  }
+  .bar b {
+    flex: 0 0 3.2em;
+    text-align: right;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--ink);
+  }
+  figcaption {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
   @media (max-width: 900px) {
-    .row { grid-template-columns: 1fr; }
-    .nm { font-size: 13px; white-space: normal; }
+    .row {
+      grid-template-columns: 1fr;
+    }
+    .nm {
+      font-size: 13px;
+      white-space: normal;
+    }
   }
 </style>

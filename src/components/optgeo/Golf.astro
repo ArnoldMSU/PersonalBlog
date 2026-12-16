@@ -7,23 +7,79 @@ const D = data as any;
 const ells = ['0.15', '0.4', '1.0'];
 const op = [0.8, 0.55, 0.35];
 const at = (key: string, x: number) => D[key][D.x.findIndex((v: number) => v >= x)];
-const xm = (e: string) => (D['m' + e] as number[]).reduce((a, b) => (Math.abs(b - 0.9) < Math.abs(a - 0.9) ? b : a));
+const xm = (e: string) =>
+  (D['m' + e] as number[]).reduce((a, b) =>
+    Math.abs(b - 0.9) < Math.abs(a - 0.9) ? b : a,
+  );
 const spec: PlotSpec = {
-  x: [-5, 4.6], y: [-0.4, 1.45], aspect: 2.1, aspectPhone: 1.05,
-  ariaLabel: 'Loss with a wide shallow well and a narrow deep hole; under blur the hole vanishes and the wide well stays',
-  series: [{ x: D.x, y: D.L }, ...ells.map((e, i) => ({ x: D.x, y: D['b' + e], style: 'dashed' as const, opacity: op[i] }))],
-  points: ells.flatMap((e, i) => (D['m' + e] as number[]).map((x) => ({ x, y: at('b' + e, x), r: 3.2, opacity: op[i] }))),
+  x: [-5, 4.6],
+  y: [-0.4, 1.45],
+  aspect: 2.1,
+  aspectPhone: 1.05,
+  ariaLabel: [
+    'Loss with a wide shallow well and a narrow deep hole; under blur the hole',
+    'vanishes and the wide well stays',
+  ].join(' '),
+  series: [
+    { x: D.x, y: D.L },
+    ...ells.map((e, i) => ({
+      x: D.x,
+      y: D['b' + e],
+      style: 'dashed' as const,
+      opacity: op[i],
+    })),
+  ],
+  points: ells.flatMap((e, i) =>
+    (D['m' + e] as number[]).map((x) => ({
+      x,
+      y: at('b' + e, x),
+      r: 3.2,
+      opacity: op[i],
+    })),
+  ),
   labels: [
-    { x: -2, y: 0.6, text: 'local min: wide and shallow', sub: 'survives every blur', prefer: 'above' },
-    { x: 1.8, y: -0.3, text: 'global min: narrow and deep', sub: 'blurred away', prefer: 'left' },
-    { x: xm('0.15'), y: at('b0.15', xm('0.15')), text: 'ℓ = 0.15', kind: 'tag', prefer: 'right' },
-    { x: xm('0.4'), y: at('b0.4', xm('0.4')), text: 'ℓ = 0.4', kind: 'tag', prefer: 'right' },
+    {
+      x: -2,
+      y: 0.6,
+      text: 'local min: wide and shallow',
+      sub: 'survives every blur',
+      prefer: 'above',
+    },
+    {
+      x: 1.8,
+      y: -0.3,
+      text: 'global min: narrow and deep',
+      sub: 'blurred away',
+      prefer: 'left',
+    },
+    {
+      x: xm('0.15'),
+      y: at('b0.15', xm('0.15')),
+      text: 'ℓ = 0.15',
+      kind: 'tag',
+      prefer: 'right',
+    },
+    {
+      x: xm('0.4'),
+      y: at('b0.4', xm('0.4')),
+      text: 'ℓ = 0.4',
+      kind: 'tag',
+      prefer: 'right',
+    },
     { x: 2.0, y: at('b1.0', 2.0), text: 'ℓ = 1: no hole', kind: 'tag', prefer: 'right' },
   ],
 };
 ---
+
 <Panels
   panels={[{ spec }]}
-  legend={[{ label: 'the loss' }, { label: 'blurred', style: 'dashed' }, { label: 'minima of each blur', style: 'point' }]}
-  caption="Fig. 7 — Blur keeps what is wide, not what is deep. With enough blur only the wide well is left, even though the narrow hole is the global minimum."
+  legend={[
+    { label: 'the loss' },
+    { label: 'blurred', style: 'dashed' },
+    { label: 'minima of each blur', style: 'point' },
+  ]}
+  caption={[
+    'Fig. 7 — Blur keeps what is wide, not what is deep. With enough blur only the',
+    'wide well is left, even though the narrow hole is the global minimum.',
+  ].join(' ')}
 />

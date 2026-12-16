@@ -15,11 +15,22 @@ import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, Adam
 
 <p class="lead">Drop two balls on the same bumpy loss. The one without momentum stops in the first small dent. The one with momentum rolls to the bottom. The usual explanation is inertia. There is a more geometric one: the two balls roll on two different surfaces, and each surface is fixed.</p>
 
-<InShort>
-- An optimizer's average step is a field of arrows. When the arrows are the slopes of some surface, that surface is unique up to a constant, and we rebuild it from the steps by solving a Poisson equation.
-- Heavy-ball momentum descends one fixed surface: the loss blurred over a length $\ell \approx$ step$/(1-\beta)$. Wells narrower than about $\ell$ are gone from it; wide wells stay.
-- The blur removes by width, not by depth, so a narrow global minimum is lost too. Adam's arrows swirl and have no exact surface.
-</InShort>
+<Overview
+  learn={[
+    'Why an optimizer\'s steps are the normals of a surface, and when that surface exists',
+    'Why momentum rolls past narrow wells, and where it still gets stuck',
+    'Why Adam has no exact surface',
+  ]}
+  build={[
+    'A solver that rebuilds an optimizer\'s surface from its logged steps (Poisson equation, numpy and scipy)',
+    '1D and 2D experiments that compare the rebuilt surface with the predicted one',
+  ]}
+  fresh={[
+    'Momentum descends one fixed surface, the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Propositions 7 and 13, tested in Fig. 6)',
+    'Exact thresholds at which the blur removes the ripple wells (Corollary 11)',
+    'Swirl as the test of whether an optimizer has a surface at all (Definition 3, Proposition 14)',
+  ]}
+/>
 
 Any optimizer moves along a field of arrows. For gradient descent these arrows are the projected normals of the loss surface. For other optimizers they are the normals of some other surface, and we can solve for it. Here is what comes out on a bowl covered with small wells:
 
@@ -28,6 +39,13 @@ Any optimizer moves along a field of arrows. For gradient descent these arrows a
 The surface rebuilt from momentum's steps has no small wells, so there is nothing for the ball to get stuck in. The rest of this post explains where that surface comes from and proves what it is: the loss blurred over a length $\ell \approx$ step$/(1-\beta)$. The blur removes wells narrower than about $\ell$ and keeps the wide ones. We also show where the picture breaks. All code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry) and uses numpy and scipy only.
 
 ## Gradients are normals, and normals determine the surface
+
+<Gist>
+- **A gradient step is the shadow of the surface normal.**
+- Normals and gradients carry the same information, and a gradient field fixes its surface up to a constant (Proposition 1).
+- Every optimizer has a field of arrows: its average step at each point.
+- So for any optimizer we can ask which surface its arrows are the normals of. If one exists, it is unique.
+</Gist>
 
 <Where items={{ 'L': 'the loss, $\\mathbb{R}^d \\to \\mathbb{R}$', 'h': 'step size', 'n': 'unit normal of the graph $z = L(x)$' }} />
 
@@ -88,7 +106,14 @@ For gradient descent the step depends on the position only, so $g = \nabla L$ ex
 
 Proposition 1 turns the question "what does this optimizer do?" into "which surface are these arrows the normals of?", and says the answer is unique whenever it exists.
 
-## Solving for the surface behind the arrows
+## The closest surface solves a Poisson equation
+
+<Gist>
+- In 2D the measured arrows usually have some curl, so no surface fits them exactly.
+- We take the least-squares surface $\Phi^\star$, whose gradient is closest to the arrows.
+- It solves the Poisson equation $\Delta\Phi = \nabla\!\cdot g$ (Proposition 4).
+- The leftover only circulates. Its relative size, the swirl, says how far the arrows are from having a surface.
+</Gist>
 
 In 1D we just integrate, as in Fig. 3. In 2D the arrows measured from an optimizer usually have some curl, and then no surface fits them exactly. We take the closest one in the least-squares sense.
 
@@ -162,11 +187,17 @@ Taking $\psi$ that vanish near the boundary shows $\nabla\!\cdot(\nabla\Phi^\sta
 
 The swirl is the share of the arrows that no surface can explain. It is zero for gradient descent. In computer vision the same problem is called normal integration: a camera measures surface normals and one wants the shape. The classical solvers are Frankot and Chellappa's Fourier method,[^fc] and the sparse least-squares formulation surveyed by Quéau, Durou and Aujol.[^ni] We use the latter and feed it optimizer steps instead of camera normals. On the grid, Definition 3 is applied with forward differences in place of $\nabla$ and a sum over the edges between visited cells in place of the integral:
 
-<RepoCode path="code/optimizer-geometry/geometry.py" lines="103-132" title="geometry.py: surface from slopes" />
+<RepoCode path="code/optimizer-geometry/geometry.py" lines="127-169" title="geometry.py: surface from slopes" />
 
 As a sanity check, feeding it the exact gradient of the 2D loss used later returns $L$ to within 0.02% and zero swirl.
 
 ## Small steps do not blur
+
+<Gist>
+- For small steps, backward error analysis gives the modified loss $L + c\lVert\nabla L\rVert^2$.
+- The added term is zero at every minimum of $L$ and never negative, so every minimum stays (Proposition 5).
+- So the surface without small wells in Fig. 1 must come from finite steps with long memory.
+</Gist>
 
 There is a well-known way to find "the surface an optimizer descends": backward error analysis. Gradient descent with step $h$ follows the gradient flow of a modified loss, with an error of order $h^3$ per step,[^igr] and heavy-ball momentum has a similar one:[^ghosh]
 
@@ -201,6 +232,13 @@ If the minimum is strict, the second inequality is strict for $x \ne x^\star$.
 The first-order correction makes the walls steeper but never fills a well. (It can add critical points, where $I + 2cH$ is singular, but it removes none.) The smooth surface in Fig. 1 must come from somewhere else: from finite steps combined with long memory, which the small-$h$ expansion throws away.
 
 ## Momentum descends a blurred loss
+
+<Gist>
+- **Velocity = weighted average of past gradients.**
+- On a straight path, that average is the gradient of $L$ averaged over the same points (Proposition 7).
+- So the ball feels $L$ blurred behind it over a length $\ell \approx s/(1-\beta)$: step length times memory.
+- A bent path changes this only by the bend inside the memory window (Lemma 8).
+</Gist>
 
 <Where items={{ '\\beta': 'momentum, between 0 and 1', 'h': 'step size', 'v_k': 'velocity after $k$ steps', '\\eta': 'effective learning rate $h/(1-\\beta)$' }} />
 
@@ -319,7 +357,14 @@ $$
 
 so that $\beta^j = e^{-js/\ell}$. Then the weight $(1-\beta)\beta^j$ is exactly the mass that $\kappa_\ell$ gives to the interval $[js, (j+1)s)$. So $L_\kappa$ is a Riemann sum of $\kappa_\ell *_u L$, and the two agree in the limit $s/\ell \to 0$, that is $\beta \to 1$ at fixed $\ell$. The blur length $\ell$ is the distance the ball travels during its memory time.
 
-### One fixed surface
+### Averaging over directions gives one fixed surface
+
+<Gist>
+- Each ball blurs $L$ behind itself, so the blur depends on the direction of travel.
+- Assume straight paths, one blur length $\ell$, and all directions equally likely at every point.
+- Then the average step is the gradient of one function, $\tilde L = k_\ell * L$, with a symmetric kernel.
+- By Proposition 1 it is the only surface with these normals: the surface momentum descends.
+</Gist>
 
 Proposition 7 describes one ball on one path. The surface of an optimizer comes from its step field (Definition 2). For heavy ball $\Delta x_k = -\eta\,(1-\beta)\,v_{k+1}$, so
 
@@ -352,7 +397,13 @@ $$
 
 and we take $\lVert g\rVert$ to be the typical slope the ball meets while it travels. In Fig. 1, $\eta = 0.01$ and $\beta = 0.99$ give $\ell \approx \lVert g\rVert$, which is above 1 for most of the descent. Figures 4 to 6 test how far the fixed surface with one $\ell$ goes.
 
-### What the blur does to ripples and bowls
+### The blur damps ripples and keeps bowls
+
+<Gist>
+- **Blur = low-pass filter.** A ripple $\cos\omega x$ shrinks by $1/(1+\omega^2\ell^2)$ (Proposition 10).
+- A bowl keeps its shape and its minimum, and a constant slope is unchanged.
+- So on a bowl with ripples the wells vanish once $\ell$ passes a threshold (Corollary 11). In Fig. 1 the last one is gone at $\ell = 0.32$.
+</Gist>
 
 <Theorem kind="Proposition" n="10" title="Blur damps ripples and keeps bowls">
 
@@ -398,7 +449,7 @@ $$
 $$
 </Proof>
 
-The blur is a low-pass filter with transfer function $1/(1+\omega^2\ell^2)$: ripples much shorter than $\ell$ shrink by the factor $(\omega\ell)^2$, and shapes much longer than $\ell$ pass unchanged. The bowl only moves up.
+The blur is a low-pass filter with transfer function $1/(1+\omega^2\ell^2)$: ripples much shorter than $\ell$ shrink by the factor $(\omega\ell)^2$, and shapes much longer than $\ell$ pass unchanged.
 
 <Theorem kind="Corollary" n="11" title="When the ripples vanish">
 
@@ -426,7 +477,14 @@ $$
 
 The loss of Fig. 1 has $c = 1$, $A = 0.5$, $\omega = 10$, so $A\omega^2 = 50$. Its blurred copy is convex for $\ell \ge \tfrac{1}{10}\sqrt{49} = 0.7$, and the last ripple well is gone already at $\ell = 0.32$, where $B = 4.45 < 4.60$. Compare with Proposition 5: the regularizer $c\lVert\nabla L\rVert^2$ keeps every minimum of $L$ for every $c$, and the blur removes all but one.
 
-### Which wells survive
+### Narrow wells disappear first
+
+<Gist>
+- A well of width $w$ is made of frequencies up to about $1/w$, and the blur passes frequencies below $1/\ell$.
+- So the well is untouched for $\ell \ll w$, and spread out and flattened for $\ell \gg w$.
+- It disappears at about $\ell^\star \sim \sqrt{dw/p}$, for depth $d$ and background slope $p$ (a scaling heuristic).
+- As $\ell$ grows the wells leave narrow first: in Fig. 4, 18 wells become 9, then 5, then 1.
+</Gist>
 
 Ripples are one frequency. For a single well we have no theorem, only a scaling argument. It is a heuristic: it assumes one isolated well with a single length scale, a background that is close to a constant slope over a few $\ell$, and it drops all constants of order one.
 
@@ -458,9 +516,15 @@ The two medium wells have the same depth and width. The one at $x = 3$ sits on t
 
 <BlurLab />
 
-### What the fixed surface leaves out
+### A slow ball feels the loss itself
 
-In a real run $\ell$ is not constant. It is proportional to the speed, so it shrinks when the ball slows down, and a slow ball feels $L$ itself.
+<Gist>
+- The blur length is proportional to the speed, so it shrinks as the ball slows down.
+- A slow ball feels $L$ itself, and heavy ball can stop only at critical points of $L$ (Proposition 12).
+- So $\tilde L$ describes the fast part of a run. At the end the ball can settle in a well of $L$ that $\tilde L$ does not have.
+</Gist>
+
+In a real run $\ell$ is not constant, and the end of the run is governed by $L$.
 
 <Theorem kind="Proposition" n="12" title="Heavy ball stops only at critical points">
 
@@ -473,7 +537,14 @@ At a fixed point $x = x - h v'$, so $v' = 0$ because $h > 0$, and $v = v' = 0$. 
 
 So $\tilde L$ describes the run while the ball moves fast. At the very end a ball that has lost its speed can still settle in a well of $L$ that $\tilde L$ does not have, and where it rests is always a critical point of $L$. Lowering the blur on purpose during a run is graduated optimization.[^gh]
 
-## The same picture in 2D
+## In 2D the blur averages over all directions
+
+<Gist>
+- In the plane balls arrive from all directions, so the one-sided blur is averaged over the circle.
+- The average is a radial kernel $K_\ell$ that damps a ripple by $1/\sqrt{1+\lVert k\rVert^2\ell^2}$ (Proposition 13).
+- At $\ell = 0.4$ the predicted surface has 3 minima, as many as the surface rebuilt from heavy-ball steps (Fig. 6).
+- The rebuilt surface has 8% swirl, because directions are not balanced at every point.
+</Gist>
 
 We use
 
@@ -547,19 +618,32 @@ The measured surface has 8% swirl, more than noise gives. Each ball blurs with t
 
 ## Blur keeps what is wide, not what is deep
 
-It is tempting to say that momentum removes the small minima and keeps the global one. The symmetric kernel $k_\ell$ removes by width: Proposition 10 damps everything shorter than about $\ell$, and depth delays this only through a square root. If the global minimum is a narrow, deep hole, it goes too. Here the hole is 1.6 deep and about 0.12 wide, and at $\ell = 1$ it is gone:
+<Gist>
+- The blur removes by width: everything shorter than about $\ell$ is damped, and depth delays this only through a square root.
+- So a narrow, deep global minimum is removed too.
+- Momentum finds the global minimum when that minimum is the wide trend of the loss and the bad minima are narrow ripples on it.
+</Gist>
+
+It is tempting to say that momentum removes the small minima and keeps the global one. Here the global minimum is a hole 1.6 deep and about 0.12 wide, and at $\ell = 1$ it is gone:
 
 <Golf />
 
 So the claim holds when the global minimum is the wide, low-frequency trend of the loss and the bad minima are narrow ripples on top of it. Too much blur hurts even then: at $\ell = 1.5$ in Fig. 4 the minimum of the surface sits far from the wide well. This is close to the one-point convexity condition under which SGD's noise, which also acts as a blur, is known to help.[^kly]
 
-## Adam: arrows without a surface
+## Adam's arrows swirl and have no exact surface
+
+<Gist>
+- Adam rescales each coordinate of the gradient by its own factor.
+- Unequal rescaling of a loss that couples the coordinates gives the arrows a curl (Proposition 14).
+- Arrows with curl are not the normals of any surface (Proposition 1), so Adam has only a closest surface plus a swirl.
+- Its momentum still blurs, over about $\eta/(1-\beta_1)$: a length set by the learning rate alone.
+</Gist>
 
 Adam rescales each coordinate by a running estimate of its gradient size. With instant averaging and $\varepsilon \to 0$ this becomes sign descent, $\dot x = -\operatorname{sign}\nabla L(x)$. In 1D the rebuilt surface solves $\Phi' = \operatorname{sign} L'$: a tent made of unit slopes, with the same minima as $L$ and none of its heights. In 2D something new happens.
 
 <Theorem kind="Proposition" n="14" title="Rescaling makes the arrows swirl">
 
-Let $L \in C^2(\mathbb{R}^2)$ and let $P(x) = \operatorname{diag}(p_1(x), p_2(x))$ be a diagonal rescaling with $p_1, p_2 \in C^1$. Then
+Let $L \in C^2(\mathbb{R}^2)$ and let $P(x) = \operatorname{diag}(p_1(x), p_2(x))$ be a diagonal rescaling with $p_1, p_2 \in C^1$ on an open set $U$. Then on $U$
 
 $$
 \begin{aligned}
@@ -579,11 +663,13 @@ $$
 Expand both terms with the product rule. The two second-derivative terms are $p_2\,\partial_{xy}L$ and $-p_1\,\partial_{yx}L$, and they combine because $L \in C^2$.
 </Proof>
 
+For sign descent $p_i = 1/\lvert\partial_i L\rvert$, which is $C^1$ only where $\partial_i L \ne 0$, so the formula applies away from the lines where a partial derivative vanishes.
+
 The right side vanishes for a constant, equal rescaling, which is plain gradient descent. When it is not zero, Proposition 1 says the arrows are not the normals of any surface. This is the generic case once the coordinates get different scales and the loss couples them ($\partial_{xy}L \ne 0$). The solver still returns the closest surface and tells us how much is left over:
 
 <AdamFig />
 
-Rescaling twists the field and does not blur it. Adam's own momentum does blur, but Adam's step is about $\eta$ per coordinate however steep the slope, so its blur length is about $\eta/(1-\beta_1) \approx 0.2$ here, while Fig. 6 needed $\ell \approx 0.4$. This length is set by the learning rate alone, so it stays the same near a minimum, and only learning-rate decay reduces it. Backward error analysis points the same way: Adam's modified loss is
+Rescaling twists the field and does not blur it. Adam's own momentum does, but Adam's step is about $\eta$ per coordinate however steep the slope, so its blur length is about $\eta/(1-\beta_1) \approx 0.2$ here, while Fig. 6 needed $\ell \approx 0.4$. This length is set by the learning rate alone, so it stays the same near a minimum, and only learning-rate decay reduces it. Backward error analysis points the same way: Adam's modified loss is
 
 $$
 \tilde L_{\mathrm{Adam}} = L + h\left(\frac{\beta_1}{1-\beta_1} - \frac{\beta_2}{1-\beta_2}\right)\lVert\nabla L\rVert_1 ,
@@ -592,6 +678,12 @@ $$
 whose coefficient is negative whenever $\beta_1 < \beta_2$, so it sharpens rather than smooths.[^cs]
 
 ## The surfaces side by side
+
+<Gist>
+- Each optimizer is summarized by the surface whose normals it follows.
+- Memory and noise blur that surface, and per-coordinate rescaling breaks it.
+- So gradient descent keeps $L$, heavy ball and SGD descend a blurred $L$, and Adam has no exact surface.
+</Gist>
 
 | Optimizer | Surface it descends |
 |---|---|
@@ -602,9 +694,21 @@ whose coefficient is negative whenever $\beta_1 < \beta_2$, so it sharpens rathe
 
 ## Limitations and next steps
 
+<Gist>
+- The fixed surface rests on two assumptions: balanced directions and one typical speed.
+- Both weaken at the end of a run and in high dimensions, where the one-sided kernel matters more.
+- Next: SGD with momentum on a small network, and Adam's swirl in practice.
+</Gist>
+
 Everything here is deterministic and low-dimensional. The fixed surface assumes the balls cross each point from all directions equally and at one typical speed; a real run slows down, so its last steps see $L$ itself. In high dimensions a ball crosses each point from very few directions, and the one-sided kernel of Proposition 7 matters more than the symmetric one. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to measure how much of the swirl Adam's surface has in practice.
 
 ## What is new here
+
+<Gist>
+- The ingredients are known: modified losses, SGD as smoothing, Gaussian homotopy, normal integration.
+- New: momentum as descent on one fixed blurred surface, with the thresholds of Corollary 11.
+- New: solving for an optimizer's surface from its steps, with swirl as the test of whether it exists.
+</Gist>
 
 Most ingredients are known: gradient descent as Euler steps of gradient flow, modified losses from backward error analysis,[^igr][^ghosh][^cs] SGD as descent on a smoothed loss,[^kly] Gaussian homotopy,[^gh] and even an optimizer that rolls a ball of fixed radius over the loss to iron out small wrinkles.[^rbo] What we did not find written down is momentum as descent on one fixed surface, the loss blurred over a length of speed times memory, the thresholds of Corollary 11, and solving for each optimizer's surface from its steps, with swirl as the test of whether such a surface exists.
 

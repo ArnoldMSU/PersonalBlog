@@ -2,44 +2,66 @@
 
 Everything here is plain numpy/scipy so each function can be read next to the post.
 """
+
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spl
 
 
-# ---------------------------------------------------------------- losses
+# ----------------------------------------------------------------------------------------
+# Losses
+# ----------------------------------------------------------------------------------------
 class Ripple1D:
     """Wide bowl plus small ripples: L = c/2 x^2 + A (1 - cos w x)."""
+
     def __init__(self, c=1.0, A=0.5, w=10.0):
         self.c, self.A, self.w = c, A, w
+
     def __call__(self, x):
         return 0.5 * self.c * x**2 + self.A * (1 - np.cos(self.w * x))
+
     def grad(self, x):
         return self.c * x + self.A * self.w * np.sin(self.w * x)
 
 
 class GolfHole1D:
     """Wide shallow bowl at x=-2 plus a narrow deep hole at x=+2 (the global minimum)."""
+
     def __init__(self, depth=1.6, width=0.12):
         self.d, self.s = depth, width
+
     def __call__(self, x):
-        return 0.08 * (x + 2) ** 2 - self.d * np.exp(-(x - 2) ** 2 / (2 * self.s**2))
+        return 0.08 * (x + 2) ** 2 - self.d * np.exp(-((x - 2) ** 2) / (2 * self.s**2))
+
     def grad(self, x):
-        return 0.16 * (x + 2) + self.d * (x - 2) / self.s**2 * np.exp(-(x - 2) ** 2 / (2 * self.s**2))
+        return 0.16 * (x + 2) + self.d * (x - 2) / self.s**2 * np.exp(
+            -((x - 2) ** 2) / (2 * self.s**2)
+        )
 
 
 class Ripple2D:
     """Tilted elliptic bowl plus an egg-crate of small wells."""
+
     def __init__(self, A=0.5, w=6.0):
         self.A, self.w = A, w
+
     def __call__(self, x, y):
-        return 0.5 * (x**2 + 2 * y**2) + 0.3 * x * y + self.A * (2 - np.cos(self.w * x) - np.cos(self.w * y))
+        return (
+            0.5 * (x**2 + 2 * y**2)
+            + 0.3 * x * y
+            + self.A * (2 - np.cos(self.w * x) - np.cos(self.w * y))
+        )
+
     def grad(self, x, y):
         k = self.A * self.w
-        return x + 0.3 * y + k * np.sin(self.w * x), 2 * y + 0.3 * x + k * np.sin(self.w * y)
+        return x + 0.3 * y + k * np.sin(self.w * x), 2 * y + 0.3 * x + k * np.sin(
+            self.w * y
+        )
 
 
-# ---------------------------------------------------------------- optimizers
+# ----------------------------------------------------------------------------------------
+# Optimizers
+# ----------------------------------------------------------------------------------------
 def heavy_ball(grad, x0, eta, beta, steps):
     """Heavy ball with effective learning rate eta = h / (1 - beta).
 
@@ -56,7 +78,10 @@ def heavy_ball(grad, x0, eta, beta, steps):
 
 
 def adam(grad2, x0, lr, steps, b1=0.9, b2=0.999, eps=1e-8):
-    """Adam on a 2D loss; x0 has shape (N, 2). Returns positions, shape (steps+1, N, 2)."""
+    """Adam on a 2D loss.
+
+    x0 has shape (N, 2). Returns positions, shape (steps + 1, N, 2).
+    """
     x = np.array(x0, float)
     m, v = np.zeros_like(x), np.zeros_like(x)
     out = [x.copy()]
@@ -70,7 +95,9 @@ def adam(grad2, x0, lr, steps, b1=0.9, b2=0.999, eps=1e-8):
     return np.array(out)
 
 
-# ---------------------------------------------------------------- step field
+# ----------------------------------------------------------------------------------------
+# Step field
+# ----------------------------------------------------------------------------------------
 def step_field(traj, lr, edges):
     """Average step -dx/lr in each grid cell, from an ensemble of trajectories.
 
@@ -84,14 +111,19 @@ def step_field(traj, lr, edges):
     ok = np.all([(i >= 0) & (i < n) for i, n in zip(idx, shape)], axis=0)
     flat = np.ravel_multi_index([i[ok] for i in idx], shape)
     cnt = np.bincount(flat, minlength=int(np.prod(shape))).reshape(shape)
-    field = np.stack([
-        np.bincount(flat, g[ok, k], int(np.prod(shape))).reshape(shape) / np.maximum(cnt, 1)
-        for k in range(len(edges))
-    ])
+    field = np.stack(
+        [
+            np.bincount(flat, g[ok, k], int(np.prod(shape))).reshape(shape)
+            / np.maximum(cnt, 1)
+            for k in range(len(edges))
+        ]
+    )
     return field, cnt
 
 
-# ---------------------------------------------------------------- reconstruction
+# ----------------------------------------------------------------------------------------
+# Reconstruction
+# ----------------------------------------------------------------------------------------
 def integrate_1d(g, dx, mask=None):
     """Solve Phi' = g by cumulative trapezoid sums (the 1D case is an ODE)."""
     phi = np.concatenate([[0.0], np.cumsum(0.5 * (g[1:] + g[:-1]) * dx)])
@@ -119,10 +151,15 @@ def integrate_2d(gx, gy, d, mask=None):
         i0, j0 = np.nonzero(mask[: ny - a, : nx - b] & mask[a:, b:])
         p, q = ids[i0, j0], ids[i0 + a, j0 + b]
         k = np.arange(r, r + len(p))
-        rows += [k, k]; cols += [p, q]; vals += [-np.ones(len(p)) / d, np.ones(len(p)) / d]
+        rows += [k, k]
+        cols += [p, q]
+        vals += [-np.ones(len(p)) / d, np.ones(len(p)) / d]
         rhs.append(0.5 * (g[i0, j0] + g[i0 + a, j0 + b]))
         r += len(p)
-    D = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(r, mask.sum()))
+    D = sp.csr_matrix(
+        (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
+        shape=(r, mask.sum()),
+    )
     b = np.concatenate(rhs)
     M = (D.T @ D + 1e-9 * sp.identity(mask.sum())).tocsc()
     sol = spl.spsolve(M, D.T @ b)
@@ -132,7 +169,9 @@ def integrate_2d(gx, gy, d, mask=None):
     return phi, res
 
 
-# ---------------------------------------------------------------- predicted blur
+# ----------------------------------------------------------------------------------------
+# Predicted blur
+# ----------------------------------------------------------------------------------------
 def blur_1d(f, x, ell, direction=-1, n=400):
     """One-sided exponential blur along the path: E_r[f(x - direction*r)], r ~ Exp(ell).
 
@@ -140,20 +179,25 @@ def blur_1d(f, x, ell, direction=-1, n=400):
     """
     if ell <= 0:
         return f(x)
-    r = -ell * np.log1p(-(np.arange(n) + 0.5) / n)   # quantiles of Exp(ell)
+    r = -ell * np.log1p(-(np.arange(n) + 0.5) / n)  # quantiles of Exp(ell)
     return np.mean([f(x - direction * ri) for ri in r], axis=0)
 
 
 def blur_2d_grad(grad2, x, y, ell, n_dir=48, n_r=24):
-    """Gradient of L * K_ell, K_ell(r) = exp(-r/ell) / (2 pi ell r): rays averaged over all directions."""
+    """Gradient of L * K_ell, with K_ell(r) = exp(-r/ell) / (2 pi ell r).
+
+    K_ell is the one-sided blur along a ray, averaged over all directions.
+    """
     if ell <= 0:
         return grad2(x, y)
     r = -ell * np.log1p(-(np.arange(n_r) + 0.5) / n_r)
-    gx = np.zeros_like(x); gy = np.zeros_like(y)
+    gx = np.zeros_like(x)
+    gy = np.zeros_like(y)
     for t in np.linspace(0, 2 * np.pi, n_dir, endpoint=False):
         for ri in r:
             a, b = grad2(x - ri * np.cos(t), y - ri * np.sin(t))
-            gx += a; gy += b
+            gx += a
+            gy += b
     return gx / (n_dir * n_r), gy / (n_dir * n_r)
 
 
@@ -165,7 +209,12 @@ def local_minima_1d(phi):
 def local_minima_2d(phi):
     p = np.where(np.isnan(phi), np.inf, phi)
     c = p[1:-1, 1:-1]
-    nb = [p[1 + a: p.shape[0] - 1 + a, 1 + b: p.shape[1] - 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+    nb = [
+        p[1 + a : p.shape[0] - 1 + a, 1 + b : p.shape[1] - 1 + b]
+        for a in (-1, 0, 1)
+        for b in (-1, 0, 1)
+        if a or b
+    ]
     m = np.isfinite(c) & np.all([(c < q) & np.isfinite(q) for q in nb], axis=0)
     i, j = np.nonzero(m)
     return i + 1, j + 1
