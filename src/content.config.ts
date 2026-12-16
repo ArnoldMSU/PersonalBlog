@@ -34,6 +34,8 @@ const writing = defineCollection({
       coverCaption: z.string().optional(),
       featured: z.boolean().default(false),
       draft: z.boolean().default(false),
+      /** Built and reachable by URL, but kept out of lists, feeds, the sitemap and search (e.g. the template demo). */
+      unlisted: z.boolean().default(false),
       tags: z.array(z.string()).default([]),
       /** DOI of an archived version (e.g. from Zenodo), like 10.5281/zenodo.1234567. Shown in "Cite this post". */
       doi: z.string().regex(/^10\.\d{4,9}\/\S+$/, 'DOI must look like 10.5281/zenodo.1234567').optional(),
