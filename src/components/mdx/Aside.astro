@@ -1,0 +1,18 @@
+---
+/**
+ * Margin note without a number: a short aside, a definition, a small picture.
+ * Desktop: sits in the right-hand notes column next to the paragraph that follows it.
+ * Phones: shows inline as a small card.
+ * Put it on its own line, right before the paragraph it belongs to:
+ *   <Aside label="Why 8 kHz">Telephone speech is band-limited to 3.4 kHz, so 8 kHz sampling keeps all of it.</Aside>
+ *
+ *   The next paragraph…
+ * For references use Markdown footnotes ([^key]); they become numbered sidenotes.
+ */
+interface Props { label?: string }
+const { label } = Astro.props;
+---
+<aside class="mn">
+  {label && <span class="mn-label">{label}</span>}
+  <slot />
+</aside>

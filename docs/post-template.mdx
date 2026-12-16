@@ -1,0 +1,61 @@
+---
+title: Main claim of the post
+titleMuted: in a few more words
+subtitle: One or two sentences under the title. What the reader will understand by the end.
+excerpt: Two lines for cards, RSS and the newsletter.
+category: research
+date: 2026-12-31
+cover: ./cover.png
+coverAlt: What the cover shows.
+tags: [Topic one, Topic two]
+draft: true
+---
+
+import fig from './fig.png';
+
+{/* Copy to src/content/writing/<slug>/index.mdx. Rules and components: docs/writing-template.md */}
+
+<p class="lead">Two or three sentences: the question and the answer.</p>
+
+<InShort>
+- First finding.
+- Second finding.
+- Third finding.
+</InShort>
+
+Why this matters and how the post is organized, in one paragraph.
+
+## First section states a claim
+
+Prose that builds the idea, with a reference.[^ref1]
+
+<Where items={{ 'x': 'what x is', '\\eta': 'what eta is' }} />
+
+The sentence that leads into the formula:
+
+$$
+x_{k+1} = x_k - \eta \nabla L(x_k)
+$$
+
+## Second section with a result
+
+<Theorem title="Short name of the result">
+
+Statement.
+
+</Theorem>
+<Proof>
+
+Argument.
+
+</Proof>
+
+What the result means, with a figure.
+
+<Figure src={fig} alt="…" caption="Fig. 2 — What to look at." />
+
+## Limitations and next steps
+
+What this does not cover, and what comes next.
+
+[^ref1]: Author, [Title](https://arxiv.org/abs/0000.00000), Venue Year.

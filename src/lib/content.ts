@@ -8,8 +8,9 @@ export type Patent = CollectionEntry<'patents'>;
 /** Drafts are visible in `npm run dev` and hidden in production builds. */
 const showDrafts = import.meta.env.DEV;
 
-export async function getPosts(): Promise<Post[]> {
-  const posts = await getCollection('writing', (p) => showDrafts || !p.data.draft);
+/** Posts for lists and feeds. Pass { unlisted: true } to also get unlisted posts (their pages still get built). */
+export async function getPosts(opts: { unlisted?: boolean } = {}): Promise<Post[]> {
+  const posts = await getCollection('writing', (p) => (showDrafts || !p.data.draft) && (opts.unlisted || !p.data.unlisted));
   return posts.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 }
 

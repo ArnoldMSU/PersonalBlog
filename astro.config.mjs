@@ -5,6 +5,7 @@ import sitemap from '@astrojs/sitemap';
 import { unified } from '@astrojs/markdown-remark';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import rehypeSidenotes from './src/lib/rehype-sidenotes.mjs';
 import codeTheme from './src/styles/code-theme.json' with { type: 'json' };
 import { site } from './src/site.config.ts';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -15,7 +16,7 @@ const placeholders = readdirSync(postsDir)
   .map((f) => {
     const file = statSync(new URL(f, postsDir)).isDirectory() ? new URL(`${f}/index.mdx`, postsDir) : new URL(f, postsDir);
     const src = readFileSync(file, 'utf8');
-    return /^title:\s*["']?\[|^excerpt:\s*["']?\[Placeholder/m.test(src) ? `/writing/${f.replace(/\.mdx?$/, '')}/` : null;
+    return /^title:\s*["']?\[|^excerpt:\s*["']?\[Placeholder|^unlisted:\s*true/m.test(src) ? `/writing/${f.replace(/\.mdx?$/, '')}/` : null;
   })
   .filter(Boolean);
 
@@ -27,7 +28,8 @@ export default defineConfig({
     // remark/rehype pipeline: $inline$ and $$display$$ math rendered with KaTeX at build time.
     processor: unified({
       remarkPlugins: [remarkMath],
-      rehypePlugins: [[rehypeKatex, { strict: false }]],
+      // Footnotes become numbered sidenotes in the right margin (src/lib/rehype-sidenotes.mjs).
+      rehypePlugins: [[rehypeKatex, { strict: false }], rehypeSidenotes],
     }),
     shikiConfig: {
       // Custom light theme matching the site palette (src/styles/code-theme.json).

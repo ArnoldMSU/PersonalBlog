@@ -1,0 +1,29 @@
+---
+/**
+ * A stated result. Numbered automatically in order of appearance (shared counter), or pass n.
+ *   <Theorem kind="Proposition" title="Momentum blurs the loss">If the last steps lie on a line, …</Theorem>
+ *   <Proof>Because …</Proof>
+ * kind: Proposition (default) | Lemma | Theorem | Corollary | Definition | Claim
+ */
+interface Props { kind?: 'Proposition' | 'Lemma' | 'Theorem' | 'Corollary' | 'Definition' | 'Claim'; n?: string | number; title?: string; id?: string }
+const { kind = 'Proposition', n, title, id } = Astro.props;
+---
+<section class="rv thm" id={id}>
+  <header>
+    <span class="mono k">{kind} {n !== undefined ? <span>{n}</span> : <span class="auto" />}</span>
+    {title && <span class="tt">{title}</span>}
+  </header>
+  <div class="st"><slot /></div>
+</section>
+<style>
+  .thm { counter-increment: thm; margin: 40px 0; padding: 28px 32px; border-radius: 24px; background: #fff; clear: none; }
+  .thm:has(+ :global(.proof)) { margin-bottom: 0; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
+  .k { font-size: 12px; text-transform: uppercase; color: var(--ink); }
+  .auto::after { content: counter(thm); }
+  .tt { font-size: 17px; color: var(--ink-2); }
+  .st :global(p), .st :global(li) { font-size: 19px; line-height: 1.6; }
+  .st :global(p:last-child) { margin-bottom: 0; }
+  .st :global(.katex-display) { margin: 20px 0; }
+  @media (max-width: 900px) { .thm { padding: 22px 20px; } .st :global(p), .st :global(li) { font-size: 17px; } }
+</style>
