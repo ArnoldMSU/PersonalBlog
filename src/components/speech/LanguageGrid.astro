@@ -1,0 +1,36 @@
+---
+/** Original vs. codec for every language: a compact grid of play buttons (uses AudioLadder's player). */
+interface Lang { language: string; gender: string; text: string; orig: string; lpc: string; license: string; source: string }
+interface Props { langs: Lang[]; codecLabel?: string }
+const { langs, codecLabel = '2.4 kbps' } = Astro.props;
+---
+<div class="rv grid ladder">
+  {langs.map((l) => (
+    <div class="cell">
+      <p class="mono who">{l.language} · {l.gender}</p>
+      <p class="say" lang="">{l.text}</p>
+      <ul>
+        <li><button type="button" class="play" data-src={l.orig} aria-label={`Play original, ${l.language} ${l.gender}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg></button><span class="lab">original</span><span class="bar"><span class="fill" /></span></li>
+        <li><button type="button" class="play" data-src={l.lpc} aria-label={`Play ${codecLabel}, ${l.language} ${l.gender}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg></button><span class="lab">{codecLabel}</span><span class="bar"><span class="fill" /></span></li>
+      </ul>
+    </div>
+  ))}
+  <p class="mono src">Clips: Google FLEURS, CC BY 4.0.</p>
+</div>
+<style>
+  .grid { margin: 32px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .cell { padding: 16px; border-radius: 20px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
+  .who { margin: 0; font-size: 12px; text-transform: uppercase; color: var(--ink-2); }
+  .say { margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; }
+  li { position: relative; flex: 1; display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px 6px; border-radius: 999px; background: var(--bg); margin: 0 !important; }
+  li.on { background: var(--chip); }
+  .play { all: unset; cursor: pointer; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; flex: none; }
+  .play svg { width: 16px; height: 16px; fill: #fff; }
+  .i-pause, li.on .i-play { display: none; }
+  li.on .i-pause { display: inline; }
+  .lab { font: 400 12px var(--mono); color: var(--ink); }
+  .bar { position: absolute; left: 16px; right: 16px; bottom: 3px; height: 2px; }
+  .fill { display: block; height: 100%; width: 0; background: var(--ink); }
+  .src { grid-column: 1 / -1; margin: 0; font-size: 11px; color: var(--ink-2); }
+</style>

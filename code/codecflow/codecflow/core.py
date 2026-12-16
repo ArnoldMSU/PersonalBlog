@@ -1,0 +1,161 @@
+"""Core of codecflow: a codec is a chain of stages that share named streams.
+
+Encoding runs the stages left to right. Every stage reads streams from a shared
+context and writes new ones; stages that put something on the wire declare it as a
+`Param` with a quantizer, and those params form the bitstream. Decoding starts from
+the dequantized params alone and runs the stages' `synthesize` right to left.
+
+    codec = Frames(180) >> LPC(10, quant=LAR(...)) >> Pitch(quant=...) >> Gain(...) >> Excitation()
+    out = codec(x, rate=8000)
+    print(out.kbps, out.table())
+
+This mirrors the encoder graph of garch-speech-codec (named inputs/outputs, bit sizes per
+stream, decoder built from the encoder) with less boilerplate.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+class Quantizer:
+    """Maps real values to integer indices and back. `bits` is per value."""
+
+    bits: int = 0
+
+    def encode(self, v: np.ndarray) -> np.ndarray:
+        raise NotImplementedError
+
+    def decode(self, idx: np.ndarray) -> np.ndarray:
+        raise NotImplementedError
+
+
+@dataclass
+class Param:
+    """A stream that goes on the wire: one value (or vector) per frame, with its quantizer."""
+
+    name: str
+    quant: Quantizer | None  # None = sent as is (used for "ideal" baselines)
+    bits_per_frame: int = 0
+
+
+class Context(dict):
+    """Named streams shared by stages (signal, frames, coefficients, ...). Also carries settings."""
+
+    def __init__(self, rate: int, **kw):
+        super().__init__(**kw)
+        self.rate = rate
+
+
+class Stage:
+    """One step of a codec.
+
+    analyze(ctx):    encoder side, reads streams, writes streams (some of them Params).
+    synthesize(ctx): decoder side, rebuilds streams from what later stages produced.
+    params():        which streams this stage sends, with their quantizers.
+    """
+
+    name: str = ""
+
+    def params(self) -> list[Param]:
+        return []
+
+    def analyze(self, ctx: Context) -> None:
+        pass
+
+    def synthesize(self, ctx: Context) -> None:
+        pass
+
+    def __rshift__(self, other: Stage) -> Codec:
+        return Codec([self]) >> other
+
+    def __repr__(self):
+        args = ", ".join(f"{k}={v!r}" for k, v in vars(self).items() if not k.startswith("_"))
+        return f"{type(self).__name__}({args})"
+
+
+@dataclass
+class Result:
+    audio: np.ndarray
+    rate: int
+    bits: dict[str, int]  # bits per frame for every param
+    frames: int
+    seconds: float
+    streams: Context = field(repr=False)  # encoder-side streams, handy for plots
+
+    @property
+    def bps(self) -> float:
+        return sum(self.bits.values()) * self.frames / self.seconds
+
+    @property
+    def kbps(self) -> float:
+        return self.bps / 1000
+
+    def table(self) -> str:
+        per_frame = sum(self.bits.values())
+        rows = [f"{'stream':<12}{'bits/frame':>11}{'bps':>9}"]
+        for k, b in self.bits.items():
+            rows.append(f"{k:<12}{b:>11}{b * self.frames / self.seconds:>9.0f}")
+        rows.append(f"{'total':<12}{per_frame:>11}{self.bps:>9.0f}")
+        return "\n".join(rows)
+
+
+class Codec:
+    """A chain of stages. Build with `>>` or Codec([...]); swap a stage with .replace()."""
+
+    def __init__(self, stages: list[Stage], name: str = ""):
+        self.stages = list(stages)
+        self.name = name
+
+    def __rshift__(self, other: Stage) -> Codec:
+        return Codec(self.stages + [other], self.name)
+
+    def named(self, name: str) -> Codec:
+        return Codec(self.stages, name)
+
+    def replace(self, kind: type, new: Stage) -> Codec:
+        """Same codec with the first stage of type `kind` replaced, e.g. a different excitation."""
+        stages = list(self.stages)
+        i = next(i for i, s in enumerate(stages) if isinstance(s, kind))
+        stages[i] = new
+        return Codec(stages, self.name)
+
+    def params(self) -> list[Param]:
+        return [p for s in self.stages for p in s.params()]
+
+    # -- the two halves ------------------------------------------------------------------
+    def encode(self, x: np.ndarray, rate: int) -> tuple[dict[str, np.ndarray], Context]:
+        ctx = Context(rate, signal=np.asarray(x, dtype=np.float64))
+        for stage in self.stages:
+            stage.analyze(ctx)
+        wire = {}
+        for p in self.params():
+            v = np.asarray(ctx[p.name], dtype=np.float64)
+            wire[p.name] = p.quant.encode(v) if p.quant else v
+        return wire, ctx
+
+    def decode(self, wire: dict[str, np.ndarray], rate: int, n_samples: int) -> np.ndarray:
+        ctx = Context(rate, n_samples=n_samples)
+        for p in self.params():
+            ctx[p.name] = p.quant.decode(wire[p.name]) if p.quant else wire[p.name]
+        for stage in reversed(self.stages):
+            stage.synthesize(ctx)
+        return ctx["signal"]
+
+    def __call__(self, x: np.ndarray, rate: int) -> Result:
+        wire, streams = self.encode(x, rate)
+        y = self.decode(wire, rate, len(x))
+        frames = len(next(iter(wire.values()))) if wire else 0
+        bits = {}
+        for p in self.params():
+            q = p.quant
+            per = np.asarray(streams[p.name]).reshape(frames, -1).shape[1] if frames else 0
+            bits[p.name] = p.bits_per_frame or (q.total_bits(per) if q and hasattr(q, "total_bits") else (q.bits * per if q else 32 * per))
+        return Result(y, rate, bits, frames, len(x) / rate, streams)
+
+    def __repr__(self):
+        title = f"Codec {self.name!r}" if self.name else "Codec"
+        lines = [title] + [f"  {i}. {s!r}" for i, s in enumerate(self.stages, 1)]
+        return "\n".join(lines)

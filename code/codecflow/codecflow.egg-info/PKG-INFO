@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: codecflow
+Version: 0.1.0
+Summary: Small framework for composing speech codecs as readable pipelines of stages
+Requires-Python: >=3.10
+Requires-Dist: numpy>=1.26
+Requires-Dist: scipy>=1.11
+Provides-Extra: audio
+Requires-Dist: soundfile>=0.12; extra == "audio"

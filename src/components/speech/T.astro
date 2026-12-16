@@ -1,0 +1,48 @@
+---
+/**
+ * Inline notation card. <T id="f0" /> shows the symbol from src/lib/notation.ts with a dotted
+ * underline; tap or hover opens a small card with its meaning. <T id="f0">pitch</T> uses your text.
+ */
+import katex from 'katex';
+import { notation } from '../../lib/notation';
+interface Props { id: string }
+const { id } = Astro.props;
+const n = notation[id];
+if (!n) throw new Error(`Unknown notation id "${id}"`);
+const sym = katex.renderToString(n.tex, { throwOnError: false });
+const hasSlot = Astro.slots.has('default');
+---
+<span class="t"><button type="button" class="tb" aria-expanded="false">{hasSlot ? <slot /> : <span set:html={sym} />}</button><span class="tc" role="tooltip"><span class="tsym" set:html={sym} /><span class="tname">{n.name}{n.unit && <span class="tu"> · {n.unit}</span>}</span><span class="ttext">{n.text}</span></span></span>
+<script>
+  // one handler for every card on the page: tap toggles, tap elsewhere closes; hover works on desktop via CSS
+  const close = (except?: Element) => document.querySelectorAll('.t.open').forEach((t) => t !== except && t.classList.remove('open'));
+  document.addEventListener('click', (e) => {
+    const btn = (e.target as Element).closest?.('.tb');
+    if (!btn) return close();
+    const t = btn.parentElement!;
+    close(t);
+    t.classList.toggle('open');
+    btn.setAttribute('aria-expanded', String(t.classList.contains('open')));
+    const card = t.querySelector<HTMLElement>('.tc')!;
+    card.style.setProperty('--shift', '0px');
+    const r = card.getBoundingClientRect(), pad = 12;
+    const shift = r.left < pad ? pad - r.left : r.right > innerWidth - pad ? innerWidth - pad - r.right : 0;
+    card.style.setProperty('--shift', `${shift}px`);
+  });
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && close());
+</script>
+<style>
+  .t { position: relative; display: inline; }
+  .tb { all: unset; cursor: help; border-bottom: 1.5px dotted rgba(29, 29, 31, .45); line-height: 1; }
+  .tb:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+  .tc { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(calc(-50% + var(--shift, 0px))); z-index: 30;
+    width: max-content; max-width: min(300px, 86vw); padding: 14px 16px; border-radius: 16px; background: var(--ink); color: #f5f5f7;
+    display: none; flex-direction: column; gap: 4px; text-align: left; font: 400 14px/1.45 var(--sans);
+    pointer-events: none; box-shadow: 0 8px 30px rgba(0, 0, 0, .18); }
+  .tsym { font-size: 20px; }
+  .tname { font: 400 11px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: #a1a1a6; }
+  .tu { text-transform: none; }
+  .ttext { color: #f5f5f7; }
+  .t.open .tc { display: flex; }
+  @media (hover: hover) { .t:hover .tc { display: flex; } }
+</style>

@@ -1,0 +1,66 @@
+---
+/**
+ * A list of audio clips to compare, one playing at a time.
+ *   <AudioLadder items={[{ label, src, kbps?, note? }]} />
+ */
+interface Item { label: string; src: string; kbps?: number | null; note?: string }
+interface Props { items: Item[]; title?: string }
+const { items, title } = Astro.props;
+const fmt = (k?: number | null) => (k == null ? '' : k >= 10 ? `${Math.round(k)} kbps` : `${k.toFixed(1)} kbps`);
+---
+<div class="rv ladder">
+  {title && <p class="mono lt">{title}</p>}
+  <ul>
+    {items.map((it) => (
+      <li>
+        <button type="button" class="play" data-src={it.src} aria-label={`Play: ${it.label}`}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg>
+        </button>
+        <span class="txt"><span class="lab">{it.label}</span>{it.note && <span class="note">{it.note}</span>}</span>
+        {it.kbps != null && <span class="mono kb">{fmt(it.kbps)}</span>}
+        <span class="bar"><span class="fill" /></span>
+      </li>
+    ))}
+  </ul>
+</div>
+<script>
+  let audio: HTMLAudioElement | null = null, current: HTMLElement | null = null, raf = 0;
+  const stop = () => {
+    audio?.pause(); cancelAnimationFrame(raf);
+    current?.classList.remove('on'); current?.querySelector<HTMLElement>('.fill')?.style.setProperty('width', '0%');
+    current = null;
+  };
+  document.addEventListener('click', (e) => {
+    const btn = (e.target as Element).closest?.('.ladder .play') as HTMLButtonElement | null;
+    if (!btn) return;
+    const li = btn.closest('li') as HTMLElement;
+    if (current === li) return stop();
+    stop();
+    audio = new Audio(btn.dataset.src); current = li; li.classList.add('on');
+    const fill = li.querySelector<HTMLElement>('.fill')!;
+    const tick = () => { if (audio && audio.duration) fill.style.width = `${(100 * audio.currentTime) / audio.duration}%`; raf = requestAnimationFrame(tick); };
+    audio.addEventListener('ended', stop);
+    audio.play(); tick();
+    document.dispatchEvent(new CustomEvent('speech-audio', { detail: { audio, src: btn.dataset.src } }));
+  });
+</script>
+<style>
+  .ladder { margin: 32px 0; padding: 12px; border-radius: 24px; background: var(--card); }
+  .lt { margin: 8px 12px 4px; font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { position: relative; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; margin: 0 !important; }
+  li + li { border-top: 1px solid var(--line); }
+  li.on { background: var(--bg); }
+  .play { all: unset; cursor: pointer; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  .play:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .play svg { width: 20px; height: 20px; fill: #fff; }
+  .i-pause, li.on .i-play { display: none; }
+  li.on .i-pause { display: inline; }
+  .txt { display: flex; flex-direction: column; min-width: 0; }
+  .lab { font-size: 16px; line-height: 1.35; color: var(--ink); }
+  .note { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+  .kb { font-size: 12px; color: var(--ink-2); white-space: nowrap; padding: 4px 10px; border-radius: 999px; background: var(--chip); }
+  .bar { position: absolute; left: 68px; right: 12px; bottom: 4px; height: 2px; }
+  .fill { display: block; height: 100%; width: 0; background: var(--ink); border-radius: 2px; }
+  @media (max-width: 600px) { .ladder { margin: 24px calc(-1 * var(--pad) + 8px); } .lab { font-size: 15px; } }
+</style>
