@@ -85,5 +85,6 @@ export function renderEmail(post, site) {
 </table>`;
 
   const subject = [post.title, post.titleMuted].filter(Boolean).join(' ');
-  return { subject, body: html, url };
+  // One line, no indentation: Markdown editors would read indented lines as code blocks.
+  return { subject, body: html.replace(/\n\s*/g, ''), url };
 }
