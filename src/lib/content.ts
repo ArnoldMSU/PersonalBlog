@@ -81,7 +81,9 @@ export function stats(papers: Paper[], patents: Patent[]) {
 }
 
 /** Bold-able author list: returns [name, isMe] pairs. */
-export const authorParts = (authors: string[]) => authors.map((a) => [a, /Solodskikh/.test(a)] as const);
+/** [name, is Kirill, shares first authorship] for each author. */
+export const authorParts = (authors: string[], equal = 0) =>
+  authors.map((a, i) => [a, /Solodskikh/.test(a), i < equal] as const);
 
 export function bibtex(p: Paper): string {
   if (p.data.bibtex) return p.data.bibtex.trim();

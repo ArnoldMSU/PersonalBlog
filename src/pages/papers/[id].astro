@@ -35,7 +35,8 @@ const description = d.summary ? snippet(`${d.venue ?? kindLabel} ${d.year}. ${d.
       </div>
       <h1 class="in d1 title">{d.title}</h1>
       <p class="in d2 au">
-        {authorParts(d.authors).map(([a, me], i) => <>{i > 0 && ', '}{me ? <strong>{a}</strong> : a}</>)}
+        {authorParts(d.authors, d.equalContribution).map(([a, me, eq], i) => <>{i > 0 && ', '}{me ? <strong>{a}</strong> : a}{eq && <sup class="eq">*</sup>}</>)}
+        {d.equalContribution && <span class="mono eqn">* Equal contribution, shared first authorship</span>}
       </p>
       <div class="in d3 meta">
         <span class="mono dim">{kindLabel}{d.venueFull && ` · ${d.venueFull}`}</span>
@@ -80,6 +81,8 @@ const description = d.summary ? snippet(`${d.venue ?? kindLabel} ${d.year}. ${d.
   .title { margin: 0; max-width: 1100px; font-weight: 500; font-size: clamp(40px, 5.4vw, 80px); line-height: .98; letter-spacing: -0.05em; }
   .au { margin: 0; max-width: 900px; font-size: 20px; line-height: 1.5; color: var(--ink-2); }
   .au strong { color: var(--ink); font-weight: 500; }
+  .eq { font-size: .6em; margin-left: 1px; }
+  .eqn { display: block; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
   .meta { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
   .meta .mono { font-size: 12px; }
   .ln { display: flex; gap: 8px; flex-wrap: wrap; }
