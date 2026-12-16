@@ -4,7 +4,7 @@ name: Newsletter drafts
 on:
   push:
     branches: [main]
-    paths: ['src/content/writing/**']
+    paths: ['src/content/writing/**', 'scripts/newsletter-*.mjs', '.github/workflows/newsletter.yml']
   workflow_dispatch:
 concurrency: newsletter
 jobs:
