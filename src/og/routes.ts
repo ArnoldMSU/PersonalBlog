@@ -1,11 +1,11 @@
 /** Every page's social preview image: /og/<page path>.png (home is /og/index.png). */
 import type { OgInput } from './render';
 import type { OgShape } from './geometry';
-import { getPosts, getPapers, getPatents, categoryLabel, readingTime } from '../lib/content';
+import { getPosts, getPapers, getPatents, categoryLabel, readingTime, postVisual, type Post } from '../lib/content';
 import { categories, type CategoryKey } from '../site.config';
 
 /** Bump when the card design changes, so apps that cached old previews fetch the new ones. */
-const OG_DESIGN = 2;
+const OG_DESIGN = 3;
 let inputs: Promise<Map<string, string>> | undefined;
 /** Short content hash of a page's card, added as ?v= so Telegram, LinkedIn etc. refetch it when it changes. */
 export async function ogVersion(pathname: string): Promise<string> {
@@ -27,6 +27,15 @@ function paperShape(topics: string[]): OgShape {
   return 'torus';
 }
 
+/** The post's cover image, cropped to the card's photo panel (2x), as a JPEG data URI. */
+async function coverPhoto(p: Post): Promise<string | undefined> {
+  const fsPath = (p.data.cover as { fsPath?: string } | undefined)?.fsPath;
+  if (!fsPath) return undefined;
+  const sharp = (await import('sharp')).default;
+  const jpg = await sharp(fsPath).rotate().resize(1008, 1100, { fit: 'cover', position: 'attention' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
+  return `data:image/jpeg;base64,${jpg.toString('base64')}`;
+}
+
 export async function ogRoutes(): Promise<{ slug: string; input: OgInput }[]> {
   const [posts, papers, patents] = await Promise.all([getPosts(), getPapers(), getPatents()]);
   const routes: { slug: string; input: OgInput }[] = [
@@ -37,15 +46,16 @@ export async function ogRoutes(): Promise<{ slug: string; input: OgInput }[]> {
       slug: `writing/topic/${k}`,
       input: { eyebrow: 'Writing', title: categories[k], shape: 'torus' as OgShape },
     })),
-    ...posts.map((p) => ({
+    ...(await Promise.all(posts.map(async (p) => ({
       slug: `writing/${p.id}`,
       input: {
         eyebrow: `${categoryLabel(p.data.category)} · ${readingTime(p)} min read`,
         title: p.data.title,
         titleMuted: p.data.titleMuted,
-        shape: visualShape[p.data.coverVisual ?? ''] ?? 'torus',
+        shape: visualShape[postVisual(p)] ?? 'torus',
+        photo: await coverPhoto(p),
       },
-    })),
+    })))),
     ...papers.map((p) => ({
       slug: `papers/${p.id}`,
       input: {
