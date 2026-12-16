@@ -34,6 +34,8 @@ The page adds the rest on its own: papers and patents from frontmatter, tags, "C
 
 - Prose paragraphs, one point each. Bullet lists only for real lists (steps, options, findings in `<InShort>`).
   A section made only of bullets reads like notes, not a write-up.
+- Inline math (`$…$`) never breaks across lines, so keep it short (under ~30 characters of output). Anything
+  longer goes in display math (`$$…$$`); display formulas too wide for a phone are scaled down to fit.
 - Every symbol is defined the first time it appears, either in the sentence or in a `<Where>` card.
 - Every main proposition or lemma is stated in a `<Theorem>` and proved in a `<Proof>` right under it.
 - Every figure is referred to in the text ("Fig. 2 shows…") and its caption says what to look at.

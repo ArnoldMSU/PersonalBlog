@@ -135,6 +135,17 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
 </Base>
 
 <script>
+  // Display formulas wider than the column (mostly on phones) are scaled down to fit instead of being cut off.
+  const fit = () => document.querySelectorAll<HTMLElement>('.prose .katex-display > .katex, .prose .formula .f > .katex-display > .katex').forEach((k) => {
+    k.style.fontSize = '';
+    const box = k.parentElement!;
+    const ratio = box.clientWidth / k.scrollWidth;
+    if (ratio < 1) k.style.fontSize = `${Math.max(parseFloat(getComputedStyle(k).fontSize) * ratio * 0.98, 11).toFixed(1)}px`;
+  });
+  fit();
+  addEventListener('resize', fit);
+  document.fonts?.ready.then(fit);
+
   // Sidenotes: on phones a tap on the number opens the note under the line; on desktop it is already
   // beside the text, so the tap only highlights it. Hovering a number highlights its note too.
   const narrow = matchMedia('(max-width: 999px)');
