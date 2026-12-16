@@ -46,8 +46,9 @@
 
 /* Math (KaTeX). */
 .prose .katex { font-size: 1.05em; }
-/* Inline formulas never break across lines (a lone ")" on the next line reads badly). */
-.prose .katex:not(.katex-display > .katex) { white-space: nowrap; }
+/* Inline formulas don't break across lines on wide screens. On phones a long one may still break,
+   but only where TeX allows it (after = or +), never inside brackets. */
+@media (min-width: 601px) { .prose .katex:not(.katex-display > .katex) { white-space: nowrap; } }
 .prose .katex-display { font-size: 20px; margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
 /* Margin column.
