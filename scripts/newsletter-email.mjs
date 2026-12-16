@@ -12,6 +12,7 @@
  * - All important content is real text, so it reads fine with images off.
  *
  * Use Buttondown's "Classic" template: it adds only the unsubscribe footer around this.
+ * Its link colour (the accent) overrides <a> colours, so the button text colour sits on an inner span.
  */
 
 const INK = '#1d1d1f';
@@ -66,7 +67,7 @@ ${lead ? `<tr><td style="padding:0 0 24px 0;font-family:${SANS};font-size:17px;l
 <tr><td style="padding:4px 0 36px 0;">
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
     <tr><td align="center" bgcolor="${INK}" style="border-radius:999px;border:1px solid ${INK};background-color:${INK};background-image:linear-gradient(${INK},${INK});">
-      <a href="${url}" style="display:inline-block;padding:15px 30px;font-family:${SANS};font-size:16px;line-height:1;font-weight:500;color:#ffffff;text-decoration:none;border-radius:999px;white-space:nowrap;">Read the post &rarr;</a>
+      <a href="${url}" style="display:inline-block;padding:15px 30px;font-family:${SANS};font-size:16px;line-height:1;font-weight:500;color:#ffffff;text-decoration:none;border-radius:999px;white-space:nowrap;"><span style="color:#ffffff;">Read the post &rarr;</span></a>
     </td></tr>
   </table>
 </td></tr>
