@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Not found">
+  <main class="wrap nf">
+    <span class="eyebrow in">404</span>
+    <h1 class="h1 in d1">This page <span class="muted">doesn’t exist.</span></h1>
+    <div class="in d2 b"><a class="pill dark lg" href="/">Home</a><a class="pill lg" href="/writing/">Writing</a><a class="pill lg" href="/papers/">Papers &amp; Patents</a></div>
+  </main>
+</Base>
+<style>
+  .nf { padding-top: 120px; padding-bottom: 120px; display: flex; flex-direction: column; gap: 32px; }
+  .b { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>

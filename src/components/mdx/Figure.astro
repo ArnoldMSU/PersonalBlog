@@ -1,0 +1,35 @@
+---
+/**
+ * Figure with caption. Full-bleed on phones.
+ *   import fig from './loss.png';
+ *   <Figure src={fig} alt="Loss curve" caption="Fig. 2 — Loss vs. width." />
+ * Or wrap anything (a <Visual/>, a video, an iframe):
+ *   <Figure caption="Fig. 3 — Live."><Visual kind="hopf" /></Figure>
+ */
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+interface Props { src?: ImageMetadata | string; alt?: string; caption?: string; ratio?: string; bleed?: boolean }
+const { src, alt = '', caption, ratio, bleed = true } = Astro.props;
+---
+<figure class:list={['rv', 'fig', { bleed }]}>
+  <div class="media" style={ratio ? `aspect-ratio:${ratio}` : undefined}>
+    {src
+      ? typeof src === 'string'
+        ? <img src={src} alt={alt} loading="lazy" />
+        : <Image src={src} alt={alt} widths={[700, 1000, 1400, 2000]} sizes="(max-width: 900px) 100vw, 700px" />
+      : <slot />}
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<style>
+  .fig { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .media { border-radius: 28px; overflow: hidden; background: var(--chip); }
+  .media :global(img) { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 0 !important; margin: 0 !important; }
+  .media :global(.vis) { border-radius: 0; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .bleed { margin: 40px calc(-1 * var(--pad)); }
+    .bleed .media { border-radius: 0; }
+    .bleed figcaption { padding: 0 var(--pad); }
+  }
+</style>

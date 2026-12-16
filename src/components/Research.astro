@@ -1,0 +1,52 @@
+---
+import SectionHead from './SectionHead.astro';
+import Visual from './Visual.astro';
+
+const cards = [
+  { kind: 'hopf', eyebrow: '01 · PhD, Moscow', title: 'Algebraic topology', text: 'Reidemeister torsion of three-dimensional graph-manifolds.' },
+  { kind: 'wind', eyebrow: '02 · With A. T. Fomenko', title: 'Dynamical systems', text: 'Integrable Hamiltonian systems and their constant-energy manifolds.' },
+  { kind: 'inn', eyebrow: '03 · CVPR 2023 · Award Candidate', title: 'Integral Neural Networks', text: 'Networks as continuous operators — resizable after training.', href: '/papers/integral-neural-networks/' },
+  { kind: 'klein', eyebrow: '04 · Now', title: 'CEO, TheStage AI', text: 'Making inference optimization automatic.', href: 'https://thestage.ai' },
+];
+---
+<section id="research" class="sec" data-carousel>
+  <SectionHead eyebrow="Research path" title="From pure maths" muted="to fast AI.">
+    <div class="btns hide-m">
+      <button type="button" aria-label="Previous" data-prev>←</button>
+      <button type="button" aria-label="Next" data-next class="dk">→</button>
+    </div>
+  </SectionHead>
+  <div class="rail rv track" data-track>
+    {cards.map((c) => {
+      const Tag = c.href ? 'a' : 'div';
+      return (
+        <Tag class="rc" href={c.href}>
+          <Visual kind={c.kind} class="rcv" />
+          <div class="txt">
+            <span class="eyebrow">{c.eyebrow}</span>
+            <span class="t">{c.title}</span>
+            <span class="d">{c.text}</span>
+          </div>
+        </Tag>
+      );
+    })}
+  </div>
+</section>
+<style>
+  .btns { display: flex; gap: 8px; }
+  .btns button { width: 56px; height: 56px; border: 0; border-radius: 50%; background: #fff; color: var(--ink); font-size: 20px; cursor: pointer; transition: transform .3s var(--ease); }
+  .btns button:hover { transform: scale(1.06); }
+  .btns .dk { background: var(--ink); color: #fff; }
+  .track { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+  .rc { scroll-snap-align: start; flex: 0 0 440px; height: 600px; border-radius: 32px; background: #fff; padding: 16px; display: flex; flex-direction: column; gap: 24px; }
+  .txt { padding: 0 16px; display: flex; flex-direction: column; gap: 12px; }
+  .txt .eyebrow { font-size: 11px; }
+  .t { font-size: 28px; line-height: 1.1; letter-spacing: -0.03em; }
+  .d { font-size: 16px; line-height: 1.45; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .track { gap: 12px; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad) 8px; }
+    .rc { scroll-snap-align: center; flex: 0 0 300px; height: 500px; }
+    .rc :global(.rcv) { height: 270px !important; border-radius: 20px; }
+    .t { font-size: 24px; }
+  }
+</style>

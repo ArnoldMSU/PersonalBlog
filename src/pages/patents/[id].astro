@@ -1,0 +1,111 @@
+---
+import '../../styles/prose.css';
+import Base from '../../layouts/Base.astro';
+import PostCard from '../../components/PostCard.astro';
+import DetailNav from '../../components/DetailNav.astro';
+import { getPatents, getPosts, postsCiting, patentUrl, type Patent } from '../../lib/content';
+
+export async function getStaticPaths() {
+  const patents = await getPatents();
+  return patents.map((patent, i) => ({ params: { id: patent.id }, props: { patent, prev: patents[i - 1], next: patents[i + 1] } }));
+}
+interface Props { patent: Patent; prev?: Patent; next?: Patent }
+const { patent, prev, next } = Astro.props;
+const d = patent.data;
+const posts = postsCiting(await getPosts(), 'patents', patent.id);
+const officeNames: Record<string, string> = { WO: 'WIPO (PCT)', EP: 'European Patent Office', US: 'United States', CN: 'China', JP: 'Japan', TW: 'Taiwan', KR: 'Korea', RU: 'Russia' };
+const search = `https://patents.google.com/?q=${encodeURIComponent(`"${d.title}"`)}&assignee=${encodeURIComponent(d.assignee)}`;
+const statusLabel = d.status === 'granted' ? 'Granted' : d.status === 'pending' ? 'Pending' : 'Published';
+---
+<Base title={d.title} description={`Patent family, ${d.year}. ${d.offices.join(', ')}. Assignee: ${d.assignee}.`} current="papers">
+  <main class="wrap">
+    <div class="head">
+      <div class="in chips">
+        <span class="chip dark">PATENT</span>
+        <span class="chip">{d.year}</span>
+        <span class:list={['chip', { dark: d.status === 'granted' }]}>{statusLabel}{d.granted && ` · ${d.granted}`}</span>
+      </div>
+      <h1 class="in d1 title">{d.title}</h1>
+      <p class="in d2 au">Assignee: {d.assignee}{d.inventors.length > 0 && <><br />Inventors: {d.inventors.join(', ')}</>}</p>
+      <div class="in d3 meta">
+        <span class="mono dim">Filed {d.year} · {d.offices.join(' · ')}</span>
+        <span class="ln">
+          {d.links.map((l) => <a class="pill sm" href={l.url} target="_blank" rel="noopener">{l.label} ↗</a>)}
+          <a class="pill sm dark" href={search} target="_blank" rel="noopener">Search Google Patents ↗</a>
+        </span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="prose">
+        {d.abstract
+          ? <><span class="eyebrow">Abstract</span><p class="abs">{d.abstract}</p></>
+          : <p class="dim none">A short description of this invention will be added here.</p>}
+        {d.topics.length > 0 && <div class="tags">{d.topics.map((t) => <span class="chip">{t}</span>)}</div>}
+      </div>
+      <aside class="fam">
+        <span class="eyebrow">Family</span>
+        <ul>
+          {d.offices.map((o) => {
+            const pubs = d.publications.filter((p) => p.number.toUpperCase().startsWith(o));
+            return (
+              <li>
+                <span class="mono code">{o}</span>
+                <span class="nm">{officeNames[o] ?? o}</span>
+                <span class="pubs">
+                  {pubs.length > 0
+                    ? pubs.map((p) => p.url ? <a class="mono" href={p.url} target="_blank" rel="noopener">{p.number} ↗</a> : <span class="mono">{p.number}</span>)
+                    : <span class="mono dim">—</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </aside>
+    </div>
+
+    {posts.length > 0 && (
+      <section class="sec rel-s">
+        <h2 class="rv h3">Writing about this patent</h2>
+        <div class="rel">{posts.map((p) => <PostCard post={p} variant="small" />)}</div>
+      </section>
+    )}
+
+    <div class="dnw">
+      <DetailNav
+        prev={prev && { href: patentUrl(prev), title: prev.data.title }}
+        next={next && { href: patentUrl(next), title: next.data.title }}
+        back={{ href: '/papers/#patent-list', title: '← All papers & patents' }}
+      />
+    </div>
+  </main>
+</Base>
+<style>
+  .head { padding-top: 96px; padding-bottom: 56px; display: flex; flex-direction: column; gap: 28px; border-bottom: 1px solid var(--line); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .title { margin: 0; max-width: 1100px; font-weight: 500; font-size: clamp(40px, 5.4vw, 80px); line-height: .98; letter-spacing: -0.05em; }
+  .au { margin: 0; font-size: 20px; line-height: 1.5; color: var(--ink-2); }
+  .meta { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .meta .mono { font-size: 12px; }
+  .ln { display: flex; gap: 8px; flex-wrap: wrap; }
+  .grid { padding-top: 56px; display: grid; grid-template-columns: minmax(0, 760px) minmax(0, 1fr); gap: 64px; align-items: start; }
+  .prose .eyebrow { display: block; margin-bottom: 16px; }
+  .abs { white-space: pre-line; }
+  .none { font-size: 18px !important; }
+  .tags { margin-top: 32px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .fam { position: sticky; top: 120px; background: #fff; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+  .fam ul { list-style: none; margin: 0; padding: 0; }
+  .fam li { display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .code { font-size: 12px; color: var(--ink-2); }
+  .pubs { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 12px; }
+  .rel-s { padding-top: 96px; }
+  .rel { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .dnw { padding-top: 96px; padding-bottom: 48px; }
+  @media (max-width: 900px) {
+    .head { padding-top: 56px; padding-bottom: 40px; gap: 20px; }
+    .au { font-size: 17px; }
+    .grid { grid-template-columns: 1fr; gap: 40px; padding-top: 40px; }
+    .fam { position: static; }
+    .rel-s, .dnw { padding-top: 72px; }
+  }
+</style>

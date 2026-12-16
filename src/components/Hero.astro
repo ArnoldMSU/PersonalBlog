@@ -1,0 +1,71 @@
+---
+import { site, marquee } from '../site.config';
+const buttons = [
+  { href: '#writing', label: 'Read the writing', dark: true },
+  { href: '#papers', label: 'Papers & Patents', dark: false },
+];
+---
+<section id="top" class="hero wrap">
+  <canvas class="hf hide-m" data-hero-shape aria-hidden="true"></canvas>
+  <div class="grid">
+    <div class="tx">
+      <div class="top">
+        <p class="eyebrow in">CEO &amp; co-founder — TheStage AI</p>
+        <h1 class="in d1">{site.name}<br class="hide-m" /> <span class="muted">compresses intelligence.</span></h1>
+        <p class="in d2 lede">{site.description}</p>
+        <div class="in d3 btns hide-m">{buttons.map((b) => <a class:list={['pill', 'lg', { dark: b.dark }]} href={b.href}>{b.label}</a>)}</div>
+      </div>
+      <span class="mono in d4 shape hide-m" data-shape-label>Klein bottle · χ = 0</span>
+    </div>
+    <div class="card in dc" data-hero-card data-nocur>
+      <img src={site.portrait} alt={`Portrait of ${site.name}`} width="1200" height="1200" fetchpriority="high" />
+      <canvas data-portrait data-src={site.portrait} aria-hidden="true"></canvas>
+      <span class="mono lens" data-lens-label>FP16<span class="hide-m"> · full precision</span></span>
+      <span class="mono int2">INT2 · 4 levels</span>
+    </div>
+    <div class="in d3 mbtns">{buttons.map((b) => <a class:list={['pill', { dark: b.dark }]} href={b.href}>{b.label}</a>)}</div>
+  </div>
+</section>
+
+<div class="mqw" aria-hidden="true">
+  <div class="mq mono">
+    {[...marquee, ...marquee].map((t) => <><span>{t}</span><span>·</span></>)}
+  </div>
+</div>
+
+<style>
+  .hero { position: relative; padding-top: 48px; }
+  .hf { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; pointer-events: none; }
+  .grid { display: flex; flex-wrap: wrap; gap: 48px; align-items: stretch; }
+  .tx { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 48px; padding: 48px 0; position: relative; z-index: 3; }
+  .top { display: flex; flex-direction: column; gap: 32px; }
+  .eyebrow { margin: 0; }
+  h1 { margin: 0; font-size: clamp(56px, 7.2vw, 112px); line-height: .92; letter-spacing: -0.055em; font-weight: 500; }
+  .lede { margin: 0; max-width: 440px; font-size: 20px; line-height: 1.45; color: var(--ink-2); }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .shape { font-size: 12px; color: var(--ink-2); }
+  .card { flex: 0 1 560px; min-width: 0; position: relative; height: 760px; border-radius: 40px; overflow: hidden; background: var(--night); }
+  .card img, .card canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .card img { object-fit: cover; }
+  .card canvas { opacity: 0; transition: opacity .6s; cursor: none; touch-action: pan-y; }
+  .lens { position: absolute; left: 0; top: 0; padding: 8px 16px; border-radius: 999px; background: rgba(255, 255, 255, .92); color: var(--ink); font-size: 12px; opacity: 0; pointer-events: none; will-change: transform; z-index: 3; white-space: nowrap; }
+  .int2 { position: absolute; right: 24px; bottom: 24px; padding: 8px 16px; border-radius: 999px; background: rgba(255, 255, 255, .12); color: #f5f5f7; font-size: 12px; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: none; z-index: 3; }
+  .mbtns { display: none; }
+  .mqw { overflow: hidden; margin-top: 48px; padding: 24px 0; }
+  .mq { display: flex; gap: 48px; width: max-content; font-size: 14px; color: var(--muted); white-space: nowrap; }
+  @media (max-width: 900px) {
+    .hero { padding-top: 32px; }
+    .grid { flex-direction: column; gap: 32px; }
+    .tx { flex: none; padding: 0; gap: 0; }
+    .top { gap: 20px; }
+    .eyebrow { font-size: 11px; }
+    h1 { font-size: 52px; }
+    .lede { font-size: 17px; }
+    .card { flex: none; height: 460px; border-radius: 32px; }
+    .lens, .int2 { font-size: 11px; padding: 6px 12px; }
+    .int2 { right: 16px; bottom: 16px; }
+    .mbtns { display: flex; gap: 8px; margin-top: -8px; }
+    .mbtns a { flex: 1; padding: 16px 0; font-size: 15px; }
+    .mqw { margin-top: 32px; padding: 16px 0; }
+  }
+</style>

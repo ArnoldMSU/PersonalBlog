@@ -1,0 +1,12 @@
+---
+import { categories, type CategoryKey } from '../site.config';
+import { topicUrl } from '../lib/content';
+interface Props { current?: CategoryKey | 'all' }
+const { current } = Astro.props;
+---
+<nav class="seg" aria-label="Topics">
+  <a href="/writing/" aria-current={current === 'all' ? 'page' : undefined}>All</a>
+  {(Object.keys(categories) as CategoryKey[]).map((k) => (
+    <a href={topicUrl(k)} aria-current={current === k ? 'page' : undefined}>{categories[k]}</a>
+  ))}
+</nav>

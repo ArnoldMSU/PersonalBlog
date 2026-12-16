@@ -1,0 +1,21 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionHead from '../../components/SectionHead.astro';
+import PostGrid from '../../components/PostGrid.astro';
+import TopicTabs from '../../components/TopicTabs.astro';
+import Newsletter from '../../components/Newsletter.astro';
+import { getPosts } from '../../lib/content';
+
+const posts = await getPosts();
+---
+<Base title="Writing" current="writing" description="Notes on research, companies, and making neural networks fast.">
+  <main class="wrap main">
+    <section class="sec">
+      <SectionHead as="h1" eyebrow={`${posts.length} ${posts.length === 1 ? 'post' : 'posts'} · Research · Companies · TheStage AI`} title="Writing">
+        <TopicTabs current="all" />
+      </SectionHead>
+      <PostGrid posts={posts} />
+    </section>
+    <Newsletter />
+  </main>
+</Base>

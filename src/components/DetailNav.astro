@@ -1,0 +1,20 @@
+---
+/** Previous / next links between items of the same list, plus a link back to the index. */
+interface Item { href: string; title: string }
+interface Props { prev?: Item; next?: Item; back: Item }
+const { prev, next, back } = Astro.props;
+---
+<nav class="rv dn" aria-label="More">
+  {prev ? <a class="tile c" href={prev.href}><span class="eyebrow">← Previous</span><span class="t">{prev.title}</span></a> : <span class="c ph"></span>}
+  {next ? <a class="tile c r" href={next.href}><span class="eyebrow">Next →</span><span class="t">{next.title}</span></a> : <span class="c ph"></span>}
+  <a class="pill back" href={back.href}>{back.title}</a>
+</nav>
+<style>
+  .dn { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
+  .c { flex: 1 1 320px; min-width: 0; padding: 28px 32px; border-radius: 24px; background: #fff; display: flex; flex-direction: column; gap: 12px; }
+  .r { text-align: right; }
+  .ph { background: transparent; padding: 0; }
+  .t { font-size: 20px; line-height: 1.2; letter-spacing: -0.02em; }
+  .back { flex: 1 1 100%; font-size: 14px; justify-self: start; align-self: flex-start; flex: 0 0 auto; }
+  @media (max-width: 900px) { .ph { display: none; } .r { text-align: left; } .c { padding: 24px; } }
+</style>

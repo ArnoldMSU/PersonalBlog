@@ -1,0 +1,26 @@
+---
+import type { Patent } from '../lib/content';
+import { patentUrl } from '../lib/content';
+interface Props { patent: Patent }
+const { patent } = Astro.props;
+const d = patent.data;
+---
+<a class="tile rv pc" href={patentUrl(patent)}>
+  <span class="mono meta">{[d.year, ...d.offices].join(' · ')}</span>
+  <span class="t">{d.title}</span>
+  <span class="tags">
+    {d.status === 'granted'
+      ? <span class="chip dark xs">Granted{d.granted && ` · ${d.granted}`}</span>
+      : <span class="chip xs">{d.status === 'pending' ? 'Pending' : 'Published'}</span>}
+  </span>
+</a>
+<style>
+  .pc { flex: 1 1 300px; min-height: 220px; padding: 32px; border-radius: 24px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }
+  .meta { font-size: 12px; color: var(--ink-2); }
+  .t { font-size: 20px; line-height: 1.2; letter-spacing: -0.02em; }
+  .tags { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 900px) {
+    .pc { flex: 0 0 280px; scroll-snap-align: center; min-height: 240px; padding: 24px; }
+    .t { font-size: 19px; line-height: 1.22; }
+  }
+</style>

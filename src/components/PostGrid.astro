@@ -1,0 +1,22 @@
+---
+import type { Post } from '../lib/content';
+import { splitFeatured } from '../lib/content';
+import PostCard from './PostCard.astro';
+interface Props { posts: Post[]; limit?: number; featured?: boolean }
+const { posts, limit, featured = true } = Astro.props;
+const [first, rest] = featured ? splitFeatured(posts) : [undefined, posts];
+const shown = limit ? rest.slice(0, limit) : rest;
+---
+{posts.length === 0 ? (
+  <p class="empty dim">No posts here yet.</p>
+) : (
+  <div class="grid">
+    {first && <PostCard post={first} variant="featured" />}
+    {shown.map((p) => <PostCard post={p} />)}
+  </div>
+)}
+<style>
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .empty { margin: 0; font-size: 17px; }
+  @media (max-width: 900px) { .grid { gap: 8px; } }
+</style>

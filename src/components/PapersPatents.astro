@@ -1,0 +1,45 @@
+---
+/** Stats + paper rows + patent cards. Used on the home page and on /papers/. */
+import type { Paper, Patent } from '../lib/content';
+import { stats } from '../lib/content';
+import PaperRow from './PaperRow.astro';
+import PatentCard from './PatentCard.astro';
+interface Props { papers: Paper[]; patents: Patent[] }
+const { papers, patents } = Astro.props;
+const assignees = [...new Set(patents.map((p) => p.data.assignee))].join(', ');
+---
+<div class="rv stats">
+  {stats(papers, patents).map((s) => (
+    <div class="stat"><span class="n">{s.n}</span><span class="eyebrow">{s.label}</span></div>
+  ))}
+</div>
+
+<h3 class="rv h3" id="paper-list">Papers</h3>
+<div class="rows">
+  {papers.map((p) => <PaperRow paper={p} />)}
+</div>
+
+<div class="rv sec-head pt" id="patent-list">
+  <h3 class="h3">Patents</h3>
+  <span class="dim note">Quantization, pruning and efficient inference. Assignee: {assignees}.</span>
+</div>
+<div class="rail patents">
+  {patents.map((p) => <PatentCard patent={p} />)}
+</div>
+
+<style>
+  .stats { display: flex; flex-wrap: wrap; gap: 16px; }
+  .stat { flex: 1 1 200px; padding: 32px; border-radius: 24px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
+  .n { font-size: 56px; line-height: 1; letter-spacing: -0.05em; }
+  .h3 { margin-top: 16px; scroll-margin-top: 96px; }
+  .pt { margin-top: 16px; scroll-margin-top: 96px; }
+  .pt .h3 { margin-top: 0; }
+  .note { font-size: 15px; }
+  .rows { display: flex; flex-direction: column; gap: 8px; }
+  .patents { display: flex; flex-wrap: wrap; gap: 16px; }
+  @media (max-width: 900px) {
+    .stat { flex: 1 1 calc(50% - 8px); padding: 20px; }
+    .n { font-size: 44px; }
+    .patents { flex-wrap: nowrap; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); }
+  }
+</style>

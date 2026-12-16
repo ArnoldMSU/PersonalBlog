@@ -1,0 +1,95 @@
+---
+import '../../styles/prose.css';
+import Base from '../../layouts/Base.astro';
+import PostCard from '../../components/PostCard.astro';
+import DetailNav from '../../components/DetailNav.astro';
+import { getPapers, getPosts, postsCiting, paperUrl, bibtex, authorParts, type Paper } from '../../lib/content';
+
+export async function getStaticPaths() {
+  const papers = await getPapers();
+  return papers.map((paper, i) => ({ params: { id: paper.id }, props: { paper, prev: papers[i - 1], next: papers[i + 1] } }));
+}
+interface Props { paper: Paper; prev?: Paper; next?: Paper }
+const { paper, prev, next } = Astro.props;
+const d = paper.data;
+const posts = postsCiting(await getPosts(), 'papers', paper.id);
+const kindLabel = { conference: 'Conference paper', journal: 'Journal article', chapter: 'Book chapter', thesis: 'Thesis', preprint: 'Preprint' }[d.kind];
+const links = [...d.links, ...(d.doi ? [{ label: `DOI ${d.doi}`, url: `https://doi.org/${d.doi}` }] : [])];
+const bib = bibtex(paper);
+---
+<Base title={d.title} description={`${d.authors.join(', ')}. ${d.venueFull ?? d.venue ?? ''} ${d.year}.`} current="papers">
+  <main class="wrap">
+    <div class="head">
+      <div class="in chips">
+        <span class="chip dark">PAPER</span>
+        {d.venue && <span class="chip">{d.venue.toUpperCase()}</span>}
+        <span class="chip">{d.year}</span>
+        {d.award && <span class="chip dark sans">{d.award}</span>}
+      </div>
+      <h1 class="in d1 title">{d.title}</h1>
+      <p class="in d2 au">
+        {authorParts(d.authors).map(([a, me], i) => <>{i > 0 && ', '}{me ? <strong>{a}</strong> : a}</>)}
+      </p>
+      <div class="in d3 meta">
+        <span class="mono dim">{kindLabel}{d.venueFull && ` · ${d.venueFull}`}</span>
+        {links.length > 0 && <span class="ln">{links.map((l, i) => <a class:list={['pill', 'sm', { dark: i === 0 }]} href={l.url} target="_blank" rel="noopener">{l.label} ↗</a>)}</span>}
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="prose">
+        {d.abstract
+          ? <><span class="eyebrow">Abstract</span><p class="abs">{d.abstract}</p></>
+          : <p class="dim none">The abstract will be added here. Meanwhile, see the links above.</p>}
+        {d.topics.length > 0 && <div class="tags">{d.topics.map((t) => <span class="chip">{t}</span>)}</div>}
+      </div>
+      <aside class="cite">
+        <div class="ch"><span class="eyebrow">Cite</span><button type="button" class="pill sm soft" data-copy-from={`bib-${paper.id}`}>Copy BibTeX</button></div>
+        <pre id={`bib-${paper.id}`} class="mono bib">{bib}</pre>
+      </aside>
+    </div>
+
+    {posts.length > 0 && (
+      <section class="sec rel-s">
+        <h2 class="rv h3">Writing about this paper</h2>
+        <div class="rel">{posts.map((p) => <PostCard post={p} variant="small" />)}</div>
+      </section>
+    )}
+
+    <div class="dnw">
+      <DetailNav
+        prev={prev && { href: paperUrl(prev), title: prev.data.title }}
+        next={next && { href: paperUrl(next), title: next.data.title }}
+        back={{ href: '/papers/', title: '← All papers & patents' }}
+      />
+    </div>
+  </main>
+</Base>
+<style>
+  .head { padding-top: 96px; padding-bottom: 56px; display: flex; flex-direction: column; gap: 28px; border-bottom: 1px solid var(--line); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .title { margin: 0; max-width: 1100px; font-weight: 500; font-size: clamp(40px, 5.4vw, 80px); line-height: .98; letter-spacing: -0.05em; }
+  .au { margin: 0; max-width: 900px; font-size: 20px; line-height: 1.5; color: var(--ink-2); }
+  .au strong { color: var(--ink); font-weight: 500; }
+  .meta { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .meta .mono { font-size: 12px; }
+  .ln { display: flex; gap: 8px; flex-wrap: wrap; }
+  .grid { padding-top: 56px; display: grid; grid-template-columns: minmax(0, 760px) minmax(0, 1fr); gap: 64px; align-items: start; }
+  .prose .eyebrow { display: block; margin-bottom: 16px; }
+  .abs { white-space: pre-line; }
+  .none { font-size: 18px !important; }
+  .tags { margin-top: 32px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .cite { position: sticky; top: 120px; background: #fff; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .ch { display: flex; justify-content: space-between; align-items: center; }
+  .bib { margin: 0; font-size: 12px; line-height: 1.6; overflow-x: auto; white-space: pre; color: var(--ink); }
+  .rel-s { padding-top: 96px; }
+  .rel { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .dnw { padding-top: 96px; padding-bottom: 48px; }
+  @media (max-width: 900px) {
+    .head { padding-top: 56px; padding-bottom: 40px; gap: 20px; }
+    .au { font-size: 17px; }
+    .grid { grid-template-columns: 1fr; gap: 40px; padding-top: 40px; }
+    .cite { position: static; }
+    .rel-s, .dnw { padding-top: 72px; }
+  }
+</style>
