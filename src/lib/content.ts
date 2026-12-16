@@ -30,6 +30,10 @@ export const patentUrl = (p: Patent) => `/patents/${p.id}/`;
 export const topicUrl = (k: CategoryKey) => `/writing/topic/${k}/`;
 export const categoryLabel = (k: CategoryKey) => categories[k];
 
+/** Geometric figure used when a post has no cover image and no coverVisual (cards and link preview). */
+const categoryVisual: Record<CategoryKey, 'inn' | 'hopf' | 'wind' | 'klein'> = { research: 'wind', companies: 'hopf', thestage: 'inn' };
+export const postVisual = (p: Post) => p.data.coverVisual ?? categoryVisual[p.data.category];
+
 export function readingTime(p: Post): number {
   if (p.data.readingTime) return p.data.readingTime;
   const text = (p.body ?? '')

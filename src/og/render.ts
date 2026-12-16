@@ -58,6 +58,8 @@ export interface OgInput {
   titleMuted?: string;
   shape: OgShape;
   footer?: string;
+  /** Cover photo as a data: URI. Shown in the right panel instead of the figure. */
+  photo?: string;
 }
 
 export function ogSvg(o: OgInput): string {
@@ -91,7 +93,7 @@ export function ogSvg(o: OgInput): string {
   const foot = textPath(mono, o.footer ?? 'solodskikh.dev', PAD, OG_H - 44, 17, 0.02);
 
   const cx = PANEL_X + PANEL_W / 2, cy = PANEL_Y + PANEL_H / 2;
-  const geo = toSvg(shape(o.shape, cx, cy, Math.min(PANEL_W, PANEL_H)));
+  const geo = o.photo ? '' : toSvg(shape(o.shape, cx, cy, Math.min(PANEL_W, PANEL_H)));
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_W}" height="${OG_H}" viewBox="0 0 ${OG_W} ${OG_H}">
 <defs>
@@ -100,8 +102,9 @@ export function ogSvg(o: OgInput): string {
 </defs>
 <rect width="100%" height="100%" fill="#f5f5f7"/>
 <rect x="${PANEL_X}" y="${PANEL_Y}" width="${PANEL_W}" height="${PANEL_H}" rx="40" fill="#ffffff"/>
-<rect x="${PANEL_X}" y="${PANEL_Y}" width="${PANEL_W}" height="${PANEL_H}" rx="40" fill="url(#dots)"/>
-<g clip-path="url(#panel)">${geo}</g>
+${o.photo
+  ? `<image href="${o.photo}" x="${PANEL_X}" y="${PANEL_Y}" width="${PANEL_W}" height="${PANEL_H}" preserveAspectRatio="xMidYMid slice" clip-path="url(#panel)"/>`
+  : `<rect x="${PANEL_X}" y="${PANEL_Y}" width="${PANEL_W}" height="${PANEL_H}" rx="40" fill="url(#dots)"/><g clip-path="url(#panel)">${geo}</g>`}
 <path d="${eyebrow.d}" fill="${INK2}"/>
 ${title}
 <circle cx="${PAD + 6}" cy="${OG_H - 87}" r="6" fill="#34c759"/>
