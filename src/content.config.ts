@@ -60,7 +60,7 @@ const papers = defineCollection({
     /** Plain-language description written for the site (paragraphs separated by a blank line). */
     summary: z.string().optional(),
     /** Diagram of the main idea, see src/components/ItemFigure.astro for the kinds. */
-    figure: z.enum(['inn', 'hopf', 'wind', 'qsin', 'mixed', 'sr-operator', 'molecule', 'clip', 'transform']).optional(),
+    figure: z.enum(['inn', 'hopf', 'wind', 'qsin', 'mixed', 'sr-operator', 'molecule', 'clip', 'transform', 'shift']).optional(),
     figureCaption: z.string().optional(),
     /** Formula shown on the qsin figure, when it should differ from the default. */
     figureFormula: z.string().optional(),
@@ -86,7 +86,7 @@ const patents = defineCollection({
     /** Plain-language description written for the site (paragraphs separated by a blank line). */
     summary: z.string().optional(),
     /** Diagram of the main idea, see src/components/ItemFigure.astro for the kinds. */
-    figure: z.enum(['inn', 'hopf', 'wind', 'qsin', 'mixed', 'sr-operator', 'molecule', 'clip', 'transform']).optional(),
+    figure: z.enum(['inn', 'hopf', 'wind', 'qsin', 'mixed', 'sr-operator', 'molecule', 'clip', 'transform', 'shift']).optional(),
     figureCaption: z.string().optional(),
     /** Formula shown on the qsin figure, when it should differ from the default. */
     figureFormula: z.string().optional(),

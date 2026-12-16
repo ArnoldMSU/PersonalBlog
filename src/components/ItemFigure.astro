@@ -4,7 +4,7 @@
  * Set `figure: <kind>` (and optionally `figureCaption`) on an entry in src/data/papers.yaml or patents.yaml.
  *
  * Live canvas kinds (shared with the home page): inn | hopf | wind
- * Static SVG kinds: qsin | mixed | sr-operator | molecule | clip | transform
+ * Static SVG kinds: qsin | mixed | sr-operator | molecule | clip | transform | shift
  */
 import Visual from './Visual.astro';
 
@@ -19,8 +19,9 @@ const titles: Record<string, string> = {
   molecule: 'marked molecule → Q³ → Reidemeister torsion τ(Q³)',
   clip: 'x ← min(max(x, lo), hi)',
   transform: 'a crowded range of pixel values gets more quantization levels',
+  shift: 'shift each product right by N bits, then accumulate',
 };
-const title = live ? undefined : titles[kind];
+const title = live ? undefined : caption ?? titles[kind];
 
 const f = (n: number) => n.toFixed(1);
 const pathOf = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f(x)} ${f(y)}`).join(' ');
@@ -224,7 +225,27 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
       </svg></div>
     )}
 
-    {!live && caption && <span class="mono badge">{caption}</span>}
+    {kind === 'shift' && (
+      <div class="sc"><svg viewBox="0 0 800 360" role="img" aria-label="Four products of weights and activations are shifted right by N bits, dropping their lowest bits, before they are summed in a narrower accumulator.">
+        <defs><marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d1d1f" /></marker></defs>
+        {[0, 1, 2, 3].map((r) => <g transform={`translate(60 ${100 + r * 44})`}>
+          {Array.from({ length: 16 }, (_, i) => <rect x={i * 15} y="0" width="12" height="24" rx="3" class={i < 12 ? 'bit' : 'drop'} />)}
+          <text x="-12" y="17" class="tk" text-anchor="end">p{['₁', '₂', '₃', '₄'][r]}</text>
+        </g>)}
+        <line x1="236" x2="236" y1="88" y2="276" class="dash" />
+        <text x="60" y="84" class="tk">products wᵢ·xᵢ</text>
+        <text x="242" y="296" class="tk">N low bits dropped</text>
+        <text x="340" y="190" class="op sm" text-anchor="middle">≫ N</text>
+        <line x1="380" x2="430" y1="186" y2="186" class="ax" marker-end="url(#ah4)" />
+        <circle cx="460" cy="186" r="24" class="node" /><text x="460" y="193" class="op sm" text-anchor="middle">Σ</text>
+        <line x1="486" x2="520" y1="186" y2="186" class="ax" marker-end="url(#ah4)" />
+        <g transform="translate(528 174)">
+          {Array.from({ length: 16 }, (_, i) => <rect x={i * 15} y="0" width="12" height="24" rx="3" class:list={[i < 12 ? 'bit' : 'ghost']} />)}
+          <text x="0" y="50" class="tk">narrower accumulator</text>
+        </g>
+      </svg></div>
+    )}
+
   </div>
 </figure>
 <style>
@@ -249,6 +270,7 @@ const levels = Array.from({ length: 9 }, (_, i) => i / 8);
   .bar { fill: #1d1d1f; }
   .zone { fill: rgba(29, 29, 31, .06); }
   .bit { fill: #1d1d1f; opacity: .85; }
+  .drop { fill: rgba(29, 29, 31, .12); }
   .ghost { fill: none; stroke: rgba(29, 29, 31, .3); stroke-dasharray: 3 4; }
   .lb { font: 400 15px var(--mono); fill: var(--ink); letter-spacing: .02em; }
   .tk { font: 400 12px var(--mono); fill: var(--ink-2); letter-spacing: .02em; }

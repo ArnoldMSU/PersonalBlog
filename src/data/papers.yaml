@@ -113,9 +113,9 @@
   figure: wind
   figureCaption: Liouville torus · orbit on a constant-energy level
   summary: |
-    A chapter written with A. T. Fomenko for the Springer volume Modern Mathematics and Mechanics. It is about the three-dimensional manifolds on which an integrable Hamiltonian system with two degrees of freedom keeps its energy constant, and about the invariants used to tell such systems apart.
+    A chapter written with A. T. Fomenko for the Springer volume Modern Mathematics and Mechanics. It studies, from the algebraic and topological side, the constant-energy manifolds of integrable Hamiltonian systems with two degrees of freedom.
 
-    Background: on a constant-energy level such a system splits into invariant tori, and the way these tori fit together is recorded by a graph with marks, the Fomenko–Zieschang invariant. The chapter belongs to the same line of work as the Sbornik paper on graph-manifolds.
+    The Liouville foliation determines the topology of such a manifold, yet one manifold can carry many systems that are not equivalent. The chapter reviews recent work on homotopy invariants and how they relate to the Fomenko–Zieschang invariants, discusses newer results on Reidemeister torsion and their use in Hamiltonian dynamics, and ends by showing the Fomenko–Zieschang invariants at work on a concrete mechanical system.
   topics: [Integrable Hamiltonian systems]
 
 - id: graph-manifolds-integrable-hamiltonian-systems

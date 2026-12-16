@@ -11,7 +11,7 @@
 #   links         extra { label, url } links
 #   topics        free tags
 #   summary       plain-language description written for the site
-#   figure        diagram of the main idea: qsin | clip | transform | inn (see src/components/ItemFigure.astro)
+#   figure        diagram of the main idea: qsin | clip | transform | shift | mixed | inn | sr-operator (see src/components/ItemFigure.astro)
 #   year          priority year of the family
 
 - id: training-ann-quantized-parameters
@@ -38,13 +38,32 @@
   title: Method and system for quantizing a neural network
   year: 2020
   offices: [WO, EP, CN]
-  topics: [Quantization]
+  status: pending
+  inventors: [Kirill Igorevich Solodskikh, Anna Dmitrievna Telegina, Vladimir Maximovich Chikin]
+  publications:
+    - { number: WO2022103291A1, status: Published, url: 'https://patents.google.com/patent/WO2022103291A1/en' }
+    - { number: EP4196919A1, status: Application, url: 'https://patents.google.com/patent/EP4196919A1/en' }
+    - { number: CN116472538A, status: Application, url: 'https://patents.google.com/patent/CN116472538A/en' }
+  figure: mixed
+  summary: |
+    Mixed-precision quantization for a model of a size the user asks for. Each layer gets a trainable parameter that sets its bit-width, and these parameters are tied together so that the bit-widths always add up to the requested model size.
+
+    The weights and the size parameters are trained together by gradient descent on a regularized loss. Extra regularizer terms push the bit-widths toward integers, or toward the widths the target hardware supports. The result is a per-layer bit-width assignment that meets the size budget. This is the idea behind our ECCV 2022 paper on explicit model size control.
+  topics: [Quantization, Mixed precision]
 
 - id: neural-network-pruning
   title: Device and method for neural network pruning
   year: 2021
   offices: [WO]
-  topics: [Pruning]
+  inventors: [Kirill Igorevich Solodskikh, Azim Edgarovich Kurbanov, Ruslan Daurenovich Aydarkhanov, Dehua Song, Alexander Nikolaevich Filippov, Youliang Yan]
+  publications:
+    - { number: WO2023085968A1, status: Published, url: 'https://patents.google.com/patent/WO2023085968A1/en' }
+  figure: inn
+  summary: |
+    The patent behind Integral Neural Networks. Each layer of a trained network is replaced by a continuous representation of its weights: a combination of simple integrable functions, preferably Gaussians with trainable centres, shapes and coefficients.
+
+    To prune, the layer is resampled: the continuous weights are integrated over a uniform partition of the unit cube, and the number of cells sets the new layer size. Because this can happen at inference time, the size of a layer can be changed without retraining or fine-tuning, and only the continuous representation needs to be stored.
+  topics: [Pruning, Integral Neural Networks]
 
 - id: clipped-input-data
   title: Operation of a neural network with clipped input data
@@ -90,10 +109,28 @@
   title: Data processing method and electronic device
   year: 2022
   offices: [WO]
-  topics: [Inference]
+  inventors: [Ruslan Aydarkhanov, Kirill Igorevich Solodskikh, Vladimir Mikhailovich Kryzhanovskiy, Dehua Song]
+  publications:
+    - { number: WO2024124866A1, status: Published, url: 'https://patents.google.com/patent/WO2024124866A1/en' }
+  figure: shift
+  summary: |
+    Integer inference spends a lot of chip area on wide accumulators: every product of a weight and an activation is added at full width. This invention inserts right bit shifts between the multiplications and the accumulation, so the sum is built from products that are already scaled down by N bits.
+
+    Dropping the lowest bits early keeps the significant ones and makes it far less likely that the running sum overflows a narrow accumulator. A narrower accumulator means faster, lower-power and smaller hardware. For models that are sensitive to the lost precision, the patent also describes training that simulates the shift.
+  topics: [Inference, Quantization]
 
 - id: processing-an-image
   title: Method for processing an image and related devices
   year: 2023
   offices: [WO, CN]
-  topics: [Computer vision]
+  inventors: [Kirill Igorevich Solodskikh, Irina Zhelavskaya, Denis Makhov, Dehua Song]
+  publications:
+    - { number: WO2025084943A1, status: Published, url: 'https://patents.google.com/patent/WO2025084943A1/en' }
+    - { number: CN122055746A, status: Application, url: 'https://patents.google.com/patent/CN122055746A/en' }
+  figure: sr-operator
+  figureCaption: differential operator → quantized network → inverse in the Fourier domain
+  summary: |
+    The patent behind our ECCV 2024 work on fully quantized super-resolution. A differential operator kernel (Laplacian, Sobel, a gradient mask or a trainable kernel) is applied to the input image. The result is close to zero everywhere except near edges, which makes it much friendlier to quantization.
+
+    A neural network, which may be quantized, processes this edge image. The output is then brought back to an ordinary image by inverting the operator in the Fourier domain: divide by the transformed kernel, with a small constant for stability, transform back, and crop the padding. Image restoration tasks such as super-resolution lose less quality when the network is quantized.
+  topics: [Computer vision, Quantization, Super resolution]
