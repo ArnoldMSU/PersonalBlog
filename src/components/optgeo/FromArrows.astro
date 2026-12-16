@@ -3,14 +3,10 @@
  * Integrating the arrows rebuilds the surface: given only the slopes g (the shadows of the normals),
  * stack short pieces with those slopes. The result is the curve, up to a vertical shift.
  */
-import { scale } from './plot';
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
 const L = (x: number) => 0.175 * x * x + 0.08 * (1 - Math.cos(4 * x));
 const g = (x: number) => 0.35 * x + 0.32 * Math.sin(4 * x);
-const W = 300, H = 230, P = { l: 12, r: 12, t: 30, b: 40 };
-const X = scale(-2.6, 2.6, P.l, W - P.r);
-const sy = (H - P.t - P.b - 40) / 1.25;
-const Y = (v: number) => H - P.b - 18 - v * sy;
-const base = H - P.b + 10;
 const N = 11, xs = Array.from({ length: N }, (_, i) => -2.4 + (4.8 * i) / (N - 1));
 const dx = xs[1] - xs[0];
 // integrate Phi' = g piece by piece from the left edge (trapezoid rule), starting at height L(-2.4)
@@ -18,66 +14,43 @@ const phi: number[] = [L(xs[0])];
 for (let i = 1; i < N; i++) phi.push(phi[i - 1] + 0.5 * (g(xs[i - 1]) + g(xs[i])) * dx);
 const built = 6;   // pieces drawn in panel 2
 const fine = Array.from({ length: 200 }, (_, i) => -2.5 + (5 * i) / 199);
-const curve = (f: (x: number) => number, dy = 0) => fine.map((x, i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${(Y(f(x)) - dy).toFixed(1)}`).join('');
-const arrow = (x: number) => { const v = -g(x); return { x1: X(x), x2: X(x) + Math.max(-1, Math.min(1, v)) * 20 }; };
-const half = 7;
-const panels = [
-  { t: '1. Given: only the arrows', s: 'one slope per point, no heights' },
-  { t: '2. Integrate: Φ′ = g', s: 'each arrow fixes the tilt of one piece' },
-  { t: '3. Result: the surface', s: 'unique up to a vertical shift' },
-];
+const FLOOR = -0.3;
+const floorArrows = (opacity: number) => xs.flatMap((x) => {
+  const v = Math.max(-1, Math.min(1, -g(x))) * 0.42;
+  return Math.abs(v) > 0.05 ? [{ x, y: FLOOR, dx: v, dy: 0, opacity }] : [];
+});
+const floorDots = (opacity: number) => xs.filter((x) => Math.abs(g(x)) * 0.42 <= 0.05).map((x) => ({ x, y: FLOOR, r: 2.4, opacity }));
+const base = { x: [-2.7, 2.7] as [number, number], y: [-0.55, 1.75] as [number, number], aspect: 1.3, aspectPhone: 1.6 };
+const floorLine = { x: [-2.7, 2.7], y: [FLOOR, FLOOR], width: 1, opacity: 0.3 };
+const p1: PlotSpec = {
+  ...base, ariaLabel: 'Given: only the arrows, one slope per point, no heights',
+  series: [floorLine, ...xs.map((x) => ({ x: [x, x], y: [FLOOR + 0.12, 1.2], style: 'dotted' as const, opacity: 0.25, width: 1 }))],
+  arrows: floorArrows(1), points: floorDots(1),
+  labels: [{ x: 0, y: 1.42, text: 'heights: unknown', kind: 'tag', prefer: 'above' }],
+};
+const p2: PlotSpec = {
+  ...base, ariaLabel: 'Integrate: each arrow fixes the tilt of one piece',
+  series: [floorLine,
+    ...xs.slice(0, built).map((x, i) => ({ x: [x, xs[i + 1]], y: [phi[i], phi[i + 1]], width: 2.4 })),
+    ...xs.slice(0, built).map((x, i) => ({ x: [x, x], y: [FLOOR + 0.05, phi[i] - 0.05], style: 'dotted' as const, opacity: 0.35, width: 1 }))],
+  arrows: floorArrows(0.35), points: [{ x: xs[0], y: phi[0], r: 3.5 }, ...floorDots(0.35)],
+  labels: [
+    { x: xs[0], y: phi[0], text: 'start: any height', kind: 'tag', prefer: 'right' },
+    { x: xs[built], y: phi[built], text: '→ next piece', kind: 'tag', prefer: 'right' },
+  ],
+};
+const p3: PlotSpec = {
+  ...base, ariaLabel: 'Result: the surface, unique up to a vertical shift',
+  series: [floorLine, { x: fine, y: fine.map((x) => L(x) + 0.35), style: 'dashed', opacity: 0.45 }, { x: fine, y: fine.map(L) }],
+  arrows: floorArrows(0.35), points: floorDots(0.35),
+  labels: [{ x: 1.6, y: L(1.6) + 0.35, text: 'shifted by C', sub: 'same arrows', prefer: 'left' }],
+};
 ---
-<figure class="rv og">
-  <div class="row">
-    {panels.map((p, k) => (
-      <div class="card dots white">
-        <p class="mono h">{p.t}</p>
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${p.t}: ${p.s}`}>
-          <defs><marker id={`fa-${k}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#1d1d1f" /></marker></defs>
-          <line x1={P.l} x2={W - P.r} y1={base} y2={base} class="ax" />
-          {xs.map((x) => { const a = arrow(x); return Math.abs(a.x2 - a.x1) > 3
-            ? <line x1={a.x1} x2={a.x2} y1={base} y2={base} class={k === 0 ? 'arr' : 'arr dim'} marker-end={`url(#fa-${k})`} />
-            : <circle cx={a.x1} cy={base} r="2.4" class={k === 0 ? 'pt' : 'pt dim'} />; })}
-          {k === 0 && xs.map((x) => <line x1={X(x)} x2={X(x)} y1={base - 6} y2={P.t + 10} class="q" />)}
-          {k === 0 && <text x={W / 2} y={(P.t + base) / 2} class="lab" text-anchor="middle">heights: unknown</text>}
-          {k === 1 && xs.slice(0, built).map((x, i) => <>
-            <line x1={X(x)} y1={Y(phi[i])} x2={X(xs[i + 1])} y2={Y(phi[i + 1])} class="seg" />
-            <line x1={X(x)} x2={X(x)} y1={Y(phi[i]) + 4} y2={base - 4} class="drop" />
-          </>)}
-          {k === 1 && <circle cx={X(xs[0])} cy={Y(phi[0])} r="3" class="pt" />}
-          {k === 1 && <text x={X(xs[0]) + 6} y={Y(phi[0]) - 8} class="lab">start: any height</text>}
-          {k === 1 && <text x={X(xs[built]) + 6} y={Y(phi[built]) + 4} class="lab">→ next piece</text>}
-          {k === 2 && <path d={curve(L, 30)} class="ghost" />}
-          {k === 2 && <path d={curve(L)} class="cv" />}
-          {k === 2 && <text x={W / 2} y={P.t - 6} class="lab dim" text-anchor="middle">dashed: shifted by C, same arrows</text>}
-        </svg>
-        <p class="mono s">{p.s}</p>
-      </div>
-    ))}
-  </div>
-  <figcaption class="mono">Fig. 3. The arrows on the floor are all we keep. Stacking short pieces with their slopes rebuilds the curve; adding a constant gives a curve with exactly the same arrows, and nothing else does.</figcaption>
-</figure>
-<style>
-  .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
-  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  .card { border-radius: 20px; padding: 12px 8px 10px; min-width: 0; }
-  .h { margin: 0 6px; font-size: 12px; color: var(--ink); }
-  .s { margin: 0 6px; font-size: 11px; color: var(--ink-2); }
-  svg { display: block; width: 100%; height: auto; }
-  .ax { stroke: rgba(29, 29, 31, .3); }
-  .arr { stroke: #1d1d1f; stroke-width: 1.8; }
-  .arr.dim { stroke: rgba(29, 29, 31, .35); }
-  .pt { fill: #1d1d1f; } .pt.dim { fill: rgba(29, 29, 31, .35); }
-  .q { stroke: rgba(29, 29, 31, .15); stroke-dasharray: 2 4; }
-  .seg { stroke: #1d1d1f; stroke-width: 2.2; stroke-linecap: round; }
-  .drop { stroke: rgba(29, 29, 31, .2); stroke-dasharray: 2 3; }
-  .cv { fill: none; stroke: #1d1d1f; stroke-width: 2.2; }
-  .ghost { fill: none; stroke: rgba(29, 29, 31, .4); stroke-width: 1.5; stroke-dasharray: 4 4; }
-  .lab { font: 400 11px var(--mono); fill: var(--ink); }
-  .lab.dim { fill: var(--ink-2); }
-  figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 900px) {
-    .row { grid-template-columns: 1fr; }
-    .h { font-size: 13px; } .s { font-size: 12px; } .lab { font-size: 13px; }
-  }
-</style>
+<Panels
+  panels={[
+    { title: '1. Given: only the arrows', sub: 'one slope per point, no heights', spec: p1 },
+    { title: '2. Integrate: Φ′ = g', sub: 'each arrow fixes the tilt of one piece', spec: p2 },
+    { title: '3. Result: the surface', sub: 'unique up to a vertical shift', spec: p3 },
+  ]}
+  caption="Fig. 3 — The arrows on the floor are all we keep. Stacking short pieces with their slopes rebuilds the curve; adding a constant gives a curve with exactly the same arrows, and nothing else does."
+/>

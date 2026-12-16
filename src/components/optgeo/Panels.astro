@@ -1,0 +1,62 @@
+---
+/**
+ * Several <Plot> panels side by side under one caption, drawn by src/lib/plot.ts at the real pixel size
+ * of each panel (text never scaled, labels placed without overlaps). One column on phones unless phoneCols.
+ */
+import type { PlotSpec, LineStyle } from '../../lib/plot';
+export interface Panel { title?: string; sub?: string; spec: PlotSpec }
+interface Props {
+  panels: Panel[]; caption: string; cols?: number; phoneCols?: number;
+  legend?: { label: string; style?: LineStyle | 'point' | 'hollow' }[];
+}
+const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.props;
+---
+<figure class="rv pn">
+  <div class="row" style={`--cols:${cols};--pcols:${phoneCols}`}>
+    {panels.map((p) => {
+      const a = p.spec.aspect ?? 1.4, ap = p.spec.aspectPhone ?? a;
+      return (
+        <div class="card">
+          {p.title && <p class="mono h">{p.title}</p>}
+          <div class="host" data-plot={JSON.stringify({ dots: true, ...p.spec })} style={`--a:${a};--ap:${ap}`}></div>
+          {p.sub && <p class="mono s">{p.sub}</p>}
+        </div>
+      );
+    })}
+  </div>
+  <slot />
+  {legend && (
+    <ul class="legend mono">
+      {legend.map((l) => (
+        <li>
+          {l.style === 'point' || l.style === 'hollow'
+            ? <svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={l.style === 'point' ? '#1d1d1f' : '#fff'} stroke="#1d1d1f" stroke-width="1.5" /></svg>
+            : <svg width="28" height="10" aria-hidden="true"><line x1="1" y1="5" x2="27" y2="5" stroke="#1d1d1f" stroke-width={l.style && l.style !== 'solid' ? 1.6 : 2.2} stroke-dasharray={l.style === 'dashed' ? '6 5' : l.style === 'dotted' ? '1.5 4' : undefined} stroke-linecap="round" /></svg>}
+          {l.label}
+        </li>
+      ))}
+    </ul>
+  )}
+  <figcaption class="mono">{caption}</figcaption>
+</figure>
+<script>
+  import { mountAll } from '../../lib/plot';
+  mountAll();
+</script>
+<style>
+  .pn { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 12px; }
+  .card { border-radius: 20px; background: #fff; padding: 14px 12px 12px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .h { margin: 0 4px; font-size: 12px; color: var(--ink); }
+  .s { margin: 0 4px; font-size: 11px; color: var(--ink-2); line-height: 1.5; }
+  .host { width: 100%; aspect-ratio: var(--a); }
+  .host :global(svg) { width: 100%; height: 100%; }
+  .legend { list-style: none; margin: 0; padding: 0 4px; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+  .legend li { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+  figcaption { font-size: 12px; color: var(--ink-2); line-height: 1.5; }
+  @media (max-width: 900px) {
+    .row { grid-template-columns: repeat(var(--pcols), minmax(0, 1fr)); }
+    .host { aspect-ratio: var(--ap); }
+    .h { font-size: 13px; } .s { font-size: 12px; }
+  }
+</style>

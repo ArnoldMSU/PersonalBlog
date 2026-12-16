@@ -1,11 +1,8 @@
 ---
 /** Adam's arrows: the closest surface plus the leftover swirl, and a comparison of all four optimizers. */
 import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
-import { scale } from './plot';
+import { contourSpec } from './plot';
 const D = (data as any).panels;
-const S = 260, pad = 6;
-const X = scale(-3, 3, pad, S - pad), Y = scale(-3, 3, S - pad, pad);
-const lineD = (ln: number[][]) => ln.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join('');
 const ad = D.adam;
 const big = ad.arrows.filter(([, , u, v]: number[]) => Math.hypot(u, v) > 0.35);
 const rows = [
@@ -13,18 +10,17 @@ const rows = [
   { k: 'rmsprop', n: 'RMSProp' }, { k: 'adam', n: 'Adam' },
 ];
 const nL = D.L.minima.length;
+const spec = contourSpec([-3, 3], ad.lines, {
+  opacity: 0.3, width: 0.8, minima: ad.minima, arrowScale: 0.28, arrowMax: 0.28, arrowMin: 0,
+  arrows: big.map(([x, y, u, v]: number[]) => { const k = 1 / Math.max(1, Math.hypot(u, v)); return [x, y, u * k, v * k]; }),
+  ariaLabel: "Contours of the surface closest to Adam's arrows, with arrows showing the part no surface explains",
+});
 ---
 <figure class="rv og">
   <div class="row">
     <div class="card dots white">
       <p class="mono h">Adam: closest surface + leftover swirl</p>
-      <svg viewBox={`0 0 ${S} ${S}`} role="img" aria-label="Contours of the surface closest to Adam's arrows, with arrows showing the part no surface explains">
-        <defs><marker id="og-sw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8z" fill="#1d1d1f" /></marker></defs>
-        <rect x={pad} y={pad} width={S - 2 * pad} height={S - 2 * pad} class="frame" />
-        {ad.lines.map((ln: number[][]) => <path d={lineD(ln)} class="ct" />)}
-        {ad.minima.map(([x, y]: number[]) => <circle cx={X(x)} cy={Y(y)} r="3" class="pt" />)}
-        {big.map(([x, y, u, v]: number[]) => { const k = 12 / Math.max(1, Math.hypot(u, v)); return <line x1={X(x)} y1={Y(y)} x2={X(x) + u * k} y2={Y(y) - v * k} class="sw" marker-end="url(#og-sw)" />; })}
-      </svg>
+      <div class="host" data-plot={JSON.stringify({ dots: true, ...spec })}></div>
       <p class="mono s">contours: the closest surface · arrows: the swirl</p>
     </div>
     <div class="card dots white bars">
@@ -43,15 +39,21 @@ const nL = D.L.minima.length;
       <p class="mono s">Momentum removes wells. Rescaling (RMSProp, Adam) keeps them and adds swirl.</p>
     </div>
   </div>
-  <figcaption class="mono">Fig. 8. Swirl is the share of the arrows that no surface explains (1.5% for GD is grid noise). Same 30,000 runs as Fig. 5, learning rate 0.02.</figcaption>
+  <figcaption class="mono">Fig. 8 — Swirl is the share of the arrows that no surface explains (1.5% for GD is grid noise). Same 30,000 runs as Fig. 5, learning rate 0.02.</figcaption>
 </figure>
+<script>
+  import { mountAll } from '../../lib/plot';
+  mountAll();
+</script>
 <style>
   .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
   .row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 12px; }
   .card { border-radius: 20px; padding: 12px 8px 10px; min-width: 0; }
   .h { margin: 0 6px 6px; font-size: 12px; color: var(--ink); }
   .s { margin: 8px 6px 0; font-size: 11px; color: var(--ink-2); }
-  svg { display: block; width: 100%; height: auto; }
+  .host { width: 100%; aspect-ratio: 1; }
+  .host :global(svg) { width: 100%; height: 100%; }
+  .card { background: #fff; }
   .frame { fill: none; stroke: rgba(29, 29, 31, .15); }
   .ct { fill: none; stroke: rgba(29, 29, 31, .3); stroke-width: .8; }
   .pt { fill: #1d1d1f; }

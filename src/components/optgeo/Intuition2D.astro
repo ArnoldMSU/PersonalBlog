@@ -1,7 +1,8 @@
 ---
 /** 2D: twelve balls without and with momentum, and the 3D surfaces rebuilt from each optimizer's steps. */
 import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
-import { scale } from './plot';
+import { scale, contourSpec } from './plot';
+import Panels from './Panels.astro';
 const S = 260, pad = 6;
 const [a, b] = data.extent;
 const X = scale(a, b, pad, S - pad), Y = scale(a, b, S - pad, pad);
@@ -22,23 +23,18 @@ const meshPt = (p: number[], m: any) => {
 };
 const ends = (k: string) => D.trajs[k].map((t: number[][]) => t[t.length - 1]);
 const atCentre = (k: string) => ends(k).filter(([x, y]: number[]) => Math.hypot(x, y) < 0.1).length;
+const ring = Array.from({ length: 41 }, (_, i) => (2 * Math.PI * i) / 40);
+const top = cols.map((c) => {
+  const s = contourSpec(data.extent as [number, number], D.panels.L.lines, { opacity: 0.25, width: 0.8, ariaLabel: `${c.title}: twelve trajectories on the contour map of the loss` });
+  s.series.push(...D.trajs[c.key].map((t: number[][]) => ({ x: t.map((p) => p[0]), y: t.map((p) => p[1]), width: 1.2 })));
+  s.series.push({ x: ring.map((a) => 0.2 * Math.cos(a)), y: ring.map((a) => 0.2 * Math.sin(a)), width: 1, opacity: 1, style: 'dotted' } as any);
+  s.points.push(...D.trajs[c.key].map((t: number[][]) => ({ x: t[0][0], y: t[0][1], r: 3.2, hollow: true })));
+  s.points.push(...ends(c.key).map(([x, y]: number[]) => ({ x, y, r: 4 })));
+  return { title: c.title, sub: `${atCentre(c.key)} of 12 reach the centre · ${c.note}`, spec: s };
+});
 ---
-<figure class="rv og">
+<Panels panels={top} caption="Fig. 5 — Top: 12 balls from a circle (hollow) to where they stop (black), on contours of L. The dotted ring marks the global minimum. Bottom: the surface each optimizer descends, rebuilt from 30,000 runs. Momentum flattens the outer wells and keeps the 3 central ones.">
   <div class="grid">
-    {cols.map((c) => (
-      <div class="card dots white">
-        <p class="mono h">{c.title}</p>
-        <svg viewBox={`0 0 ${S} ${S}`} role="img" aria-label={`${c.title}: twelve trajectories on the contour map of the loss`}>
-          <rect x={pad} y={pad} width={S - 2 * pad} height={S - 2 * pad} class="frame" />
-          {D.panels.L.lines.map((ln: number[][]) => <path d={lineD(ln)} class="ct" />)}
-          {D.trajs[c.key].map((t: number[][]) => <path d={lineD(t)} class="tr" />)}
-          {D.trajs[c.key].map((t: number[][]) => <circle cx={X(t[0][0])} cy={Y(t[0][1])} r="3.2" class="st" />)}
-          {ends(c.key).map(([x, y]: number[]) => <circle cx={X(x)} cy={Y(y)} r="4" class="en" />)}
-          <circle cx={X(0)} cy={Y(0)} r="9" class="goal" />
-        </svg>
-        <p class="mono s">{atCentre(c.key)} of 12 reach the centre · {c.note}</p>
-      </div>
-    ))}
     {cols.map((c) => {
       const m = D.meshes[c.key];
       return (
@@ -53,8 +49,7 @@ const atCentre = (k: string) => ends(k).filter(([x, y]: number[]) => Math.hypot(
       );
     })}
   </div>
-  <figcaption class="mono">Fig. 5. Top: 12 balls from a circle (hollow) to where they stop (black), on contours of L. The ring marks the global minimum. Bottom: the surface each optimizer descends, rebuilt from 30,000 runs. Momentum flattens the outer wells and keeps the 3 central ones.</figcaption>
-</figure>
+</Panels>
 <style>
   .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

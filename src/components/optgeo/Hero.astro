@@ -1,11 +1,8 @@
 ---
 /** The main picture: the same loss and start, without and with momentum, and the surface each one actually descends. */
 import data from '../../content/writing/optimizer-geometry/data/hero.json';
-import { scale, path } from './plot';
-const W = 340, H = 250, P = { l: 10, r: 10, t: 34, b: 26 };
-const X = scale(-4.6, 4.6, P.l, W - P.r);
-const inView = (xs: number[], ys: (number | null)[]) => ys.map((y, i) => (Math.abs(xs[i]) <= 4.6 ? y : null));
-const Y = scale(0, 13.5, H - P.b, P.t);
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
 const at = (xs: number[], ys: (number | null)[], x: number) => {
   let k = 0; while (k < xs.length - 1 && xs[k + 1] < x) k++;
   const t = (x - xs[k]) / (xs[k + 1] - xs[k] || 1);
@@ -13,65 +10,33 @@ const at = (xs: number[], ys: (number | null)[], x: number) => {
 };
 const Lf = (x: number) => 0.5 * x * x + 0.5 * (1 - Math.cos(10 * x));
 const gd = data.gd, hb = data.hb;
-const hbY = (x: number) => Y(at(data.x, hb.phi, x));
-const start = { x: X(4.5), y: Y(Lf(4.5)) };
+const lift = 0.45;   // balls sit on the curve, not in it
+const base = { x: [-4.6, 4.6] as [number, number], y: [0, 13.5] as [number, number], aspect: 1.35, aspectPhone: 1.3, xAxis: { ticks: [-4, -2, 0, 2, 4] } };
+const left: PlotSpec = {
+  ...base, ariaLabel: 'Gradient descent from x = 4.5 stops in the first small well; the surface it descends is the loss itself',
+  series: [{ x: data.x, y: gd.phi }],
+  points: [{ x: 4.5, y: Lf(4.5) + lift, r: 5, hollow: true }, { x: gd.end, y: Lf(gd.end) + lift, r: 6 }],
+  labels: [
+    { x: gd.end, y: Lf(gd.end) + lift, text: 'stops in the first well', prefer: 'left' },
+    { x: 0, y: 7.5, text: `rebuilt surface = L`, sub: `the same ${gd.minima.length} wells`, prefer: 'above' },
+  ],
+};
+const right: PlotSpec = {
+  ...base, ariaLabel: 'Heavy ball from x = 4.5 reaches the bottom; the surface it descends is a smooth bowl without the small wells',
+  series: [{ x: data.x, y: data.L, style: 'dashed', opacity: 0.4, width: 1.3 }, { x: data.x, y: hb.phi }],
+  points: [
+    ...hb.path.slice(1, -1).map((x) => ({ x: x as number, y: at(data.x, hb.phi, x as number) + lift, r: 2.2, opacity: 0.3 })),
+    { x: 4.5, y: at(data.x, hb.phi, 4.5) + lift, r: 5, hollow: true },
+    { x: hb.end, y: at(data.x, hb.phi, hb.end) + lift, r: 6 },
+  ],
+  labels: [
+    { x: hb.end, y: at(data.x, hb.phi, hb.end) + 2.2, text: 'reaches the bottom', prefer: 'above' },
+    { x: 0, y: 8.5, text: 'rebuilt surface', sub: `${hb.minima.length} well, no ripples`, prefer: 'above' },
+  ],
+};
 ---
-<figure class="rv og">
-  <div class="row">
-    <div class="card dots white">
-      <p class="mono h">Without momentum</p>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Gradient descent from x = 4.5 stops in the first small well; the surface it descends is the loss itself">
-        <line x1={P.l} x2={W - P.r} y1={H - P.b} y2={H - P.b} class="ax" />
-        <path d={path(data.x, inView(data.x, gd.phi), X, Y)} class="cv" />
-        <circle cx={start.x} cy={start.y - 6} r="5" class="ball open" />
-        <circle cx={X(gd.end)} cy={Y(Lf(gd.end)) - 6} r="6" class="ball" />
-        <line x1={X(gd.end) - 4} y1={Y(Lf(gd.end)) - 14} x2={X(2.6)} y2={P.t + 2} class="lead" />
-        <text x={X(2.6)} y={P.t - 4} class="note" text-anchor="end">stops in the first well</text>
-        <text x={X(0)} y={Y(9)} class="lab" text-anchor="middle">rebuilt surface = L:</text>
-        <text x={X(0)} y={Y(9) + 16} class="lab" text-anchor="middle">the same {gd.minima.length} wells</text>
-        {[-4, -2, 0, 2, 4].map((k) => <text x={X(k)} y={H - 8} class="tk" text-anchor="middle">{k}</text>)}
-      </svg>
-    </div>
-    <div class="card dots white">
-      <p class="mono h">With momentum, β = 0.99</p>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Heavy ball from x = 4.5 reaches the bottom; the surface it descends is a smooth bowl without the small wells">
-        <line x1={P.l} x2={W - P.r} y1={H - P.b} y2={H - P.b} class="ax" />
-        <path d={path(data.x, inView(data.x, data.L), X, Y)} class="ghost" />
-        <path d={path(data.x, inView(data.x, hb.phi), X, Y)} class="cv" />
-        {hb.path.slice(1, -1).map((x) => <circle cx={X(x as number)} cy={hbY(x as number) - 6} r="2.4" class="trail" />)}
-        <circle cx={X(4.5)} cy={hbY(4.5) - 6} r="5" class="ball open" />
-        <circle cx={X(hb.end)} cy={hbY(hb.end) - 6} r="6" class="ball" />
-        <line x1={X(hb.end) - 3} y1={hbY(hb.end) - 14} x2={X(-1.3)} y2={Y(5)} class="lead" />
-        <text x={X(-1.3)} y={Y(5) - 6} class="note" text-anchor="middle">reaches the bottom</text>
-        <text x={X(0)} y={Y(9)} class="lab" text-anchor="middle">rebuilt surface:</text>
-        <text x={X(0)} y={Y(9) + 16} class="lab" text-anchor="middle">{hb.minima.length} well, no ripples</text>
-        <text x={X(0)} y={Y(9) + 32} class="lab dim" text-anchor="middle">dashed: the loss L</text>
-        {[-4, -2, 0, 2, 4].map((k) => <text x={X(k)} y={H - 8} class="tk" text-anchor="middle">{k}</text>)}
-      </svg>
-    </div>
-  </div>
-  <figcaption class="mono">Fig. 1. Same loss, same start (hollow ball). Left: gradient descent. Right: heavy ball. Each solid curve is the surface rebuilt from that optimizer's steps alone. Momentum descends a smooth bowl, so the small wells are not there for it.</figcaption>
-</figure>
-<style>
-  .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .card { border-radius: 20px; padding: 12px 8px 10px; }
-  .h { margin: 0 6px; font-size: 12px; color: var(--ink); }
-  svg { display: block; width: 100%; height: auto; }
-  .ax { stroke: rgba(29, 29, 31, .3); }
-  .cv { fill: none; stroke: #1d1d1f; stroke-width: 2.2; }
-  .ghost { fill: none; stroke: rgba(29, 29, 31, .35); stroke-width: 1.3; stroke-dasharray: 3 3; }
-  .ball { fill: #1d1d1f; stroke: #fff; stroke-width: 1.5; }
-  .ball.open { fill: #fff; stroke: #1d1d1f; stroke-width: 1.5; }
-  .trail { fill: rgba(29, 29, 31, .25); }
-  .lead { stroke: #1d1d1f; stroke-width: .8; }
-  .note { font: 500 11px var(--sans); fill: var(--ink); }
-  .lab { font: 400 10.5px var(--mono); fill: var(--ink); }
-  .lab.dim { fill: var(--ink-2); }
-  .tk { font: 400 10px var(--mono); fill: var(--ink-2); }
-  figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 900px) {
-    .row { grid-template-columns: 1fr; }
-    .h { font-size: 13px; } .note { font-size: 13px; } .lab { font-size: 12px; } .tk { font-size: 12px; }
-  }
-</style>
+<Panels
+  panels={[{ title: 'Without momentum', spec: left }, { title: 'With momentum, β = 0.99', spec: right }]}
+  legend={[{ label: 'surface rebuilt from the steps' }, { label: 'the loss L', style: 'dashed' }, { label: 'start', style: 'hollow' }, { label: 'where it stops', style: 'point' }]}
+  caption="Fig. 1 — Same loss, same start. Left: gradient descent. Right: heavy ball. Each solid curve is the surface rebuilt from that optimizer's steps alone. Momentum descends a smooth bowl, so the small wells are not there for it."
+/>

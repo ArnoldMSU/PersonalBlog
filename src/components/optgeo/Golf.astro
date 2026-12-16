@@ -1,48 +1,29 @@
 ---
 /** A narrow deep global minimum disappears under blur; the wide shallow one survives. */
 import data from '../../content/writing/optimizer-geometry/data/golf.json';
-import { scale, path } from './plot';
-const W = 640, H = 280, P = { l: 16, r: 16, t: 20, b: 20 };
-const X = scale(-5, 4.6, P.l, W - P.r);   // empty room on the right for the ℓ labels
-const Y = scale(-0.4, 1.45, H - P.b, P.t);
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
 const D = data as any;
 const ells = ['0.15', '0.4', '1.0'];
 const op = [0.8, 0.55, 0.35];
 const at = (key: string, x: number) => D[key][D.x.findIndex((v: number) => v >= x)];
+const xm = (e: string) => (D['m' + e] as number[]).reduce((a, b) => (Math.abs(b - 0.9) < Math.abs(a - 0.9) ? b : a));
+const spec: PlotSpec = {
+  x: [-5, 4.6], y: [-0.4, 1.45], aspect: 2.1, aspectPhone: 1.05,
+  ariaLabel: 'Loss with a wide shallow well and a narrow deep hole; under blur the hole vanishes and the wide well stays',
+  series: [{ x: D.x, y: D.L }, ...ells.map((e, i) => ({ x: D.x, y: D['b' + e], style: 'dashed' as const, opacity: op[i] }))],
+  points: ells.flatMap((e, i) => (D['m' + e] as number[]).map((x) => ({ x, y: at('b' + e, x), r: 3.2, opacity: op[i] }))),
+  labels: [
+    { x: -2, y: 0.6, text: 'local min: wide and shallow', sub: 'survives every blur', prefer: 'above' },
+    { x: 1.8, y: -0.3, text: 'global min: narrow and deep', sub: 'blurred away', prefer: 'left' },
+    { x: xm('0.15'), y: at('b0.15', xm('0.15')), text: 'ℓ = 0.15', kind: 'tag', prefer: 'right' },
+    { x: xm('0.4'), y: at('b0.4', xm('0.4')), text: 'ℓ = 0.4', kind: 'tag', prefer: 'right' },
+    { x: 2.0, y: at('b1.0', 2.0), text: 'ℓ = 1: no hole', kind: 'tag', prefer: 'right' },
+  ],
+};
 ---
-<figure class="rv og">
-  <div class="card dots white">
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Loss with a wide shallow well and a narrow deep hole; under blur the hole vanishes and the wide well stays">
-      <path d={path(D.x, D.L, X, Y, [-0.4, 1.45])} class="cv" />
-      {ells.map((e, i) => <path d={path(D.x, D['b' + e], X, Y, [-0.4, 1.45])} class="bl" style={`stroke-opacity:${op[i]}`} />)}
-      {ells.map((e, i) => D['m' + e].map((x: number) => <circle cx={X(x)} cy={Y(at('b' + e, x))} r="3.2" class="pt" style={`fill-opacity:${op[i]}`} />))}
-      {[[0.36, 'm0.15', 'b0.15', 'ℓ = 0.15'], [0.83, 'm0.4', 'b0.4', 'ℓ = 0.4']].map(([y, m, k, t]) => {
-        const xm = (D[m as string] as number[]).find((v) => v > 0)!;
-        return <><line x1={X(xm) + 5} y1={Y(at(k as string, xm))} x2={X(2.55)} y2={Y(y as number)} class="lead" /><text x={X(2.6)} y={Y(y as number) + 4} class="lab">{t}</text></>;
-      })}
-      <line x1={X(2.02)} y1={Y(1.24)} x2={X(2.55)} y2={Y(1.25)} class="lead" />
-      <text x={X(2.6)} y={Y(1.25) + 4} class="lab">ℓ = 1: no hole</text>
-      <line x1={X(2)} y1={Y(-0.3)} x2={X(0.6)} y2={Y(-0.3)} class="lead" />
-      <text x={X(0.5)} y={Y(-0.3) - 4} class="note" text-anchor="end">global min: narrow and deep</text>
-      <text x={X(0.5)} y={Y(-0.3) + 14} class="lab dim" text-anchor="end">blurred away</text>
-      <text x={X(-2)} y={Y(0.8)} class="note" text-anchor="middle">local min: wide and shallow</text>
-      <text x={X(-2)} y={Y(0.8) + 20} class="lab dim" text-anchor="middle">survives every blur</text>
-      <text x={P.l + 4} y={P.t + 4} class="lab dim">solid: the loss · dashed: blurred</text>
-    </svg>
-  </div>
-  <figcaption class="mono">Fig. 7. Blur keeps what is wide, not what is deep. With enough blur only the wide well is left, even though the narrow hole is the global minimum.</figcaption>
-</figure>
-<style>
-  .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
-  .card { border-radius: 24px; padding: 12px; }
-  svg { display: block; width: 100%; height: auto; }
-  .cv { fill: none; stroke: #1d1d1f; stroke-width: 2.2; }
-  .bl { fill: none; stroke: #1d1d1f; stroke-width: 1.6; stroke-dasharray: 5 4; }
-  .pt { fill: #1d1d1f; }
-  .lead { stroke: #1d1d1f; stroke-width: .8; }
-  .note { font: 500 13px var(--sans); fill: var(--ink); }
-  .lab { font: 400 11px var(--mono); fill: var(--ink); }
-  .lab.dim { fill: var(--ink-2); }
-  figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 900px) { .note { font-size: 18px; } .lab { font-size: 15px; } .card { border-radius: 0; padding: 8px 0; } }
-</style>
+<Panels
+  panels={[{ spec }]}
+  legend={[{ label: 'the loss' }, { label: 'blurred', style: 'dashed' }, { label: 'minima of each blur', style: 'point' }]}
+  caption="Fig. 7 — Blur keeps what is wide, not what is deep. With enough blur only the wide well is left, even though the narrow hole is the global minimum."
+/>
