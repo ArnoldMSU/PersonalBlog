@@ -214,7 +214,7 @@ By Proposition 6 and linearity, $L_\kappa'' = c + A\omega^2\cos(\omega x - \varp
 If $x_{k+1} = x_k$ then $h v_{k+1} = 0$, so $v_{k+1} = 0$. If this holds for two consecutive steps, the velocity update reads $0 = \beta\cdot 0 + \nabla L(x_k)$. Conversely, $\nabla L(x^\star) = 0$ with $v = 0$ is clearly fixed. ∎
 </Proof>
 
-This is what makes the blur safe. While the ball is fast, $\ell$ is large and it sees a smooth surface. As it slows down, $s \to 0$ and $\ell \to 0$, the surface sharpens back into $L$, and the ball can only come to rest at a true critical point of $L$. It is graduated optimization, blur first and sharpen later,[^gh] with a schedule set by the ball's own speed. Try it:
+This is what makes the blur safe. While the ball is fast, $\ell$ is large and it sees a much smoother surface: ripples are damped by $1/\sqrt{1+\omega^2\ell^2}$. It is not fully smooth. In the example below a few shallow wells survive until $\ell > 5$, but they sit near the blurred bottom, $\ell$ ahead of the ball, not under it. As it slows down, $s \to 0$ and $\ell \to 0$, the surface sharpens back into $L$, and the ball can only come to rest at a true critical point of $L$. It is graduated optimization, blur first and sharpen later,[^gh] with a schedule set by the ball's own speed. Try it:
 
 <BlurLab />
 
@@ -223,7 +223,10 @@ This is what makes the blur safe. While the ball is fast, $\ell$ is large and it
 We use
 
 $$
-L(x, y) = \tfrac12(x^2 + 2y^2) + 0.3xy + 0.5(2 - \cos 6x - \cos 6y),
+\begin{aligned}
+L(x, y) &= \tfrac12(x^2 + 2y^2) + 0.3xy \\
+&\quad + 0.5(2 - \cos 6x - \cos 6y),
+\end{aligned}
 $$
 
 a tilted bowl with an egg crate of 14 small wells, and $\eta = 0.02$. Twelve balls start on a circle. To rebuild the surfaces we use 30,000 random starts and drop the first $1/(1-\beta)$ steps of each run, while the ball is still speeding up.
