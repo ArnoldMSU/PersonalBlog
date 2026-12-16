@@ -11,7 +11,7 @@ tags: [Topic one, Topic two]
 draft: true
 ---
 
-import fig from './fig.png';
+import { xs, ys } from './data';  // plain TS arrays for plots
 
 {/* Copy to src/content/writing/<slug>/index.mdx. Rules and components: docs/writing-template.md */}
 
@@ -52,7 +52,14 @@ Argument.
 
 What the result means, with a figure.
 
-<Figure src={fig} alt="…" caption="Fig. 2 — What to look at." />
+<Plot
+  caption="Fig. 2 — What to look at."
+  spec={{
+    x: [0, 1], y: [0, 1],
+    series: [{ x: xs, y: ys }],
+    labels: [{ x: 0.5, y: 0.5, text: 'the thing to notice' }],
+  }}
+/>
 
 ## Limitations and next steps
 
