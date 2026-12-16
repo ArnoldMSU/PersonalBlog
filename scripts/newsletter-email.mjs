@@ -10,6 +10,7 @@
  * - The button is an outlined pill (no fill): text and border share one colour, so whatever a
  *   client's dark mode does to that colour, they stay readable together. A filled black pill failed
  *   in Gmail iOS dark mode (it kept the fill but inverted the white text to dark).
+ * - Header: round avatar (public/images/avatar-email.png, circle baked into the PNG) + name.
  * - All important content is real text, so it reads fine with images off.
  *
  * Use Buttondown's "Classic" template: it adds only the unsubscribe footer around this.
@@ -47,7 +48,19 @@ export function renderEmail(post, site) {
 <tr><td align="center" style="padding:8px 0 0 0;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;max-width:560px;">
 
-<tr><td style="padding:0 0 28px 0;font-family:${MONO};font-size:12px;line-height:1.5;letter-spacing:.06em;text-transform:uppercase;color:${MUTED};">
+<tr><td style="padding:0 0 32px 0;">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+    <tr>
+      <td width="44" valign="middle" style="padding:0 12px 0 0;"><a href="${site}/" style="text-decoration:none;"><img src="${site}/images/avatar-email.png" width="44" height="44" alt="Kirill Solodskikh" style="display:block;width:44px;height:44px;border:0;border-radius:50%;" /></a></td>
+      <td valign="middle" style="font-family:${SANS};font-size:15px;line-height:1.3;font-weight:500;color:${INK};">
+        <a href="${site}/" style="color:${INK};text-decoration:none;"><span style="color:${INK};">Kirill Solodskikh</span></a><br />
+        <span style="font-family:${MONO};font-size:12px;letter-spacing:.02em;font-weight:400;color:${MUTED};">solodskikh.dev</span>
+      </td>
+    </tr>
+  </table>
+</td></tr>
+
+<tr><td style="padding:0 0 20px 0;font-family:${MONO};font-size:12px;line-height:1.5;letter-spacing:.06em;text-transform:uppercase;color:${MUTED};">
   <span style="color:#34c759;">&#9679;</span>&nbsp; ${esc(eyebrow)}
 </td></tr>
 
