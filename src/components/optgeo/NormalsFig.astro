@@ -1,50 +1,64 @@
 ---
-/** Fig. 1: normals of the graph of L and their horizontal shadows, the gradient-flow arrows. */
+/** Normals of the graph of L; dropped onto the floor they become the gradient-flow arrows. One point is annotated. */
 import data from '../../content/writing/optimizer-geometry/data/normals.json';
 import { scale, path } from './plot';
-const W = 640, H = 290, P = { l: 16, r: 16, t: 16, b: 44 };
+const W = 640, H = 300, P = { l: 16, r: 16, t: 16, b: 52 };
 const X = scale(-2.6, 2.6, P.l, W - P.r);
 const sx = (W - P.l - P.r) / 5.2;            // equal scales on both axes, so normals look normal
-const Y = (v: number) => H - P.b - 40 - v * sx;
-const base = H - P.b + 14;
+const Y = (v: number) => H - P.b - 34 - v * sx;
+const base = H - P.b + 6;
+const HI = 7;                                 // the annotated point (x = 1.8)
 const items = data.xn.map((x: number, i: number) => {
   const g = data.g[i], px = X(x), py = Y(data.Ln[i]);
-  // normal (-g, 1); screen y points down, so (-g, -1)
-  let nx = -g, ny = -1; const n = Math.hypot(nx, ny); nx /= n; ny /= n;
-  const len = 40;
-  return { px, py, qx: px + nx * len, qy: py + ny * len };
+  let nx = -g, ny = -1; const n = Math.hypot(nx, ny); nx /= n; ny /= n;   // screen y points down
+  const len = i === HI ? 70 : 36;
+  return { i, g, px, py, qx: px + nx * len, qy: py + ny * len, tx: 1 / n, ty: -g / n };
 });
+const h = items[HI];
 ---
 <figure class="rv og">
   <div class="card dots white">
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="A curve with its normal vectors; their horizontal shadows point downhill">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="A curve with its normal vectors; dropped onto the floor they point downhill">
       <defs>
         <marker id="og-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#1d1d1f" /></marker>
+        <marker id="og-ah2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="rgba(29,29,31,.35)" /></marker>
       </defs>
-      <path d={path(data.x, data.L, X, Y)} class="cv" />
-      {items.map((it) => <>
-        <line x1={it.px} y1={it.py} x2={it.qx} y2={it.qy} class="nrm" />
-        <line x1={it.px} y1={it.py} x2={it.px} y2={base} class="drop" />
-        <circle cx={it.px} cy={it.py} r="2.6" class="pt" />
-        {Math.abs(it.qx - it.px) > 4 ? <line x1={it.px} y1={base} x2={it.qx} y2={base} class="arr" marker-end="url(#og-ah)" /> : <circle cx={it.px} cy={base} r="3" class="pt" />}
-      </>)}
       <line x1={P.l} x2={W - P.r} y1={base} y2={base} class="ax" />
-      <text x={P.l} y={H - 8} class="tk">normals (−∇L, 1) above · their shadows on the floor point downhill</text>
+      <path d={path(data.x, data.L, X, Y)} class="cv" />
+      {items.filter((it) => it.i !== HI).map((it) => <>
+        <line x1={it.px} y1={it.py} x2={it.qx} y2={it.qy} class="nrm dim" />
+        {Math.abs(it.qx - it.px) > 4 && <line x1={it.px} y1={base} x2={it.qx} y2={base} class="arr dim" marker-end="url(#og-ah2)" />}
+      </>)}
+      <line x1={h.px - h.tx * 60} y1={h.py - h.ty * 60} x2={h.px + h.tx * 60} y2={h.py + h.ty * 60} class="tan" />
+      <line x1={h.px} y1={h.py} x2={h.qx} y2={h.qy} class="nrm" marker-end="url(#og-ah)" />
+      <line x1={h.qx} y1={h.qy} x2={h.qx} y2={base} class="drop" />
+      <line x1={h.px} y1={h.py} x2={h.px} y2={base} class="drop" />
+      <line x1={h.px} y1={base} x2={h.qx} y2={base} class="arr" marker-end="url(#og-ah)" />
+      <circle cx={h.px} cy={h.py} r="3.5" class="pt" />
+      <text x={h.qx - 8} y={h.qy - 8} class="note" text-anchor="end">normal n = (−∇L, 1)</text>
+      <text x={h.px + 40} y={h.py + 2} class="lab">tangent</text>
+      <text x={(h.px + h.qx) / 2} y={base + 20} class="note" text-anchor="middle">shadow of n = −∇L</text>
+      <text x={(h.px + h.qx) / 2} y={base + 36} class="lab" text-anchor="middle">the direction of the step</text>
+      <text x={X(0)} y={P.t + 8} class="lab dim" text-anchor="middle">every shadow points downhill</text>
     </svg>
   </div>
-  <figcaption class="mono">Fig. 1. Each normal of the graph, projected to the floor, is a gradient-flow arrow. An optimizer is a field of such arrows.</figcaption>
+  <figcaption class="mono">Fig. 2. Drop each normal of the graph onto the floor and you get a gradient-descent arrow. An optimizer is a field of such arrows.</figcaption>
 </figure>
 <style>
   .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
   .card { border-radius: 24px; padding: 12px; }
   svg { display: block; width: 100%; height: auto; }
   .cv { fill: none; stroke: #1d1d1f; stroke-width: 2.2; }
-  .nrm { stroke: #1d1d1f; stroke-width: 1.4; }
-  .drop { stroke: rgba(29, 29, 31, .18); stroke-dasharray: 3 4; }
+  .nrm { stroke: #1d1d1f; stroke-width: 1.8; }
+  .nrm.dim, .arr.dim { stroke: rgba(29, 29, 31, .35); stroke-width: 1.2; }
+  .tan { stroke: rgba(29, 29, 31, .5); stroke-dasharray: 4 4; }
+  .drop { stroke: rgba(29, 29, 31, .3); stroke-dasharray: 2 3; }
   .pt { fill: #1d1d1f; }
-  .arr { stroke: #1d1d1f; stroke-width: 1.8; }
+  .arr { stroke: #1d1d1f; stroke-width: 2; }
   .ax { stroke: rgba(29, 29, 31, .3); }
-  .tk { font: 400 11px var(--mono); fill: var(--ink-2); }
+  .note { font: 500 13px var(--sans); fill: var(--ink); }
+  .lab { font: 400 11px var(--mono); fill: var(--ink); }
+  .lab.dim { fill: var(--ink-2); }
   figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 900px) { .tk { font-size: 15px; } .card { border-radius: 0; padding: 8px 0; } }
+  @media (max-width: 900px) { .note { font-size: 18px; } .lab { font-size: 15px; } .card { border-radius: 0; padding: 8px 0; } }
 </style>

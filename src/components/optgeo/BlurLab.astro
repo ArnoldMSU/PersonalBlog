@@ -20,9 +20,9 @@ const etas = [0.005, 0.01, 0.02];
       </div>
     </div>
     <canvas role="img" aria-label="A ball rolling on a rippled loss; a dashed curve shows the blurred loss it currently follows"></canvas>
-    <p class="mono out" aria-live="polite">Press play. Solid: the loss L. Dashed: the surface the ball follows right now.</p>
+    <p class="mono out" aria-live="polite">Press play. The dashed curve is the loss blurred over the ball's memory: the surface it follows right now.</p>
   </div>
-  <figcaption class="mono">Fig. 2. Heavy ball from x = 4.5. The blur is wide while the ball is fast and disappears as it stops. Try β = 0.9 (stuck), 0.99 (reaches 0), and η = 0.02 with β = 0.99 (overshoots).</figcaption>
+  <figcaption class="mono">Fig. 3. Heavy ball from x = 4.5. The blur is wide while the ball is fast and disappears as it stops. Try β = 0.9 (stuck), 0.99 (reaches 0), and η = 0.02 with β = 0.99 (overshoots).</figcaption>
 </figure>
 <script>
   const c = 1, A = 0.5, w = 10, X0 = 4.5, XMIN = -5, XMAX = 5, YMAX = 13.5;
@@ -54,6 +54,20 @@ const etas = [0.005, 0.01, 0.02];
       for (const t of trail) { ctx.beginPath(); ctx.arc(X(t), Y(L(t)), 2, 0, 7); ctx.fill(); }
       ctx.fillStyle = '#1d1d1f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(X(x), Y(L(x)) - 7, 7, 0, 7); ctx.fill(); ctx.stroke();
+      // direct labels
+      const small = W < 520;
+      ctx.font = `500 ${small ? 12 : 13}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#1d1d1f'; ctx.textAlign = 'left';
+      ctx.fillText('loss L', X(3.55) + 10, Y(L(3.55)) + 4);
+      if (ell > 0.03) {
+        ctx.textAlign = 'right'; ctx.fillStyle = '#6e6e73';
+        const u = -3.3; ctx.fillText('what the ball feels', X(u) - 6, Y(Lb(u, ell, dir)) - 8);
+        // memory bar: the stretch of path the velocity still remembers (mean distance ℓ)
+        const y0 = Y(L(x)) - 24, x1 = X(x), x2 = X(Math.max(XMIN, Math.min(XMAX, x - dir * ell)));
+        ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x1, y0); ctx.lineTo(x2, y0);
+        ctx.moveTo(x2, y0 - 4); ctx.lineTo(x2, y0 + 4); ctx.stroke();
+        ctx.font = '11px "JetBrains Mono", monospace'; ctx.fillStyle = '#1d1d1f'; ctx.textAlign = 'center';
+        ctx.fillText('memory ℓ', (x1 + x2) / 2, y0 - 7);
+      }
     };
     const wells = () => {
       let n = 0, prev = Lb(XMIN, ell, dir), cur = Lb(XMIN + 0.01, ell, dir);

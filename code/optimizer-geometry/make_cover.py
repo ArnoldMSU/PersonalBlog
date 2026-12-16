@@ -1,74 +1,46 @@
-"""Cover image: a rippled loss surface that gets smoother from left to right,
-the way heavy-ball momentum blurs it (ripple amplitude x 1/sqrt(1 + w^2 l^2)),
-with a heavy-ball path rolling over it. Site palette, dotted background.
+"""Cover image: one loss, two balls. The rippled curve is the loss; gradient descent
+(hollow ball) stops in its first well. The smooth curve is the surface rebuilt from
+heavy-ball steps; the momentum ball (black) rolls along it to the bottom.
 
     python make_cover.py   # writes src/content/writing/optimizer-geometry/cover.png
 """
+import json
 from pathlib import Path
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.collections import PolyCollection
 
 INK, BG, DOT = "#1d1d1f", "#f5f5f7", "#d2d2d7"
-OUT = Path(__file__).resolve().parents[2] / "src/content/writing/optimizer-geometry/cover.png"
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "src/content/writing/optimizer-geometry/cover.png"
+hero = json.loads((ROOT / "src/content/writing/optimizer-geometry/data/hero.json").read_text())
 W, H, DPI = 1600, 1000, 100
 
-A, w = 0.45, 5.0
-R, TH = np.meshgrid(np.linspace(0.08, 3, 28), np.linspace(0, 2 * np.pi, 73))
-X, Y = R * np.cos(TH), R * np.sin(TH)
-n_a, n_b = X.shape
-ell = np.clip((X + 3) / 6, 0, 1) ** 1.3 * 1.2          # blur length grows to the right
-amp = 1 / np.sqrt(1 + (w * ell) ** 2)
-Z = 0.12 * (X**2 + Y**2) + A * amp * (2 - np.cos(w * X) - np.cos(w * Y))
-
-az, el = np.radians(-30), np.radians(40)
-def project(x, y, z):
-    xr = x * np.cos(az) - y * np.sin(az)
-    yr = x * np.sin(az) + y * np.cos(az)
-    return xr, z * np.cos(el) * 0.9 + yr * np.sin(el), yr          # screen x, screen y, depth
-
-px, py, depth = project(X, Y, Z)
-quads, depths = [], []
-for i in range(n_a - 1):
-    for j in range(n_b - 1):
-        idx = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]
-        quads.append([(px[a, b], py[a, b]) for a, b in idx])
-        depths.append(np.mean([depth[a, b] for a, b in idx]))
-order = np.argsort(depths)[::-1]                     # far to near (painter's algorithm)
+x = np.array(hero["x"]); L = 0.5 * x**2 + 0.5 * (1 - np.cos(10 * x))
+phi = np.array(hero["hb"]["phi"], float)
+xf = np.linspace(-5, 5, 2000); Lf = 0.5 * xf**2 + 0.5 * (1 - np.cos(10 * xf))
+k = np.exp(-np.arange(-6, 7) ** 2 / 8.0); k /= k.sum()          # light smoothing of the binned surface, cover only
+phi = np.convolve(np.pad(phi, 6, mode='edge'), k, 'valid')
+phif = np.interp(xf, x, phi)
 
 fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI)
-ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
-fig.patch.set_facecolor(BG)
-# dotted background, 24 px grid like the site's .dots
+bg = fig.add_axes([0, 0, 1, 1]); bg.set_axis_off(); bg.set_xlim(0, W); bg.set_ylim(0, H)
 gx, gy = np.meshgrid(np.arange(12, W, 24), np.arange(12, H, 24))
-bg = fig.add_axes([0, 0, 1, 1], zorder=-1); bg.set_axis_off(); bg.set_xlim(0, W); bg.set_ylim(0, H)
 bg.scatter(gx.ravel(), gy.ravel(), s=2.2, c=DOT, linewidths=0)
-ax.patch.set_alpha(0)
+fig.patch.set_facecolor(BG)
+ax = fig.add_axes([0.08, 0.1, 0.84, 0.8]); ax.set_axis_off(); ax.patch.set_alpha(0)
+ax.set_xlim(-4.6, 4.6); ax.set_ylim(-0.9, 11.0)
 
-pc = PolyCollection([quads[k] for k in order], facecolors="#ffffff", edgecolors=INK, linewidths=0.7)
-ax.add_collection(pc)
-
-# heavy-ball path on the shown surface, from the far-left corner towards the bottom
-def gradZ(x, y):
-    e = np.clip((x + 3) / 6, 0, 1) ** 1.3 * 1.2
-    a = A / np.sqrt(1 + (w * e) ** 2)
-    return 0.24 * x + a * w * np.sin(w * x), 0.24 * y + a * w * np.sin(w * y)
-p, v, beta, h = np.array([-1.8, -2.0]), np.zeros(2), 0.97, 0.01
-path = [p.copy()]
-for _ in range(3000):
-    v = beta * v + np.array(gradZ(*p)); p = p - h * v; path.append(p.copy())
-path = np.array(path)[::2]
-zp = 0.12 * (path[:, 0]**2 + path[:, 1]**2) + A / np.sqrt(1 + (w * np.clip((path[:, 0] + 3) / 6, 0, 1) ** 1.3 * 1.2) ** 2) * (2 - np.cos(w * path[:, 0]) - np.cos(w * path[:, 1]))
-qx, qy, _ = project(path[:, 0], path[:, 1], zp + 0.06)
-ax.plot(qx, qy, color=INK, lw=2.4, alpha=0.9, zorder=5)
-ax.scatter(qx[-1:], qy[-1:], s=140, c=INK, zorder=6, edgecolors="#ffffff", linewidths=1.5)
-
-inside = np.ones_like(X, bool)
-cx, cy = (px[inside].min() + px[inside].max()) / 2, (py[inside].min() + py[inside].max()) / 2
-span = max(np.ptp(px[inside]), np.ptp(py[inside]) * W / H) * 0.56
-
-ax.set_xlim(cx - span, cx + span); ax.set_ylim(cy - span * H / W, cy + span * H / W)
+ax.plot(xf, Lf, color=INK, lw=2.2, alpha=0.45, solid_capstyle="round")       # the loss
+ax.plot(xf, phif, color=INK, lw=6, solid_capstyle="round")                   # what momentum descends
+# momentum ball: fading trail along the smooth surface, ending at the bottom
+trail = np.linspace(4.2, 0.35, 9)
+for k, t in enumerate(trail):
+    ax.scatter([t], [np.interp(t, x, phi) + 0.38], s=260, color=INK, alpha=0.08 + 0.06 * k, linewidths=0, zorder=4)
+ax.scatter([0], [np.interp(0, x, phi) + 0.5], s=900, color=INK, edgecolors=BG, linewidths=3, zorder=6)
+# gradient-descent ball: stuck in the first ripple of the loss
+xs = hero["gd"]["end"]
+ax.scatter([xs], [0.5 * xs**2 + 0.5 * (1 - np.cos(10 * xs)) + 0.5], s=900, color=BG, edgecolors=INK, linewidths=3, zorder=6)
 fig.savefig(OUT, dpi=DPI, facecolor=BG)
 print("wrote", OUT)

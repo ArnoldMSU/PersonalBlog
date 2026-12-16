@@ -1,0 +1,20 @@
+---
+/** Collapsible proof block. <Proof>…markdown…</Proof> or <Proof title="Derivation">…</Proof> */
+interface Props { title?: string; open?: boolean }
+const { title = 'Proof', open = false } = Astro.props;
+---
+<details class="proof" open={open}>
+  <summary class="mono">{title}</summary>
+  <div class="body"><slot /></div>
+</details>
+<style>
+  .proof { margin: -12px 0 32px; border-left: 2px solid var(--line); padding: 4px 0 4px 20px; }
+  summary { cursor: pointer; font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: '+ '; }
+  .proof[open] summary::before { content: '− '; }
+  .body { margin-top: 12px; }
+  .body :global(p), .body :global(li) { font-size: 17px; line-height: 1.6; }
+  .body :global(p:last-child) { margin-bottom: 0; }
+  @media (max-width: 900px) { .proof { padding-left: 14px; } .body :global(p), .body :global(li) { font-size: 16px; } }
+</style>

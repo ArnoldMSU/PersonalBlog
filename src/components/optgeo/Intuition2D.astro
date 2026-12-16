@@ -1,0 +1,77 @@
+---
+/** 2D: twelve balls without and with momentum, and the 3D surfaces rebuilt from each optimizer's steps. */
+import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
+import { scale } from './plot';
+const S = 260, pad = 6;
+const [a, b] = data.extent;
+const X = scale(a, b, pad, S - pad), Y = scale(a, b, S - pad, pad);
+const D = data as any;
+const lineD = (ln: number[][]) => ln.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join('');
+const cols = [
+  { key: 'gd', title: 'Without momentum', note: 'stuck in the first wells' },
+  { key: 'hb', title: 'With momentum, β = 0.9', note: 'roll past the outer wells' },
+];
+const MW = 300, MH = 210;
+const meshPath = (q: number[][], m: any) => {
+  const s = Math.min((MW - 20) / m.w, (MH - 20) / m.h), ox = (MW - m.w * s) / 2, oy = (MH + m.h * s) / 2;
+  return q.map(([x, y], i) => `${i ? 'L' : 'M'}${(ox + x * s).toFixed(1)} ${(oy - y * s).toFixed(1)}`).join('') + 'Z';
+};
+const meshPt = (p: number[], m: any) => {
+  const s = Math.min((MW - 20) / m.w, (MH - 20) / m.h), ox = (MW - m.w * s) / 2, oy = (MH + m.h * s) / 2;
+  return [ox + p[0] * s, oy - p[1] * s];
+};
+const ends = (k: string) => D.trajs[k].map((t: number[][]) => t[t.length - 1]);
+const atCentre = (k: string) => ends(k).filter(([x, y]: number[]) => Math.hypot(x, y) < 0.1).length;
+---
+<figure class="rv og">
+  <div class="grid">
+    {cols.map((c) => (
+      <div class="card dots white">
+        <p class="mono h">{c.title}</p>
+        <svg viewBox={`0 0 ${S} ${S}`} role="img" aria-label={`${c.title}: twelve trajectories on the contour map of the loss`}>
+          <rect x={pad} y={pad} width={S - 2 * pad} height={S - 2 * pad} class="frame" />
+          {D.panels.L.lines.map((ln: number[][]) => <path d={lineD(ln)} class="ct" />)}
+          {D.trajs[c.key].map((t: number[][]) => <path d={lineD(t)} class="tr" />)}
+          {D.trajs[c.key].map((t: number[][]) => <circle cx={X(t[0][0])} cy={Y(t[0][1])} r="3.2" class="st" />)}
+          {ends(c.key).map(([x, y]: number[]) => <circle cx={X(x)} cy={Y(y)} r="4" class="en" />)}
+          <circle cx={X(0)} cy={Y(0)} r="9" class="goal" />
+        </svg>
+        <p class="mono s">{atCentre(c.key)} of 12 reach the centre · {c.note}</p>
+      </div>
+    ))}
+    {cols.map((c) => {
+      const m = D.meshes[c.key];
+      return (
+        <div class="card dots white">
+          <p class="mono h">Surface rebuilt from its steps</p>
+          <svg viewBox={`0 0 ${MW} ${MH}`} role="img" aria-label={`Surface rebuilt from ${c.title.toLowerCase()} steps, ${m.minima.length} wells`}>
+            {m.quads.map((q: number[][]) => <path d={meshPath(q, m)} class="q" />)}
+            {m.minima.map((p: number[]) => { const [x, y] = meshPt(p, m); return <circle cx={x} cy={y - 2} r="3.4" class="en" />; })}
+          </svg>
+          <p class="mono s">{m.minima.length} {m.minima.length === 1 ? 'well' : 'wells'} (dots){c.key === 'hb' ? ' · 6 of 12 balls stop in these' : ' · same as the loss'}</p>
+        </div>
+      );
+    })}
+  </div>
+  <figcaption class="mono">Fig. 4. Top: 12 balls from a circle (hollow) to where they stop (black), on contours of L. The ring marks the global minimum. Bottom: the surface each optimizer descends, rebuilt from 30,000 runs. Momentum flattens the outer wells and keeps the 3 central ones.</figcaption>
+</figure>
+<style>
+  .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { border-radius: 20px; padding: 12px 8px 10px; min-width: 0; }
+  .h { margin: 0 6px 6px; font-size: 12px; color: var(--ink); }
+  .s { margin: 6px 6px 0; font-size: 11px; color: var(--ink-2); }
+  svg { display: block; width: 100%; height: auto; }
+  .frame { fill: none; stroke: rgba(29, 29, 31, .15); }
+  .ct { fill: none; stroke: rgba(29, 29, 31, .25); stroke-width: .8; }
+  .tr { fill: none; stroke: #1d1d1f; stroke-width: 1.2; stroke-linejoin: round; }
+  .st { fill: #fff; stroke: #1d1d1f; stroke-width: 1.2; }
+  .en { fill: #1d1d1f; stroke: #fff; stroke-width: 1.2; }
+  .goal { fill: none; stroke: #1d1d1f; stroke-width: 1; stroke-dasharray: 2 2; }
+  .q { fill: #fff; stroke: rgba(29, 29, 31, .7); stroke-width: .6; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .grid { gap: 8px; }
+    .h { font-size: 12px; } .s { font-size: 11px; }
+  }
+</style>

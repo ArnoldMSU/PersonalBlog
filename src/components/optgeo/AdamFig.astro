@@ -1,0 +1,72 @@
+---
+/** Adam's arrows: the closest surface plus the leftover swirl, and a comparison of all four optimizers. */
+import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
+import { scale } from './plot';
+const D = (data as any).panels;
+const S = 260, pad = 6;
+const X = scale(-3, 3, pad, S - pad), Y = scale(-3, 3, S - pad, pad);
+const lineD = (ln: number[][]) => ln.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join('');
+const ad = D.adam;
+const big = ad.arrows.filter(([, , u, v]: number[]) => Math.hypot(u, v) > 0.35);
+const rows = [
+  { k: 'gd', n: 'Gradient descent' }, { k: 'hb', n: 'Heavy ball, β = 0.9' },
+  { k: 'rmsprop', n: 'RMSProp' }, { k: 'adam', n: 'Adam' },
+];
+const nL = D.L.minima.length;
+---
+<figure class="rv og">
+  <div class="row">
+    <div class="card dots white">
+      <p class="mono h">Adam: closest surface + leftover swirl</p>
+      <svg viewBox={`0 0 ${S} ${S}`} role="img" aria-label="Contours of the surface closest to Adam's arrows, with arrows showing the part no surface explains">
+        <defs><marker id="og-sw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8z" fill="#1d1d1f" /></marker></defs>
+        <rect x={pad} y={pad} width={S - 2 * pad} height={S - 2 * pad} class="frame" />
+        {ad.lines.map((ln: number[][]) => <path d={lineD(ln)} class="ct" />)}
+        {ad.minima.map(([x, y]: number[]) => <circle cx={X(x)} cy={Y(y)} r="3" class="pt" />)}
+        {big.map(([x, y, u, v]: number[]) => { const k = 12 / Math.max(1, Math.hypot(u, v)); return <line x1={X(x)} y1={Y(y)} x2={X(x) + u * k} y2={Y(y) - v * k} class="sw" marker-end="url(#og-sw)" />; })}
+      </svg>
+      <p class="mono s">contours: the closest surface · arrows: the swirl</p>
+    </div>
+    <div class="card dots white bars">
+      <p class="mono h">Same loss ({nL} wells), four optimizers</p>
+      <div class="tbl">
+        <span class="mono c">wells left</span><span class="mono c">swirl</span>
+        {rows.map((r) => {
+          const n = D[r.k].minima.length, s = D[r.k].swirl;
+          return <>
+            <span class="nm">{r.n}</span>
+            <span class="bar"><i style={`width:${(n / 16) * 100}%`} /><b class="mono">{n}</b></span>
+            <span class="bar"><i style={`width:${(s / 0.15) * 100}%`} /><b class="mono">{Math.round(s * 100)}%</b></span>
+          </>;
+        })}
+      </div>
+      <p class="mono s">Momentum removes wells. Rescaling (RMSProp, Adam) keeps them and adds swirl.</p>
+    </div>
+  </div>
+  <figcaption class="mono">Fig. 7. Swirl is the share of the arrows that no surface explains (1.5% for GD is grid noise). Same 30,000 runs as Fig. 4, learning rate 0.02.</figcaption>
+</figure>
+<style>
+  .og { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 12px; }
+  .card { border-radius: 20px; padding: 12px 8px 10px; min-width: 0; }
+  .h { margin: 0 6px 6px; font-size: 12px; color: var(--ink); }
+  .s { margin: 8px 6px 0; font-size: 11px; color: var(--ink-2); }
+  svg { display: block; width: 100%; height: auto; }
+  .frame { fill: none; stroke: rgba(29, 29, 31, .15); }
+  .ct { fill: none; stroke: rgba(29, 29, 31, .3); stroke-width: .8; }
+  .pt { fill: #1d1d1f; }
+  .sw { stroke: #1d1d1f; stroke-width: 1.4; }
+  .bars { display: flex; flex-direction: column; }
+  .tbl { display: grid; grid-template-columns: auto 1fr 1fr; gap: 10px 12px; align-items: center; padding: 8px 6px; flex: 1; align-content: center; }
+  .c { font-size: 11px; color: var(--ink-2); }
+  .tbl > .c:first-child { grid-column: 2; }
+  .nm { font-size: 14px; color: var(--ink); white-space: nowrap; }
+  .bar { position: relative; height: 22px; background: var(--chip); border-radius: 6px; overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; background: #1d1d1f; border-radius: 6px; }
+  .bar b { position: absolute; right: 6px; top: 3px; font-size: 11px; font-weight: 400; color: var(--ink); mix-blend-mode: difference; color: #fff; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .row { grid-template-columns: 1fr; }
+    .nm { font-size: 13px; white-space: normal; }
+  }
+</style>
