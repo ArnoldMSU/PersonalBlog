@@ -111,3 +111,10 @@ The site is fully static. `wrangler.jsonc` deploys `dist/` as a Cloudflare Worke
 
 Cloudflare Pages works too: **Create → Pages → Connect to Git**, framework preset *Astro*, build `npm run build`,
 output `dist`, variable `NODE_VERSION = 22`.
+
+## SEO and social preview images
+
+- Every page gets a 1200×630 preview card at `/og/<page path>.png` (home: `/og/index.png`), drawn at build time from `src/og/` (wireframe Klein bottle, torus with a winding orbit, Hopf fibration or INN surface, plus the page title). Fonts for the cards are in `src/og/fonts` (OFL). To change which figure a page uses, edit `src/og/routes.ts`; a page can still pass its own `image` to `Base`.
+- `Base.astro` writes canonical, Open Graph, Twitter, `article:*` and robots tags, plus BreadcrumbList JSON-LD. The home page adds WebSite + Person, posts BlogPosting, papers ScholarlyArticle, patents CreativeWork (`src/lib/seo.ts`).
+- `robots.txt` points to the sitemap. Drafts, the 404 page and placeholder posts (title or excerpt in `[brackets]`) are `noindex` and left out of the sitemap.
+- Once the X handle is set in `src/site.config.ts`, it is added to `twitter:creator` and the profile links automatically.

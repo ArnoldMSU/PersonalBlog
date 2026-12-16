@@ -11,9 +11,14 @@ export function getStaticPaths() {
   return (Object.keys(categories) as CategoryKey[]).map((topic) => ({ params: { topic } }));
 }
 const topic = Astro.params.topic as CategoryKey;
+const topicDescriptions: Record<CategoryKey, string> = {
+  research: 'Research notes by Kirill Solodskikh: neural network compression, quantization, Integral Neural Networks and topology.',
+  companies: 'Kirill Solodskikh on companies: teams building AI inference, what they get right, and what founders can learn from them.',
+  thestage: 'Notes from TheStage AI: making neural networks fast and small enough to run anywhere.',
+};
 const posts = (await getPosts()).filter((p) => p.data.category === topic);
 ---
-<Base title={`${categories[topic]} — Writing`} current="writing">
+<Base title={`${categories[topic]} — Writing`} description={topicDescriptions[topic]} current="writing">
   <main class="wrap main">
     <section class="sec">
       <SectionHead as="h1" eyebrow={`Writing · ${posts.length} ${posts.length === 1 ? 'post' : 'posts'}`} title={categories[topic]}>

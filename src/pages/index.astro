@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { homeLd } from '../lib/seo';
 import Hero from '../components/Hero.astro';
 import SectionHead from '../components/SectionHead.astro';
 import PostGrid from '../components/PostGrid.astro';
@@ -13,7 +14,7 @@ import { site } from '../site.config';
 
 const [posts, papers, patents] = await Promise.all([getPosts(), getPapers(), getPatents()]);
 ---
-<Base home>
+<Base home jsonLd={homeLd()}>
   <Hero />
   <main class="wrap main">
     <section id="writing" class="sec">

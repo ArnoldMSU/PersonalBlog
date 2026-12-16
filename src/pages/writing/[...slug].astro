@@ -35,7 +35,7 @@ const share = {
 };
 const hasCover = !!(d.cover || d.coverVisual);
 ---
-<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress image={d.cover?.src}>
+<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
   <Fragment slot="head">
     {postMeta(post).map((m) => <meta name={m.name} content={m.content} />)}
     <script type="application/ld+json" set:html={postJsonLd(post)} />
@@ -53,7 +53,7 @@ const hasCover = !!(d.cover || d.coverVisual);
       {d.subtitle && <p class="in d2 sub">{d.subtitle}</p>}
       <div class="in d3 by">
         <span class="au">
-          <img src={site.portrait} alt="" width="44" height="44" />
+          <img src="/images/portrait-240.jpg" alt="" width="44" height="44" decoding="async" />
           <span><span class="n">{site.name}</span><span class="mono r">{site.role}</span></span>
         </span>
         <span class="share">
@@ -100,7 +100,7 @@ const hasCover = !!(d.cover || d.coverVisual);
 
   <div class="wrap after">
     <section class="rv author">
-      <img src={site.portrait} alt={site.name} width="120" height="120" loading="lazy" />
+      <img src="/images/portrait-240.jpg" alt={site.name} width="120" height="120" loading="lazy" decoding="async" />
       <div class="ai">
         <span class="eyebrow">Written by</span>
         <span class="an">{site.name}</span>

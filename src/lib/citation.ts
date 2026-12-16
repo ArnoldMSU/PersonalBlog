@@ -75,7 +75,7 @@ export function postMeta(p: Post): { name: string; content: string }[] {
 
 /** schema.org JSON-LD (ScholarlyArticle + BlogPosting). */
 export function postJsonLd(p: Post): string {
-  const author: Record<string, unknown> = { '@type': 'Person', name: site.name, givenName: site.author.given, familyName: site.author.family, url: site.url };
+  const author: Record<string, unknown> = { '@type': 'Person', '@id': `${site.url}/#person`, name: site.name, givenName: site.author.given, familyName: site.author.family, url: site.url };
   if (site.author.orcid) author.sameAs = `https://orcid.org/${site.author.orcid}`;
   return JSON.stringify({
     '@context': 'https://schema.org',
@@ -85,7 +85,12 @@ export function postJsonLd(p: Post): string {
     datePublished: p.data.date.toISOString(),
     ...(p.data.updated ? { dateModified: p.data.updated.toISOString() } : {}),
     author,
+    publisher: { '@id': `${site.url}/#person` },
     url: absUrl(p),
+    mainEntityOfPage: { '@type': 'WebPage', '@id': absUrl(p) },
+    image: new URL(`/og/writing/${p.id}.png`, site.url).toString(),
+    inLanguage: 'en',
+    articleSection: p.data.category,
     keywords: p.data.tags.join(', ') || undefined,
     ...(p.data.doi ? { identifier: { '@type': 'PropertyValue', propertyID: 'DOI', value: p.data.doi }, sameAs: doiUrl(p.data.doi) } : {}),
   });

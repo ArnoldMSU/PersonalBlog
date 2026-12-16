@@ -4,6 +4,8 @@ import Base from '../../layouts/Base.astro';
 import PostCard from '../../components/PostCard.astro';
 import DetailNav from '../../components/DetailNav.astro';
 import ItemFigure from '../../components/ItemFigure.astro';
+import { paperLd, snippet } from '../../lib/seo';
+import { ogPathFor } from '../../og/routes';
 import { getPapers, getPosts, postsCiting, paperUrl, bibtex, authorParts, type Paper } from '../../lib/content';
 
 export async function getStaticPaths() {
@@ -18,8 +20,11 @@ const posts = postsCiting(await getPosts(), 'papers', paper.id);
 const kindLabel = { conference: 'Conference paper', journal: 'Journal article', chapter: 'Book chapter', thesis: 'Thesis', preprint: 'Preprint' }[d.kind];
 const links = [...d.links, ...(d.doi ? [{ label: `DOI ${d.doi}`, url: `https://doi.org/${d.doi}` }] : [])];
 const bib = bibtex(paper);
+const canonical = new URL(Astro.url.pathname, Astro.site).toString();
+const cite = `${d.authors.join(', ')}. ${d.venueFull ?? d.venue ?? ''} ${d.year}.`;
+const description = d.summary ? snippet(`${d.venue ?? kindLabel} ${d.year}. ${d.summary}`) : cite;
 ---
-<Base title={d.title} description={`${d.authors.join(', ')}. ${d.venueFull ?? d.venue ?? ''} ${d.year}.`} current="papers">
+<Base title={d.title} description={description} current="papers" jsonLd={paperLd(paper, canonical, new URL(ogPathFor(Astro.url.pathname), canonical).toString())}>
   <main class="wrap">
     <div class="head">
       <div class="in chips">
