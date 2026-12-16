@@ -1,0 +1,95 @@
+# Papers. Each entry gets its own page at /papers/<id>/ and a row on the home page.
+# Order here does not matter: lists are sorted by year (newest first).
+#
+# Fields:
+#   id        URL slug (lowercase, dashes)            required
+#   title, authors, year                               required
+#   venue     short label for the chip (CVPR, ECCV…)
+#   venueFull full name, shown on the detail page
+#   kind      conference | journal | chapter | thesis | preprint
+#   award     e.g. "Award Candidate" (shown as a dark chip)
+#   abstract  plain text or Markdown-free paragraph(s)
+#   doi       e.g. 10.1070/SM8946
+#   links     list of { label, url } — PDF, arXiv, code, publisher…
+#   bibtex    optional; generated automatically when omitted
+#   topics    free tags, used to suggest related writing
+
+- id: robust-low-bit-quantization-super-resolution
+  title: Towards Robust Full Low-Bit Quantization of Super Resolution Networks
+  authors: [D. Makhov, R. Ostapets, I. Zhelavskaya, D. Song, K. Solodskikh]
+  year: 2024
+  venue: ECCV
+  venueFull: European Conference on Computer Vision (ECCV 2024)
+  kind: conference
+  links:
+    - { label: Paper PDF, url: 'https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/09567.pdf' }
+    - { label: Supplementary, url: 'https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/09567-supp.pdf' }
+  topics: [Quantization, Super resolution]
+
+- id: integral-neural-networks
+  title: Integral Neural Networks
+  authors: [K. Solodskikh, A. Kurbanov, R. Aydarkhanov, I. Zhelavskaya, Y. Parfenov, D. Song, S. Lefkimmiatis]
+  year: 2023
+  venue: CVPR
+  venueFull: IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR 2023)
+  kind: conference
+  award: Award Candidate
+  links:
+    - { label: Paper PDF, url: 'https://openaccess.thecvf.com/content/CVPR2023/papers/Solodskikh_Integral_Neural_Networks_CVPR_2023_paper.pdf' }
+    - { label: Supplementary, url: 'https://openaccess.thecvf.com/content/CVPR2023/supplemental/Solodskikh_Integral_Neural_Networks_CVPR_2023_supplemental.pdf' }
+    - { label: IEEE Xplore, url: 'https://ieeexplore.ieee.org/abstract/document/10203669' }
+  topics: [Integral Neural Networks, Pruning, Inference]
+
+- id: equivalent-smooth-regularizer
+  title: Towards Accurate Network Quantization with Equivalent Smooth Regularizer
+  authors: [K. Solodskikh, V. Chikin, R. Aydarkhanov, D. Song, I. Zhelavskaya, J. Wei]
+  year: 2022
+  venue: ECCV
+  venueFull: European Conference on Computer Vision (ECCV 2022)
+  kind: conference
+  links:
+    - { label: Paper PDF, url: 'https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136710726.pdf' }
+    - { label: ECVA page, url: 'https://www.ecva.net/papers/eccv_2022/papers_ECCV/html/6454_ECCV_2022_paper.php' }
+  topics: [Quantization]
+
+- id: explicit-model-size-control
+  title: Explicit Model Size Control and Relaxation via Smooth Regularization for Mixed-Precision Quantization
+  authors: [V. Chikin, K. Solodskikh, I. Zhelavskaya]
+  year: 2022
+  venue: ECCV
+  venueFull: European Conference on Computer Vision (ECCV 2022)
+  kind: conference
+  doi: 10.1007/978-3-031-19775-8_1
+  links:
+    - { label: Paper PDF, url: 'https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136720001.pdf' }
+    - { label: ECVA page, url: 'https://ecva.net/papers/eccv_2022/papers_ECCV/html/6475_ECCV_2022_paper.php' }
+  topics: [Quantization, Mixed precision]
+
+- id: graph-manifolds-integrable-hamiltonian-systems
+  title: Graph-Manifolds and Integrable Hamiltonian Systems
+  authors: [K. I. Solodskikh]
+  year: 2018
+  venue: 'Sbornik: Mathematics'
+  venueFull: 'Sbornik: Mathematics, 209:5 (2018), 739–758'
+  kind: journal
+  doi: 10.1070/SM8946
+  links:
+    - { label: Math-Net.Ru, url: 'https://mathnet.ru/eng/sm8946' }
+  topics: [Algebraic topology, Reidemeister torsion, Integrable Hamiltonian systems]
+
+- id: constant-energy-manifolds-invariants
+  title: Three-Dimensional Manifolds of Constant Energy and Invariants of Integrable Hamiltonian Systems
+  authors: [A. T. Fomenko, K. I. Solodskikh]
+  year: 2018
+  venue: Modern Mathematics and Mechanics
+  kind: chapter
+  links: []
+  topics: [Integrable Hamiltonian systems]
+
+- id: reidemeister-torsion-graph-manifolds
+  title: Reidemeister Torsion of Three-Dimensional Graph-Manifolds Arising in Hamiltonian Dynamics
+  authors: [K. Solodskikh]
+  year: 2017
+  kind: journal
+  links: []
+  topics: [Algebraic topology, Reidemeister torsion]

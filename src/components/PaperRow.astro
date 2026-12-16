@@ -1,0 +1,35 @@
+---
+import type { Paper } from '../lib/content';
+import { paperUrl } from '../lib/content';
+interface Props { paper: Paper }
+const { paper } = Astro.props;
+const d = paper.data;
+---
+<a class="row rv pr" href={paperUrl(paper)}>
+  <span class="mono yr">{d.year}</span>
+  <span class="main">
+    <span class="t">{d.title}</span>
+    <span class="au">{d.authors.join(', ')}</span>
+  </span>
+  <span class="tags">
+    {d.venue && <span class="chip">{d.venue}</span>}
+    {d.award && <span class="chip dark sans">{d.award}</span>}
+    <span class="ar" aria-hidden="true">→</span>
+  </span>
+</a>
+<style>
+  .pr { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; padding: 32px; border-radius: 24px; background: rgba(255, 255, 255, .55); }
+  .yr { flex: 0 0 64px; font-size: 13px; color: var(--muted); }
+  .main { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .t { font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; }
+  .au { font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+  .tags { flex: 1 1 220px; display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+  .ar { font-size: 20px; }
+  @media (max-width: 900px) {
+    .pr { padding: 20px; }
+    .yr, .main, .tags { flex: 1 1 100%; }
+    .yr { font-size: 12px; }
+    .t { font-size: 19px; line-height: 1.22; }
+    .tags { justify-content: flex-start; }
+  }
+</style>

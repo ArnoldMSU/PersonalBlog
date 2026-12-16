@@ -1,0 +1,62 @@
+# Patent families. Each entry gets its own page at /patents/<id>/ and a card on the home page.
+#
+# Fields:
+#   id, title, year, offices (WO, EP, US, CN, JP, TW…)   required
+#   status        published | granted | pending
+#   granted       number of the granted publication, e.g. EP4150531B1
+#   assignee      defaults to Huawei Technologies
+#   inventors     list of names
+#   abstract      text
+#   publications  list of { number, url, status } — every publication in the family
+#   links         extra { label, url } links
+#   topics        free tags
+
+- id: training-ann-quantized-parameters
+  title: Method for training an artificial neural network comprising quantized parameters
+  year: 2020
+  offices: [WO, EP, US, CN]
+  status: granted
+  granted: EP4150531B1
+  publications:
+    - { number: EP4150531B1, status: Granted, url: 'https://patents.google.com/patent/EP4150531B1/en' }
+  topics: [Quantization]
+
+- id: quantizing-a-neural-network
+  title: Method and system for quantizing a neural network
+  year: 2020
+  offices: [WO, EP, CN]
+  topics: [Quantization]
+
+- id: neural-network-pruning
+  title: Device and method for neural network pruning
+  year: 2021
+  offices: [WO]
+  topics: [Pruning]
+
+- id: clipped-input-data
+  title: Operation of a neural network with clipped input data
+  year: 2022
+  offices: [WO, EP, US, CN, JP, TW]
+  topics: [Quantization, Inference]
+
+- id: transforming-data
+  title: Method for transforming data and related device
+  year: 2022
+  offices: [WO, EP, US, CN]
+  status: granted
+  granted: US12804182B2
+  publications:
+    - { number: US12804182B2, status: Granted, url: 'https://patents.google.com/patent/US12804182B2/en' }
+  topics: [Inference]
+
+- id: data-processing-electronic-device
+  title: Data processing method and electronic device
+  year: 2022
+  offices: [WO]
+  topics: [Inference]
+
+- id: processing-an-image
+  title: Method for processing an image and related devices
+  year: 2023
+  offices: [WO, CN]
+  topics: [Computer vision]

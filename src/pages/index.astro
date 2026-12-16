@@ -1,0 +1,42 @@
+---
+import Base from '../layouts/Base.astro';
+import Hero from '../components/Hero.astro';
+import SectionHead from '../components/SectionHead.astro';
+import PostGrid from '../components/PostGrid.astro';
+import TopicTabs from '../components/TopicTabs.astro';
+import PapersPatents from '../components/PapersPatents.astro';
+import Research from '../components/Research.astro';
+import About from '../components/About.astro';
+import Newsletter from '../components/Newsletter.astro';
+import { getPosts, getPapers, getPatents } from '../lib/content';
+import { site } from '../site.config';
+
+const [posts, papers, patents] = await Promise.all([getPosts(), getPapers(), getPatents()]);
+---
+<Base home>
+  <Hero />
+  <main class="wrap main">
+    <section id="writing" class="sec">
+      <SectionHead eyebrow="Research · Companies · TheStage AI" title="Writing">
+        <TopicTabs current="all" />
+      </SectionHead>
+      <PostGrid posts={posts} limit={4} />
+      {posts.length > 5 && <a class="rv pill all" href="/writing/">All writing →</a>}
+    </section>
+
+    <section id="papers" class="sec">
+      <SectionHead eyebrow="Peer-reviewed · Patented" title="Papers" muted="& Patents">
+        <a class="pill dark sm14" href={site.links.scholar}>Google Scholar ↗</a>
+      </SectionHead>
+      <PapersPatents papers={papers} patents={patents} />
+    </section>
+
+    <Research />
+    <About />
+    <Newsletter />
+  </main>
+</Base>
+<style>
+  .all { align-self: flex-start; font-size: 14px; }
+  .sm14 { font-size: 14px; }
+</style>

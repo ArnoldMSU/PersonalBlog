@@ -1,0 +1,93 @@
+---
+import { site } from '../site.config';
+
+interface Props {
+  /** On the home page links scroll to sections and highlight while scrolling. */
+  home?: boolean;
+  current?: 'writing' | 'papers';
+  /** Reading-progress line along the bottom of the header (posts). */
+  progress?: boolean;
+}
+const { home = false, current, progress = false } = Astro.props;
+
+const items = [
+  { key: 'writing', label: 'Writing', href: home ? '#writing' : '/writing/' },
+  { key: 'papers', label: 'Papers & Patents', href: home ? '#papers' : '/papers/' },
+  { key: 'research', label: 'Research', href: home ? '#research' : '/#research' },
+  { key: 'about', label: 'About', href: home ? '#about' : '/#about' },
+];
+---
+<header class="hdr">
+  <div class="bar">
+    <div class="brand">
+      <a href={home ? '#top' : '/'} class="name">
+        {!home && <span class="back hide-m" aria-hidden="true">←</span>}
+        <span class="dot show-m-inline" aria-hidden="true"></span>
+        {site.name}
+      </a>
+      {home && <span class="mono status hide-m"><span class="dot" aria-hidden="true"></span>{site.status}</span>}
+    </div>
+    <nav class="nav hide-m" aria-label="Main">
+      {items.map((i) => (
+        <a
+          href={i.href}
+          class:list={[{ active: !home && current === i.key }]}
+          aria-current={!home && current === i.key ? 'page' : undefined}
+          data-spy={home ? 'nav' : undefined}
+          data-spy-link={home ? i.key : undefined}
+        >{i.label}</a>
+      ))}
+      <a href="#subscribe" class="sub">Subscribe</a>
+    </nav>
+    <button type="button" class="burger show-m-flex" aria-label="Menu" aria-expanded="false" aria-controls="mmenu" data-menu-toggle>
+      <span><i></i><i></i></span>
+    </button>
+    {progress && <span class="progress" data-progress aria-hidden="true"></span>}
+  </div>
+  <nav id="mmenu" class="mmenu" aria-label="Main" data-menu data-open="false">
+    {items.map((i) => <a href={i.href}>{i.label}</a>)}
+    <a href="#subscribe" class="sub">Subscribe</a>
+  </nav>
+</header>
+
+<style>
+  .hdr { position: sticky; top: 16px; z-index: 20; max-width: 1360px; margin: 16px auto 0; padding: 0 var(--pad); }
+  .bar {
+    position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 8px 8px 8px 24px; border-radius: 999px; background: rgba(255, 255, 255, .72);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, .05);
+  }
+  .brand { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  .name { font-size: 15px; display: flex; align-items: center; gap: 12px; }
+  .back { font-size: 18px; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+  .nav { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  .nav a { padding: 12px 16px; border-radius: 999px; font-size: 14px; transition: background .4s, color .4s; }
+  .nav a:not(.sub):hover { background: rgba(29, 29, 31, .06); }
+  .nav a.active, .nav a.active:hover { background: var(--ink); color: #fff; }
+  .nav .sub { margin-left: 8px; padding: 12px 24px; background: var(--ink); color: #fff; }
+  .progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); }
+  .burger { display: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--ink); color: #fff; align-items: center; justify-content: center; cursor: pointer; }
+  .burger span { display: flex; flex-direction: column; gap: 5px; }
+  .burger i { display: block; width: 16px; height: 1.5px; background: #fff; transition: transform .4s; }
+  .burger[aria-expanded='true'] i:first-child { transform: translateY(3.25px) rotate(45deg); }
+  .burger[aria-expanded='true'] i:last-child { transform: translateY(-3.25px) rotate(-45deg); }
+  .show-m-inline { display: none; }
+  .mmenu {
+    display: none; margin-top: 8px; padding: 8px; border-radius: 28px; background: rgba(255, 255, 255, .92);
+    -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 16px 48px rgba(0, 0, 0, .08);
+    flex-direction: column; gap: 4px; transform-origin: top;
+  }
+  .mmenu a { padding: 16px 20px; border-radius: 20px; font-size: 24px; letter-spacing: -0.02em; }
+  .mmenu .sub { margin-top: 4px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 16px; text-align: center; }
+  @media (max-width: 900px) {
+    .hdr { top: 12px; margin: 12px 12px 0; padding: 0; }
+    .bar { padding: 6px 6px 6px 20px; gap: 12px; }
+    .name { gap: 8px; }
+    .show-m-inline { display: inline-block; }
+    .burger { display: flex; }
+    .mmenu[data-open='true'] { display: flex; animation: pop .35s var(--ease); }
+  }
+  @keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+</style>

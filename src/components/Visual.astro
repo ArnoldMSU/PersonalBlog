@@ -1,0 +1,28 @@
+---
+/**
+ * A live math visual on a dotted panel. Usable in MDX:
+ *   <Visual kind="inn" />  <Visual kind="hopf" label="Hopf fibration" height={420} />
+ * kinds: inn (Integral Neural Network), hopf (Hopf fibration), wind (orbit on a torus),
+ *        klein | torus | knot | sphere (WebGL wireframes)
+ */
+import { INN_LABELS } from '../scripts/minis';
+interface Props { kind: string; label?: string; height?: number | string; white?: boolean; class?: string; role?: string; ariaLabel?: string }
+const { kind, label, height, white = false, class: cls, ariaLabel } = Astro.props;
+const shapes: Record<string, number> = { sphere: 0, torus: 1, knot: 2, klein: 3 };
+const defaults: Record<string, string> = {
+  inn: INN_LABELS[0], hopf: 'Hopf fibration · S³ → S²', wind: 'Invariant torus · winding orbit',
+  klein: 'Klein bottle · χ = 0', torus: 'Torus · χ = 0', knot: 'Trefoil knot · 3 crossings', sphere: 'Sphere · χ = 2',
+};
+const isShape = kind in shapes;
+const text = label ?? defaults[kind] ?? '';
+const h = typeof height === 'number' ? `${height}px` : height;
+---
+<div class:list={['vis', 'dots', { white }, cls]} style={h ? `height:${h}` : undefined}>
+  {isShape
+    ? <canvas class="canvas-fill" data-shape={shapes[kind]} role={ariaLabel ? 'img' : undefined} aria-label={ariaLabel} aria-hidden={ariaLabel ? undefined : 'true'}></canvas>
+    : <canvas class="canvas-fill" data-mini={kind} role={ariaLabel ? 'img' : undefined} aria-label={ariaLabel} aria-hidden={ariaLabel ? undefined : 'true'}></canvas>}
+  {text && <span class="mono badge" data-mini-label={kind === 'inn' && !label ? '' : undefined}>{text}</span>}
+</div>
+<style>
+  .vis { position: relative; border-radius: 24px; overflow: hidden; height: 360px; }
+</style>

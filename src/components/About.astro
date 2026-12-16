@@ -1,0 +1,32 @@
+---
+import { site } from '../site.config';
+---
+<section id="about" class="about sec">
+  <div class="rv ph"><img class="zm" src={site.portrait} alt={site.name} loading="lazy" width="1200" height="1200" /></div>
+  <div class="tx">
+    <span class="eyebrow rv">About</span>
+    <p class="rv big">I started in pure mathematics. <span class="muted">Topology, dynamics, invariants. Then I found the same questions inside neural networks — and built a company around making them fast.</span></p>
+    <div class="rv links">
+      <a class="pill dark" href={`mailto:${site.email}`}>{site.email}</a>
+      <a class="pill" href={site.links.linkedin}>LinkedIn ↗</a>
+      <a class="pill" href={site.links.x}>X ↗</a>
+      <a class="pill" href={site.links.scholar}>Google Scholar ↗</a>
+      <a class="pill" href={site.links.company}>TheStage AI ↗</a>
+    </div>
+  </div>
+</section>
+<style>
+  .about { flex-direction: row; flex-wrap: wrap; gap: 48px; align-items: center; }
+  .ph { flex: 1 1 460px; min-width: 0; aspect-ratio: 1 / 1; border-radius: 40px; overflow: hidden; background: var(--night); }
+  .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tx { flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 32px; }
+  .big { margin: 0; font-size: clamp(28px, 2.8vw, 42px); line-height: 1.12; letter-spacing: -0.035em; }
+  .links { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 900px) {
+    .about { gap: 32px; }
+    .ph, .tx { flex-basis: 100%; }
+    .ph { border-radius: 32px; }
+    .tx { gap: 24px; }
+    .big { font-size: 28px; line-height: 1.14; }
+  }
+</style>

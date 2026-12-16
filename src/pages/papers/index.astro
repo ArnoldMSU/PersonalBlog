@@ -1,0 +1,20 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionHead from '../../components/SectionHead.astro';
+import PapersPatents from '../../components/PapersPatents.astro';
+import Newsletter from '../../components/Newsletter.astro';
+import { getPapers, getPatents } from '../../lib/content';
+import { site } from '../../site.config';
+const [papers, patents] = await Promise.all([getPapers(), getPatents()]);
+---
+<Base title="Papers & Patents" current="papers" description="Peer-reviewed papers and patents by Kirill Solodskikh: quantization, pruning, Integral Neural Networks, topology of integrable systems.">
+  <main class="wrap main">
+    <section class="sec">
+      <SectionHead as="h1" eyebrow="Peer-reviewed · Patented" title="Papers" muted="& Patents">
+        <a class="pill dark" style="font-size:14px" href={site.links.scholar}>Google Scholar ↗</a>
+      </SectionHead>
+      <PapersPatents papers={papers} patents={patents} />
+    </section>
+    <Newsletter />
+  </main>
+</Base>

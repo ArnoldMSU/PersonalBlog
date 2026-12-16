@@ -1,0 +1,11 @@
+---
+interface Props { eyebrow: string; title: string; muted?: string; as?: 'h1' | 'h2' }
+const { eyebrow, title, muted, as: Tag = 'h2' } = Astro.props;
+---
+<div class="rv sec-head">
+  <div>
+    <span class="eyebrow">{eyebrow}</span>
+    <Tag class="h2">{title}{muted && <> <span class="muted">{muted}</span></>}</Tag>
+  </div>
+  <slot />
+</div>

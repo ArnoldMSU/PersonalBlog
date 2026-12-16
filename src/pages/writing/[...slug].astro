@@ -1,0 +1,173 @@
+---
+import 'katex/dist/katex.min.css';
+import '../../styles/prose.css';
+import { render } from 'astro:content';
+import { getEntries } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Cover from '../../components/Cover.astro';
+import PostCard from '../../components/PostCard.astro';
+import PaperRow from '../../components/PaperRow.astro';
+import PatentCard from '../../components/PatentCard.astro';
+import Newsletter from '../../components/Newsletter.astro';
+import { mdxComponents } from '../../components/mdx';
+import { getPosts, related, readingTime, fmtMonth, categoryLabel, topicUrl, type Post } from '../../lib/content';
+import { site } from '../../site.config';
+
+export async function getStaticPaths() {
+  const posts = await getPosts();
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post, all: posts } }));
+}
+interface Props { post: Post; all: Post[] }
+const { post, all } = Astro.props;
+const d = post.data;
+const { Content, headings } = await render(post);
+const toc = headings.filter((h) => h.depth === 2 && h.slug !== 'footnote-label');
+const next = related(all, post, 3);
+const papers = await getEntries(d.papers);
+const patents = await getEntries(d.patents);
+const url = new URL(Astro.url.pathname, Astro.site ?? site.url).toString();
+const title = d.titleMuted ? `${d.title} ${d.titleMuted}` : d.title;
+const share = {
+  x: `https://x.com/intent/post?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
+  li: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
+};
+const hasCover = !!(d.cover || d.coverVisual);
+---
+<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress image={d.cover?.src}>
+  <article id="top">
+    <div class="wrap head">
+      <div class="in chips">
+        <a class="chip dark" href={topicUrl(d.category)}>{categoryLabel(d.category).toUpperCase()}</a>
+        <span class="chip">{readingTime(post)} MIN READ</span>
+        <span class="chip"><time datetime={d.date.toISOString()}>{fmtMonth(d.date)}</time></span>
+        {d.draft && <span class="chip">DRAFT</span>}
+      </div>
+      <h1 class="in d1 h1 t">{d.title}{d.titleMuted && <> <span class="muted">{d.titleMuted}</span></>}</h1>
+      {d.subtitle && <p class="in d2 sub">{d.subtitle}</p>}
+      <div class="in d3 by">
+        <span class="au">
+          <img src={site.portrait} alt="" width="44" height="44" />
+          <span><span class="n">{site.name}</span><span class="mono r">{site.role}</span></span>
+        </span>
+        <span class="share">
+          <a class="pill sm" href={share.x} target="_blank" rel="noopener">Share on X</a>
+          <a class="pill sm" href={share.li} target="_blank" rel="noopener">LinkedIn</a>
+          <a class="pill sm" href={url} data-copy-text={url}>Copy link</a>
+        </span>
+      </div>
+    </div>
+
+    {hasCover && (
+      <div class="wrap in dcv">
+        <figure class="cf">
+          <div class="cover-box" data-big><Cover post={post} ratio="auto" class="cover" sizes="100vw" /></div>
+          {d.coverCaption && <figcaption class="mono">{d.coverCaption}</figcaption>}
+        </figure>
+      </div>
+    )}
+
+    <div class="wrap body">
+      <div class="agrid">
+        <nav class="toc" aria-label="Contents">
+          {toc.length > 0 && <span class="eyebrow">Contents</span>}
+          {toc.map((h) => <a href={`#${h.slug}`} data-spy="toc" data-spy-link={h.slug}><span></span>{h.text}</a>)}
+        </nav>
+        <div class="prose">
+          <Content components={mdxComponents} />
+
+          {(papers.length > 0 || patents.length > 0) && (
+            <div class="refs">
+              <span class="eyebrow">Referenced in this post</span>
+              {papers.map((p) => <PaperRow paper={p} />)}
+              {patents.length > 0 && <div class="pts">{patents.map((p) => <PatentCard patent={p} />)}</div>}
+            </div>
+          )}
+          {d.tags.length > 0 && <div class="tags">{d.tags.map((t) => <span class="chip">{t}</span>)}</div>}
+        </div>
+        <aside class="side" aria-hidden="true"></aside>
+      </div>
+    </div>
+  </article>
+
+  <div class="wrap after">
+    <section class="rv author">
+      <img src={site.portrait} alt={site.name} width="120" height="120" loading="lazy" />
+      <div class="ai">
+        <span class="eyebrow">Written by</span>
+        <span class="an">{site.name}</span>
+        <span class="ad">Mathematician turned founder. CEO of TheStage AI.</span>
+      </div>
+      <div class="al">
+        <a class="pill dark" href={`mailto:${site.email}`}>{site.email}</a>
+        <a class="pill soft" href={site.links.linkedin}>LinkedIn ↗</a>
+        <a class="pill soft" href={site.links.x}>X ↗</a>
+      </div>
+    </section>
+
+    {next.length > 0 && (
+      <section class="sec">
+        <div class="rv sec-head">
+          <h2 class="kr">Keep reading</h2>
+          <a class="pill sm14" href="/writing/">All writing →</a>
+        </div>
+        <div class="rel">{next.map((p) => <PostCard post={p} variant="small" />)}</div>
+      </section>
+    )}
+
+    <Newsletter dark />
+  </div>
+</Base>
+
+<style>
+  .head { padding-top: 96px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 32px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .t { max-width: 1100px; }
+  .sub { margin: 0; max-width: 680px; font-size: 22px; line-height: 1.45; color: var(--ink-2); }
+  .by { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .au { display: flex; align-items: center; gap: 12px; }
+  .au img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
+  .au > span { display: flex; flex-direction: column; gap: 2px; }
+  .n { font-size: 15px; }
+  .r { font-size: 12px; color: var(--ink-2); }
+  .share { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cf { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+  .cf figcaption { font-size: 12px; color: var(--ink-2); }
+  .cover-box :global(.cover) { height: 620px; border-radius: 40px; aspect-ratio: auto !important; background-color: #fff; }
+  .body { padding-top: 96px; }
+  .agrid { display: grid; grid-template-columns: 220px minmax(0, 700px) 1fr; gap: 64px; }
+  .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; }
+  .toc .eyebrow { margin-bottom: 12px; }
+  .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--muted); transition: color .3s; }
+  .toc a span { flex: 0 0 16px; width: 16px; height: 1px; background: currentColor; transition: width .3s, flex-basis .3s; }
+  .toc a:hover, .toc a:global(.active) { color: var(--ink); }
+  .toc a:global(.active) span { flex-basis: 28px; width: 28px; }
+  .refs { margin-top: 64px; display: flex; flex-direction: column; gap: 8px; }
+  .refs .eyebrow { margin-bottom: 8px; }
+  .refs :global(.pr) { padding: 24px; }
+  .refs :global(.pr .tags) { flex-basis: 100%; justify-content: flex-start; }
+  .pts { display: flex; flex-wrap: wrap; gap: 16px; }
+  .tags { margin-top: 32px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .after { padding-top: 120px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 96px; }
+  .author { display: flex; flex-wrap: wrap; gap: 32px; align-items: center; padding: 32px; border-radius: 40px; background: #fff; }
+  .author img { width: 120px; height: 120px; border-radius: 28px; object-fit: cover; }
+  .ai { flex: 1 1 360px; display: flex; flex-direction: column; gap: 12px; }
+  .an { font-size: 28px; letter-spacing: -0.03em; }
+  .ad { font-size: 17px; line-height: 1.5; color: var(--ink-2); }
+  .al { display: flex; gap: 8px; flex-wrap: wrap; }
+  .kr { margin: 0; font-size: clamp(40px, 5vw, 72px); line-height: 1; letter-spacing: -0.05em; font-weight: 500; }
+  .sm14 { font-size: 14px; }
+  .rel { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  @media (max-width: 900px) {
+    .head { padding-top: 56px; gap: 24px; }
+    .sub { font-size: 19px; }
+    .cover-box :global(.cover) { height: 340px; border-radius: 28px; }
+    .body { padding-top: 56px; }
+    .agrid { display: block; }
+    .toc, .side { display: none; }
+    .after { padding-top: 72px; gap: 72px; }
+    .author { padding: 24px; border-radius: 32px; gap: 20px; }
+    .author img { width: 88px; height: 88px; border-radius: 22px; }
+    .rel { flex-direction: column; gap: 8px; }
+    .rel :global(.v-small) { flex-basis: auto; }
+  }
+</style>

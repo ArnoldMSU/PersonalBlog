@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers static-assets deployment (no server code: the site is fully static).
+  "name": "kirill-blog",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

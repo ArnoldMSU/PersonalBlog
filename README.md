@@ -1,0 +1,110 @@
+# Kirill Solodskikh — personal blog
+
+Research, companies and fast AI. Built with [Astro](https://astro.build) + MDX, deployed to Cloudflare.
+
+```bash
+npm install
+npm run dev       # http://localhost:4321 — drafts are visible here
+npm run build     # static site in dist/
+npm run preview   # serve dist/ locally
+```
+
+Node 22 is required (see `.nvmrc`).
+
+## Where things live
+
+```
+src/
+├── site.config.ts             ← name, links, X handle, newsletter, categories — edit here, not in layouts
+├── content/writing/           ← posts (MDX)
+│   └── <slug>/index.mdx       ← one folder per post; images go next to it
+├── data/
+│   ├── papers.yaml            ← papers → rows on home + a page at /papers/<id>/
+│   └── patents.yaml           ← patents → cards on home + a page at /patents/<id>/
+├── components/                ← page sections (Hero, PostCard, PaperRow, …)
+│   └── mdx/                   ← components usable inside posts (Formula, KeyIdea, Figure, RepoCode)
+├── pages/                     ← routes
+├── scripts/                   ← client-side visuals and interactions (WebGL portrait, Klein bottle, math canvases, cursor)
+└── styles/                    ← global.css (design tokens), prose.css (article text), code-theme.json (syntax colours)
+code/                          ← runnable code linked from posts, one folder per post (see code/README.md)
+public/images/                 ← portrait and other static files
+docs/design/                   ← the original design hand-off notes
+```
+
+## Writing a post
+
+Create `src/content/writing/<slug>/index.mdx`. The slug becomes the URL `/writing/<slug>/`.
+
+~~~mdx
+---
+title: Why neural networks
+titleMuted: should be continuous      # optional, shown in grey after the title
+subtitle: A layer is a sampled function…
+excerpt: Two lines for the card on the home page.
+category: research                    # research | companies | thestage
+date: 2026-12-16
+featured: true                        # the big card on the home page (newest featured wins)
+cover: ./cover.jpg                    # optional image next to the file…
+coverVisual: inn                      # …or a live visual: inn | hopf | wind | klein
+coverCaption: Fig. 1 — …
+tags: [Integral Neural Networks, Pruning]
+papers: [integral-neural-networks]    # ids from src/data/papers.yaml — cross-linked both ways
+patents: []
+draft: false                          # true = only visible in `npm run dev`
+---
+import plot from './plot.png';
+
+Plain Markdown works: **bold**, [links](/papers/), lists, tables, footnotes[^1], `inline code`.
+
+<p class="lead">A larger opening paragraph.</p>
+
+Inline math $W(x_\text{in}, x_\text{out})$ and display math:
+
+$$
+y = \int W(x, t)\, x(t)\, dt
+$$
+
+<Formula tex="y(x) = \int W(x, t)\, x(t)\, dt" caption="A layer as an integral operator" />
+
+> A pull quote, with an optional <span class="muted">grey second half.</span>
+
+<KeyIdea>The one sentence the reader should remember.</KeyIdea>
+
+<Figure src={plot} alt="Loss vs. width" caption="Fig. 2 — …" />
+<Figure caption="Fig. 3 — live"><Visual kind="hopf" /></Figure>
+
+```python
+print("fenced code is highlighted with the site theme")
+```
+
+<RepoCode path="code/<slug>/train.py" lines="10-40" />          {/* a file from this repo, with a GitHub link */}
+
+[^1]: Footnotes are collected under "Notes".
+~~~
+
+`Formula`, `KeyIdea`, `Figure`, `RepoCode` and `Visual` are available in every post without importing.
+For a one-off interactive piece, add an `.astro` component with a `<script>` next to the post and import it in the MDX.
+
+Reading time, the TOC (from `##` headings), RSS, sitemap, "Keep reading" and the category pages are generated.
+
+## Papers and patents
+
+Add or edit entries in `src/data/papers.yaml` and `src/data/patents.yaml` (the fields are documented at the
+top of each file). Each entry gets a detail page with links, BibTeX (generated if not given), and a list of
+posts that reference it. Stats on the home page are computed from these files, except the total number of
+patent publications, which is `patentPublications` in `src/site.config.ts`.
+
+## Deploying to Cloudflare
+
+The site is fully static. `wrangler.jsonc` deploys `dist/` as a Cloudflare Worker with static assets
+(Cloudflare's current recommendation for Astro; free plan is enough).
+
+1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Import a repository** → connect GitHub and pick `ArnoldMSU/PersonalBlog`.
+2. Build command `npm run build`, deploy command `npx wrangler deploy`, root directory `/`. Add the variable `NODE_VERSION = 22`.
+3. Deploy. Every push to `main` redeploys; pull requests get preview URLs.
+4. Domain: buy it in **Domain Registration** (Cloudflare Registrar, at cost) or move its nameservers to Cloudflare, then in the
+   Worker → **Settings → Domains & Routes → Add → Custom domain**. DNS and HTTPS are set up automatically.
+5. Put the final domain in `site.url` in `src/site.config.ts` (used by RSS, sitemap and share links).
+
+Cloudflare Pages works too: **Create → Pages → Connect to Git**, framework preset *Astro*, build `npm run build`,
+output `dist`, variable `NODE_VERSION = 22`.

@@ -1,0 +1,65 @@
+/* Article typography (posts, paper and patent pages). */
+.prose { min-width: 0; }
+.prose > :first-child { margin-top: 0; }
+.prose p, .prose li { font-size: 20px; line-height: 1.65; font-weight: 400; color: #2b2b2e; }
+.prose p { margin: 0 0 28px; }
+.prose ul, .prose ol { margin: 0 0 28px; padding-left: 1.3em; }
+.prose li { margin: 0 0 10px; }
+.prose li::marker { color: var(--muted); }
+.prose strong { font-weight: 500; color: var(--ink); }
+.prose a:not(.row, .tile, .pill, .chip) { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(29, 29, 31, .3); text-underline-offset: 3px; transition: text-decoration-color .3s; }
+.prose a:not(.row, .tile, .pill, .chip):hover { text-decoration-color: var(--ink); }
+.prose h2 { margin: 72px 0 24px; font-size: 36px; line-height: 1.08; letter-spacing: -0.035em; font-weight: 500; scroll-margin-top: 120px; }
+.prose h3 { margin: 48px 0 16px; font-size: 26px; line-height: 1.15; letter-spacing: -0.025em; font-weight: 500; scroll-margin-top: 120px; }
+.prose h2 a, .prose h3 a { text-decoration: none; }
+.prose .lead, .prose > p.lead { font-size: 26px; line-height: 1.45; letter-spacing: -0.015em; color: var(--ink); font-weight: 500; }
+.prose :not(pre) > code { font-family: var(--mono); font-size: .85em; padding: 2px 6px; border-radius: 6px; background: var(--chip); }
+.prose hr { border: 0; height: 1px; background: var(--line); margin: 56px 0; }
+.prose img { display: block; border-radius: 28px; }
+.prose > p > img { margin: 40px 0; width: 100%; }
+
+/* Pull quote: plain Markdown "> text". */
+.prose blockquote { margin: 48px 0; padding: 0 0 0 32px; border-left: 2px solid var(--ink); }
+.prose blockquote p { margin: 0; font-size: clamp(28px, 3vw, 40px); line-height: 1.15; letter-spacing: -0.035em; font-weight: 500; color: var(--ink); }
+.prose blockquote p + p { margin-top: 16px; }
+
+/* Code blocks (Shiki, theme in src/styles/code-theme.json). */
+.prose pre, pre.astro-code {
+  margin: 40px 0; padding: 28px 32px; border-radius: 24px; background: #fff !important; overflow-x: auto;
+  font-family: var(--mono); font-size: 14px; line-height: 1.7; color: var(--ink);
+}
+.prose pre code { font-family: inherit; font-size: inherit; background: none; padding: 0; }
+.code-wrap { position: relative; margin: 40px 0; }
+.code-wrap > pre { margin: 0 !important; }
+.code-copy {
+  position: absolute; top: 14px; right: 14px; padding: 6px 12px; border: 0; border-radius: 999px;
+  background: var(--bg); color: var(--ink-2); font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .3s, background .3s;
+}
+.code-wrap:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
+.code-copy:hover { background: var(--chip); color: var(--ink); }
+@media (hover: none) { .code-copy { opacity: 1; } }
+
+/* Tables. */
+.prose table { width: 100%; border-collapse: collapse; margin: 40px 0; font-size: 16px; font-weight: 400; }
+.prose th { text-align: left; font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--ink-2); text-transform: uppercase; letter-spacing: .02em; }
+.prose th, .prose td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); }
+
+/* Math (KaTeX). */
+.prose .katex { font-size: 1.05em; }
+.prose .katex-display { margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+
+/* Footnotes ([^1] in Markdown). */
+.prose .footnotes { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--line); }
+.prose .footnotes::before { content: 'NOTES'; display: block; margin-bottom: 12px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); letter-spacing: .02em; }
+.prose .footnotes h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
+.prose .footnotes ol { padding-left: 1.2em; margin: 0; }
+.prose .footnotes li, .prose .footnotes p { font-size: 15px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
+.prose sup a, .prose a[data-footnote-ref] { font-family: var(--mono); font-size: 12px; color: var(--ink-2); text-decoration: none; }
+.prose a[data-footnote-backref] { text-decoration: none; }
+
+@media (max-width: 900px) {
+  .prose p, .prose li { font-size: 18px; }
+  .prose .lead, .prose > p.lead { font-size: 22px; }
+  .prose h2 { font-size: 30px; margin-top: 56px; }
+  .prose pre, pre.astro-code { padding: 22px 20px; font-size: 13px; }
+}

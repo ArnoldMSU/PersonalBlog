@@ -1,0 +1,51 @@
+---
+/**
+ * Show a file (or a line range) from the repository's code/ folder, highlighted, with a link to it on GitHub.
+ * The post always shows the same code that lives in the repo.
+ *   <RepoCode path="code/why-neural-networks-should-be-continuous/resample.py" />
+ *   <RepoCode path="code/…/resample.py" lines="12-30" title="Resampling a layer" />
+ */
+import { Code } from 'astro:components';
+import theme from '../../styles/code-theme.json';
+import { site } from '../../site.config';
+
+interface Props { path: string; lines?: string; title?: string; lang?: string }
+const { path, lines, title, lang } = Astro.props;
+
+const files = import.meta.glob('/code/**/*.{py,ipynb,js,ts,jsx,tsx,c,cc,cpp,h,hpp,cu,rs,go,java,jl,m,r,R,sh,toml,yaml,yml,json,md,txt,cfg,ini,sql}', {
+  query: '?raw', import: 'default', eager: true,
+}) as Record<string, string>;
+
+const key = '/' + path.replace(/^\/+/, '');
+const source = files[key];
+if (source === undefined) throw new Error(`RepoCode: file not found in repo: ${path}`);
+
+let code = source.replace(/\n$/, '');
+let from = 1, to = 0;
+if (lines) {
+  const [a, b] = lines.split('-').map(Number);
+  from = a; to = b || a;
+  code = code.split('\n').slice(from - 1, to).join('\n');
+}
+const ext = path.split('.').pop()!.toLowerCase();
+const langMap: Record<string, string> = { py: 'python', ts: 'typescript', js: 'javascript', cu: 'cuda', cc: 'cpp', h: 'c', hpp: 'cpp', rs: 'rust', jl: 'julia', sh: 'bash', yml: 'yaml', m: 'matlab', md: 'markdown', txt: 'text', cfg: 'ini' };
+const language = (lang ?? langMap[ext] ?? ext) as any;
+const href = `${site.repo}/blob/${site.repoBranch}/${path.replace(/^\/+/, '')}${lines ? `#L${from}-L${to}` : ''}`;
+const name = title ?? path.split('/').pop();
+---
+<div class="rv repo">
+  <div class="bar mono">
+    <span class="nm">{name}{lines && <span class="dim"> · lines {from}–{to}</span>}</span>
+    <a href={href} target="_blank" rel="noopener">View on GitHub ↗</a>
+  </div>
+  <Code code={code} lang={language} theme={theme as any} />
+</div>
+<style>
+  .repo { margin: 40px 0; border-radius: 24px; background: #fff; overflow: hidden; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 20px 14px 32px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink); }
+  .bar a { padding: 6px 12px; border-radius: 999px; background: var(--bg); text-decoration: none !important; white-space: nowrap; }
+  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .repo :global(pre) { margin: 0 !important; border-radius: 0 !important; }
+  .repo :global(.code-wrap) { margin: 0; }
+  @media (max-width: 900px) { .bar { padding: 12px 12px 12px 20px; } }
+</style>

@@ -1,0 +1,26 @@
+---
+import Base from '../../../layouts/Base.astro';
+import SectionHead from '../../../components/SectionHead.astro';
+import PostGrid from '../../../components/PostGrid.astro';
+import TopicTabs from '../../../components/TopicTabs.astro';
+import Newsletter from '../../../components/Newsletter.astro';
+import { getPosts } from '../../../lib/content';
+import { categories, type CategoryKey } from '../../../site.config';
+
+export function getStaticPaths() {
+  return (Object.keys(categories) as CategoryKey[]).map((topic) => ({ params: { topic } }));
+}
+const topic = Astro.params.topic as CategoryKey;
+const posts = (await getPosts()).filter((p) => p.data.category === topic);
+---
+<Base title={`${categories[topic]} — Writing`} current="writing">
+  <main class="wrap main">
+    <section class="sec">
+      <SectionHead as="h1" eyebrow={`Writing · ${posts.length} ${posts.length === 1 ? 'post' : 'posts'}`} title={categories[topic]}>
+        <TopicTabs current={topic} />
+      </SectionHead>
+      <PostGrid posts={posts} featured={false} />
+    </section>
+    <Newsletter />
+  </main>
+</Base>
