@@ -13,17 +13,29 @@
 #   links     list of { label, url } — PDF, arXiv, code, publisher…
 #   bibtex    optional; generated automatically when omitted
 #   topics    free tags, used to suggest related writing
+#   summary   plain-language description written for the site (blank line = new paragraph)
+#   figure    diagram of the main idea: inn | hopf | wind | qsin | mixed | sr-operator | molecule
+#             (see src/components/ItemFigure.astro); figureCaption overrides its label
 
 - id: robust-low-bit-quantization-super-resolution
   title: Towards Robust Full Low-Bit Quantization of Super Resolution Networks
   authors: [D. Makhov, R. Ostapets, I. Zhelavskaya, D. Song, K. Solodskikh]
   year: 2024
   venue: ECCV
-  venueFull: European Conference on Computer Vision (ECCV 2024)
+  venueFull: European Conference on Computer Vision (ECCV 2024), LNCS, pp. 182–198
   kind: conference
+  doi: 10.1007/978-3-031-73226-3_11
   links:
     - { label: Paper PDF, url: 'https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/09567.pdf' }
     - { label: Supplementary, url: 'https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/09567-supp.pdf' }
+    - { label: ECVA page, url: 'https://www.ecva.net/papers/eccv_2024/papers_ECCV/html/9567_ECCV_2024_paper.php' }
+  figure: sr-operator
+  summary: |
+    Super-resolution networks are among the hardest models to quantize. They work at full image resolution, and the first and last layers, which most methods keep in floating point, are exactly the expensive ones. This paper quantizes every convolution, first and last included, to 4-bit weights and 4-bit activations.
+
+    The trick is to change what the network sees. Natural images are mostly smooth, so we first apply a finite-difference operator (gradient, Laplacian or Sobel style, fixed or trainable) that turns the low-resolution image into a sparse map of edges and texture. The unmodified quantized backbone upscales this map, so its quantization error falls on the few edge pixels instead of spreading over smooth regions. A regularized PDE solver, computed in closed form with FFTs, then brings the result back to the image domain.
+
+    On DIV2K ×2 this beats regular 4-bit quantization by 3.75 dB for EDSR and 3.67 dB for RFDN, at a small extra cost in compute.
   topics: [Quantization, Super resolution]
 
 - id: integral-neural-networks
@@ -31,13 +43,22 @@
   authors: [K. Solodskikh, A. Kurbanov, R. Aydarkhanov, I. Zhelavskaya, Y. Parfenov, D. Song, S. Lefkimmiatis]
   year: 2023
   venue: CVPR
-  venueFull: IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR 2023)
+  venueFull: IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR 2023), pp. 16113–16122
   kind: conference
   award: Award Candidate
+  doi: 10.1109/CVPR52729.2023.01546
   links:
     - { label: Paper PDF, url: 'https://openaccess.thecvf.com/content/CVPR2023/papers/Solodskikh_Integral_Neural_Networks_CVPR_2023_paper.pdf' }
     - { label: Supplementary, url: 'https://openaccess.thecvf.com/content/CVPR2023/supplemental/Solodskikh_Integral_Neural_Networks_CVPR_2023_supplemental.pdf' }
+    - { label: Code (TorchIntegral), url: 'https://github.com/TheStageAI/TorchIntegral' }
     - { label: IEEE Xplore, url: 'https://ieeexplore.ieee.org/abstract/document/10203669' }
+  figure: inn
+  summary: |
+    A layer of a neural network is usually a fixed tensor of weights. In an Integral Neural Network it is a continuous function of the input and output channel coordinates, and the layer computes an integral of that function against the input. At inference the integral is evaluated with a numerical quadrature, which turns the function back into an ordinary weight tensor that runs on standard hardware.
+
+    The benefit is that the same trained network can be discretized at different sizes. Fewer quadrature points means fewer channels, so structured pruning becomes resampling. To make the weights smooth enough to resample, channels are first reordered so that neighbouring filters are similar.
+
+    INNs match the accuracy of their discrete counterparts and can be pruned by up to about 30% without fine-tuning while losing little accuracy. For ResNet-18 on ImageNet at that rate the drop is about 2%, against about 65% for conventional structured pruning under the same conditions. The paper was a CVPR 2023 award candidate; the code is open as TorchIntegral.
   topics: [Integral Neural Networks, Pruning, Inference]
 
 - id: equivalent-smooth-regularizer
@@ -45,11 +66,20 @@
   authors: [K. Solodskikh, V. Chikin, R. Aydarkhanov, D. Song, I. Zhelavskaya, J. Wei]
   year: 2022
   venue: ECCV
-  venueFull: European Conference on Computer Vision (ECCV 2022)
+  venueFull: European Conference on Computer Vision (ECCV 2022), LNCS, pp. 727–742
   kind: conference
+  doi: 10.1007/978-3-031-20083-0_43
   links:
     - { label: Paper PDF, url: 'https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136710726.pdf' }
+    - { label: Supplementary, url: 'https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136710726-supp.pdf' }
     - { label: ECVA page, url: 'https://www.ecva.net/papers/eccv_2022/papers_ECCV/html/6454_ECCV_2022_paper.php' }
+  figure: qsin
+  summary: |
+    Quantization-aware training usually rounds in the forward pass and pretends it did not in the backward pass. This paper avoids rounding during training altogether: a smooth regularizer is added to the loss and gradually pulls weights and activations onto the integer grid, so the network is already quantized when training ends.
+
+    We define a family of such regularizers, SQR. A member must rank points exactly like the mean squared quantization error, be bounded above and below by it up to constants, and be twice differentiable. The instance we use, QSin, is sin²(πx) inside the quantization range and a quadratic penalty outside it, with learnable scales for each tensor.
+
+    QSin is competitive on ImageNet classification. With 4-bit MobileNet-V2 it reaches 68.7% top-1, against 68.1% for LSQ, and at 8 bits it slightly exceeds the full-precision model. It also reduces the checkerboard ("plaid") artifacts that quantization causes in super-resolution.
   topics: [Quantization]
 
 - id: explicit-model-size-control
@@ -57,13 +87,36 @@
   authors: [V. Chikin, K. Solodskikh, I. Zhelavskaya]
   year: 2022
   venue: ECCV
-  venueFull: European Conference on Computer Vision (ECCV 2022)
+  venueFull: European Conference on Computer Vision (ECCV 2022), LNCS, pp. 1–16
   kind: conference
   doi: 10.1007/978-3-031-19775-8_1
   links:
     - { label: Paper PDF, url: 'https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136720001.pdf' }
     - { label: ECVA page, url: 'https://ecva.net/papers/eccv_2022/papers_ECCV/html/6475_ECCV_2022_paper.php' }
+  figure: mixed
+  summary: |
+    Mixed precision gives each layer its own bit-width, but searching for a good assignment usually means guessing a penalty and checking the model size afterwards. Here the size budget is built into the parameterization, so it is never violated.
+
+    Each layer's bit-width is written as the square of a continuous trainable variable. Since model size is the sum over layers of weight count times bit-width, all models of one fixed size lie on an ellipsoid in these variables, and we parameterize that surface directly. Gradient descent moves the bit-widths along it, trading precision between layers while the total size stays put. Smooth regularizers pull weights onto their quantization grids and bit-widths toward integers.
+
+    The method works both after training and during quantization-aware training. For example, ResNet-50 on ImageNet at a 4-bit budget is compressed 4.33× with top-1 accuracy slightly above the full-precision baseline.
   topics: [Quantization, Mixed precision]
+
+- id: constant-energy-manifolds-invariants
+  title: Three-Dimensional Manifolds of Constant Energy and Invariants of Integrable Hamiltonian Systems
+  authors: [A. T. Fomenko, K. I. Solodskikh]
+  year: 2019
+  venue: Springer
+  venueFull: 'In: V. A. Sadovnichiy, M. Z. Zgurovsky (eds.), Modern Mathematics and Mechanics, Understanding Complex Systems, Springer, Cham, 2019, pp. 13–30'
+  kind: chapter
+  doi: 10.1007/978-3-319-96755-4_2
+  figure: wind
+  figureCaption: Liouville torus · orbit on a constant-energy level
+  summary: |
+    A chapter written with A. T. Fomenko for the Springer volume Modern Mathematics and Mechanics. It is about the three-dimensional manifolds on which an integrable Hamiltonian system with two degrees of freedom keeps its energy constant, and about the invariants used to tell such systems apart.
+
+    Background: on a constant-energy level such a system splits into invariant tori, and the way these tori fit together is recorded by a graph with marks, the Fomenko–Zieschang invariant. The chapter belongs to the same line of work as the Sbornik paper on graph-manifolds.
+  topics: [Integrable Hamiltonian systems]
 
 - id: graph-manifolds-integrable-hamiltonian-systems
   title: Graph-Manifolds and Integrable Hamiltonian Systems
@@ -75,21 +128,28 @@
   doi: 10.1070/SM8946
   links:
     - { label: Math-Net.Ru, url: 'https://mathnet.ru/eng/sm8946' }
-  topics: [Algebraic topology, Reidemeister torsion, Integrable Hamiltonian systems]
+    - { label: Russian original (Mat. Sb.), url: 'https://doi.org/10.4213/sm8946' }
+    - { label: zbMATH, url: 'https://zbmath.org/?q=an:1394.37094' }
+  figure: molecule
+  summary: |
+    For an integrable Hamiltonian system with two degrees of freedom, each constant-energy level is a closed three-dimensional manifold. These manifolds are Waldhausen graph-manifolds, and their structure is encoded by the Fomenko–Zieschang invariant: a "molecule", a graph whose vertices are atoms (bifurcations of Liouville tori) and whose edges carry the marks r and ε, with families carrying the mark n.
 
-- id: constant-energy-manifolds-invariants
-  title: Three-Dimensional Manifolds of Constant Energy and Invariants of Integrable Hamiltonian Systems
-  authors: [A. T. Fomenko, K. I. Solodskikh]
-  year: 2018
-  venue: Modern Mathematics and Mechanics
-  kind: chapter
-  links: []
-  topics: [Integrable Hamiltonian systems]
+    For a special class of molecules the paper computes the Reidemeister torsion of the energy manifold directly from these marks. The answer splits into contributions of atoms and of stable periodic trajectories, which gives a link between a classical topological invariant and the dynamics of the system.
+  topics: [Algebraic topology, Reidemeister torsion, Integrable Hamiltonian systems]
 
 - id: reidemeister-torsion-graph-manifolds
   title: Reidemeister Torsion of Three-Dimensional Graph-Manifolds Arising in Hamiltonian Dynamics
   authors: [K. Solodskikh]
   year: 2017
-  kind: journal
-  links: []
+  venue: MSU thesis
+  venueFull: Diploma thesis, Faculty of Mechanics and Mathematics, Lomonosov Moscow State University. Advisors F. Yu. Popelensky, D. V. Treshchev, A. T. Fomenko
+  kind: thesis
+  links:
+    - { label: Thesis PDF (Russian), url: 'https://dfgm.math.msu.su/files/0students/2017-dip-solodskih.pdf' }
+  figure: hopf
+  figureCaption: 'Hopf fibration · L(n,1) = S³ / ℤₙ'
+  summary: |
+    The diploma thesis behind the Sbornik paper. It studies the constant-energy 3-manifolds of integrable systems with two degrees of freedom through their Fomenko–Zieschang molecules, concentrating on simple molecules with one planar saddle atom.
+
+    The main theorem expresses the Reidemeister–Franz torsion of the manifold as a product of contributions from the atoms and from the stable periodic orbits. Corollaries identify the manifolds in special cases: when all r-marks vanish the manifold is the lens space L(n,1), and with two nonzero r-marks it is a lens space L(p,q) whose p and q come from the gluing matrices. For spherical Seifert manifolds, torsion together with H₁ does not separate all cases. As an application, a billiard system studied by V. V. Fokicheva turns out to have the lens space L(4,1) as its energy level.
   topics: [Algebraic topology, Reidemeister torsion]

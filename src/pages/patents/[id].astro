@@ -3,6 +3,7 @@ import '../../styles/prose.css';
 import Base from '../../layouts/Base.astro';
 import PostCard from '../../components/PostCard.astro';
 import DetailNav from '../../components/DetailNav.astro';
+import ItemFigure from '../../components/ItemFigure.astro';
 import { getPatents, getPosts, postsCiting, patentUrl, type Patent } from '../../lib/content';
 
 export async function getStaticPaths() {
@@ -12,6 +13,7 @@ export async function getStaticPaths() {
 interface Props { patent: Patent; prev?: Patent; next?: Patent }
 const { patent, prev, next } = Astro.props;
 const d = patent.data;
+const paras = (t: string) => t.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
 const posts = postsCiting(await getPosts(), 'patents', patent.id);
 const officeNames: Record<string, string> = { WO: 'WIPO (PCT)', EP: 'European Patent Office', US: 'United States', CN: 'China', JP: 'Japan', TW: 'Taiwan', KR: 'Korea', RU: 'Russia' };
 const search = `https://patents.google.com/?q=${encodeURIComponent(`"${d.title}"`)}&assignee=${encodeURIComponent(d.assignee)}`;
@@ -36,11 +38,13 @@ const statusLabel = d.status === 'granted' ? 'Granted' : d.status === 'pending' 
       </div>
     </div>
 
+    {d.figure && <div class="in d3 figw"><ItemFigure kind={d.figure} caption={d.figureCaption} formula={d.figureFormula} /></div>}
+
     <div class="grid">
       <div class="prose">
-        {d.abstract
-          ? <><span class="eyebrow">Abstract</span><p class="abs">{d.abstract}</p></>
-          : <p class="dim none">A short description of this invention will be added here.</p>}
+        {d.summary && <><span class="eyebrow">In short</span>{paras(d.summary).map((t) => <p>{t}</p>)}</>}
+        {d.abstract && <><span class="eyebrow ab">Abstract</span><p class="abs">{d.abstract}</p></>}
+        {!d.summary && !d.abstract && <p class="dim none">A short description of this invention will be added here.</p>}
         {d.topics.length > 0 && <div class="tags">{d.topics.map((t) => <span class="chip">{t}</span>)}</div>}
       </div>
       <aside class="fam">
@@ -91,6 +95,8 @@ const statusLabel = d.status === 'granted' ? 'Granted' : d.status === 'pending' 
   .grid { padding-top: 56px; display: grid; grid-template-columns: minmax(0, 760px) minmax(0, 1fr); gap: 64px; align-items: start; }
   .prose .eyebrow { display: block; margin-bottom: 16px; }
   .abs { white-space: pre-line; }
+  .ab { margin-top: 40px; }
+  .figw { padding-top: 56px; }
   .none { font-size: 18px !important; }
   .tags { margin-top: 32px; display: flex; gap: 8px; flex-wrap: wrap; }
   .fam { position: sticky; top: 120px; background: #fff; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
@@ -105,6 +111,7 @@ const statusLabel = d.status === 'granted' ? 'Granted' : d.status === 'pending' 
     .head { padding-top: 56px; padding-bottom: 40px; gap: 20px; }
     .au { font-size: 17px; }
     .grid { grid-template-columns: 1fr; gap: 40px; padding-top: 40px; }
+    .figw { padding-top: 40px; }
     .fam { position: static; }
     .rel-s, .dnw { padding-top: 72px; }
   }

@@ -57,6 +57,13 @@ const papers = defineCollection({
     kind: z.enum(['conference', 'journal', 'chapter', 'thesis', 'preprint']).default('conference'),
     award: z.string().optional(),
     abstract: z.string().optional(),
+    /** Plain-language description written for the site (paragraphs separated by a blank line). */
+    summary: z.string().optional(),
+    /** Diagram of the main idea, see src/components/ItemFigure.astro for the kinds. */
+    figure: z.enum(['inn', 'hopf', 'wind', 'qsin', 'mixed', 'sr-operator', 'molecule', 'clip', 'transform']).optional(),
+    figureCaption: z.string().optional(),
+    /** Formula shown on the qsin figure, when it should differ from the default. */
+    figureFormula: z.string().optional(),
     doi: z.string().optional(),
     links: z.array(link).default([]),
     bibtex: z.string().optional(),
@@ -76,6 +83,13 @@ const patents = defineCollection({
     assignee: z.string().default('Huawei Technologies'),
     inventors: z.array(z.string()).default([]),
     abstract: z.string().optional(),
+    /** Plain-language description written for the site (paragraphs separated by a blank line). */
+    summary: z.string().optional(),
+    /** Diagram of the main idea, see src/components/ItemFigure.astro for the kinds. */
+    figure: z.enum(['inn', 'hopf', 'wind', 'qsin', 'mixed', 'sr-operator', 'molecule', 'clip', 'transform']).optional(),
+    figureCaption: z.string().optional(),
+    /** Formula shown on the qsin figure, when it should differ from the default. */
+    figureFormula: z.string().optional(),
     /** Individual publications in the family, e.g. { number: WO2021…A1, url: https://patents.google.com/… } */
     publications: z.array(z.object({ number: z.string(), url: z.url().optional(), status: z.string().optional() })).default([]),
     links: z.array(link).default([]),
