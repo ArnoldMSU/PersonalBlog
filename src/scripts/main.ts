@@ -15,9 +15,19 @@ import { isMobile } from './loop';
 
 const near = (el: Element, sel: string) => el.parentElement?.querySelector<HTMLElement>(sel) ?? null;
 
-document.querySelectorAll<HTMLCanvasElement>('canvas[data-mini]').forEach((cv) => mountMini(cv, cv.dataset.mini!, near(cv, '[data-mini-label]')));
-document.querySelectorAll<HTMLCanvasElement>('canvas[data-shape]').forEach((cv) =>
-  mountShape(cv, { shape: Number(cv.dataset.shape), scale: 1.3, spin: 0.00022, nu: 200, nv: 34 }));
+/** Build a visual only when it comes near the viewport, so off-screen meshes don't cost load time. */
+const lazy = (sel: string, mount: (cv: HTMLCanvasElement) => void) => {
+  const els = document.querySelectorAll<HTMLCanvasElement>(sel);
+  if (!('IntersectionObserver' in window)) return els.forEach(mount);
+  const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+    if (!e.isIntersecting) return;
+    io.unobserve(e.target);
+    mount(e.target as HTMLCanvasElement);
+  }), { rootMargin: '300px 0px' });
+  els.forEach((cv) => io.observe(cv));
+};
+lazy('canvas[data-mini]', (cv) => mountMini(cv, cv.dataset.mini!, near(cv, '[data-mini-label]')));
+lazy('canvas[data-shape]', (cv) => mountShape(cv, { shape: Number(cv.dataset.shape), scale: 1.3, spin: 0.00022, nu: 200, nv: 34 }));
 document.querySelectorAll<HTMLCanvasElement>('canvas[data-portrait]').forEach((cv) => mountPortrait(cv, near(cv, '[data-lens-label]')));
 
 const hero = document.querySelector<HTMLCanvasElement>('canvas[data-hero-shape]');

@@ -1,0 +1,116 @@
+/**
+ * Social preview images (Open Graph / Twitter cards), 1200×630 PNG, rendered at build time:
+ * site typography on the left, a wireframe surface on a dotted white panel on the right.
+ * Text is converted to outlines with opentype.js, so the PNG looks the same everywhere.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import opentype from 'opentype.js';
+import { Resvg } from '@resvg/resvg-js';
+import { shape, toSvg, type OgShape } from './geometry';
+
+export const OG_W = 1200;
+export const OG_H = 630;
+
+const fontDir = resolve(process.cwd(), 'src/og/fonts');
+const load = (f: string) => {
+  const b = readFileSync(resolve(fontDir, f));
+  return opentype.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+};
+let fonts: { sans: opentype.Font; mono: opentype.Font } | null = null;
+const F = () => (fonts ??= { sans: load('Inter-Medium.ttf'), mono: load('JetBrainsMono-Regular.ttf') });
+
+const INK = '#1d1d1f', INK2 = '#6e6e73', MUTED = '#86868b';
+
+/** Lays out a string glyph by glyph (with kerning and letter-spacing in em) and returns path data + width. */
+function textPath(font: opentype.Font, text: string, x: number, y: number, size: number, tracking = 0) {
+  const scale = size / font.unitsPerEm;
+  const glyphs = font.stringToGlyphs(text);
+  let cx = x, d = '';
+  glyphs.forEach((g, i) => {
+    d += g.getPath(cx, y, size).toPathData(2);
+    const kern = i < glyphs.length - 1 ? font.getKerningValue(g, glyphs[i + 1]) : 0;
+    cx += ((g.advanceWidth ?? 0) + kern) * scale + tracking * size;
+  });
+  return { d, w: cx - x };
+}
+const measure = (font: opentype.Font, text: string, size: number, tracking = 0) => textPath(font, text, 0, 0, size, tracking).w;
+
+interface Word { t: string; muted: boolean }
+
+/** Greedy word wrap of a two-colour title. Returns lines of words. */
+function wrap(words: Word[], size: number, maxW: number, tracking: number) {
+  const { sans } = F();
+  const space = measure(sans, ' ', size, tracking);
+  const lines: Word[][] = [[]]; let w = 0;
+  for (const word of words) {
+    const ww = measure(sans, word.t, size, tracking);
+    const line = lines[lines.length - 1];
+    if (line.length && w + space + ww > maxW) { lines.push([word]); w = ww; }
+    else { line.push(word); w += (line.length > 1 ? space : 0) + ww; }
+  }
+  return { lines, space };
+}
+
+export interface OgInput {
+  eyebrow: string;
+  title: string;
+  titleMuted?: string;
+  shape: OgShape;
+  footer?: string;
+}
+
+export function ogSvg(o: OgInput): string {
+  const { sans, mono } = F();
+  const PAD = 64, PANEL_X = 656, PANEL_Y = 40, PANEL_W = OG_W - PANEL_X - 40, PANEL_H = OG_H - 80;
+  const maxW = PANEL_X - PAD - 40;
+  const words: Word[] = [
+    ...o.title.split(/\s+/).filter(Boolean).map((t) => ({ t, muted: false })),
+    ...(o.titleMuted ?? '').split(/\s+/).filter(Boolean).map((t) => ({ t, muted: true })),
+  ];
+  const tracking = -0.045;
+  // Largest size that fits in 4 lines (or 5 at the minimum size).
+  let size = 72, layout = wrap(words, size, maxW, tracking);
+  while (size > 40 && (layout.lines.length > 4 || layout.lines.some((l) => l.length === 1 && measure(sans, l[0].t, size, tracking) > maxW))) {
+    size -= 2; layout = wrap(words, size, maxW, tracking);
+  }
+  const lh = size * 1.0;
+  const top = 136;
+  let title = '';
+  layout.lines.slice(0, 5).forEach((line, li) => {
+    let x = PAD; const y = top + size * 0.82 + li * lh;
+    for (const w of line) {
+      const p = textPath(sans, w.t, x, y, size, tracking);
+      title += `<path d="${p.d}" fill="${w.muted ? MUTED : INK}"/>`;
+      x += p.w + layout.space;
+    }
+  });
+
+  const eyebrow = textPath(mono, o.eyebrow.toUpperCase(), PAD, 92, 17, 0.02);
+  const name = textPath(sans, 'Kirill Solodskikh', PAD + 22, OG_H - 78, 26, -0.02);
+  const foot = textPath(mono, o.footer ?? 'solodskikh.dev', PAD, OG_H - 44, 17, 0.02);
+
+  const cx = PANEL_X + PANEL_W / 2, cy = PANEL_Y + PANEL_H / 2;
+  const geo = toSvg(shape(o.shape, cx, cy, Math.min(PANEL_W, PANEL_H)));
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_W}" height="${OG_H}" viewBox="0 0 ${OG_W} ${OG_H}">
+<defs>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse" x="${PANEL_X}" y="${PANEL_Y}"><circle cx="12" cy="12" r="1.1" fill="#d2d2d7"/></pattern>
+  <clipPath id="panel"><rect x="${PANEL_X}" y="${PANEL_Y}" width="${PANEL_W}" height="${PANEL_H}" rx="40"/></clipPath>
+</defs>
+<rect width="100%" height="100%" fill="#f5f5f7"/>
+<rect x="${PANEL_X}" y="${PANEL_Y}" width="${PANEL_W}" height="${PANEL_H}" rx="40" fill="#ffffff"/>
+<rect x="${PANEL_X}" y="${PANEL_Y}" width="${PANEL_W}" height="${PANEL_H}" rx="40" fill="url(#dots)"/>
+<g clip-path="url(#panel)">${geo}</g>
+<path d="${eyebrow.d}" fill="${INK2}"/>
+${title}
+<circle cx="${PAD + 6}" cy="${OG_H - 87}" r="6" fill="#34c759"/>
+<path d="${name.d}" fill="${INK}"/>
+<path d="${foot.d}" fill="${INK2}"/>
+</svg>`;
+}
+
+export function ogPng(o: OgInput): Uint8Array {
+  const r = new Resvg(ogSvg(o), { fitTo: { mode: 'width', value: OG_W }, font: { loadSystemFonts: false } });
+  return r.render().asPng();
+}
