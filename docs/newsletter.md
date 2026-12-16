@@ -27,4 +27,4 @@ It uses tables and inline styles, so it holds up in Gmail, Outlook, Apple Mail a
 Preview locally: `node scripts/newsletter-drafts.mjs --preview <slug>` and open `newsletter-preview.html`.
 
 Buttondown settings used: sender `kirill@mail.solodskikh.dev` (managed DNS: two NS records for
-`mail` in Cloudflare), Modern template, accent `#1d1d1f`.
+`mail` in Cloudflare), **Classic** template (no extra frame), accent `#1d1d1f`.

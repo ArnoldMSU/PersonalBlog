@@ -115,15 +115,22 @@ export function ogPng(o: OgInput): Uint8Array {
   return r.render().asPng();
 }
 
-/** Figure-only banner for newsletter emails (1200×560): the post's surface on the dotted white panel, no text. */
-export const FIG_W = 1200;
-export const FIG_H = 560;
+/**
+ * Figure banner for newsletter emails: the post's surface on the site's grey dotted panel, no text.
+ * Drawn on a 640×400 canvas and exported at 1280 wide, so lines stay visible when a phone shrinks it.
+ * Corners are rounded in the PNG itself (transparent), since Outlook ignores border-radius on images.
+ */
+export const FIG_W = 640;
+export const FIG_H = 400;
 export function figurePng(s: OgShape): Uint8Array {
-  const geo = toSvg(shape(s, FIG_W / 2, FIG_H / 2, FIG_H * 1.25));
+  const geo = toSvg(shape(s, FIG_W / 2, FIG_H / 2, FIG_H * 1.15));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${FIG_W}" height="${FIG_H}" viewBox="0 0 ${FIG_W} ${FIG_H}">
-<defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.1" fill="#d2d2d7"/></pattern></defs>
-<rect width="100%" height="100%" fill="#ffffff"/><rect width="100%" height="100%" fill="url(#dots)"/>
-${geo}
+<defs>
+  <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.9" fill="#c7c7cc"/></pattern>
+  <clipPath id="r"><rect width="${FIG_W}" height="${FIG_H}" rx="24"/></clipPath>
+</defs>
+<g clip-path="url(#r)"><rect width="100%" height="100%" fill="#f5f5f7"/><rect width="100%" height="100%" fill="url(#dots)"/>
+${geo}</g>
 </svg>`;
-  return new Resvg(svg, { fitTo: { mode: 'width', value: FIG_W }, font: { loadSystemFonts: false } }).render().asPng();
+  return new Resvg(svg, { fitTo: { mode: 'width', value: FIG_W * 2 }, font: { loadSystemFonts: false } }).render().asPng();
 }
