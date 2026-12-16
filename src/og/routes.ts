@@ -17,7 +17,7 @@ export async function ogVersion(pathname: string): Promise<string> {
 
 export const ogPathFor = (pathname: string) => `/og${pathname === '/' ? '/index' : pathname.replace(/\/$/, '')}.png`;
 
-const visualShape: Record<string, OgShape> = { wind: 'torus', klein: 'klein', hopf: 'hopf', inn: 'inn' };
+const visualShape: Record<string, OgShape> = { wind: 'torus', klein: 'klein', hopf: 'hopf', inn: 'inn', speech: 'speech' };
 
 function paperShape(topics: string[]): OgShape {
   const t = topics.join(' ').toLowerCase();

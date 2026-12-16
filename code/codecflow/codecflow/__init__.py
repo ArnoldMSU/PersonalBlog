@@ -2,10 +2,12 @@
 
 from .core import Codec, Context, Param, Quantizer, Result, Stage
 from .quant import LAR, LogUniform, MuLaw, Uniform
-from .stages import LPC, PCM, Excitation, Frames, Gain, Pitch, PreEmphasis, Sync
+from .stages import (ADPCM, LPC, PCM, Excitation, Frames, Gain, MDCTCoder, Pitch,
+                     PreEmphasis, ResidualCoder, Sync)
 
 __all__ = [
     "Codec", "Context", "Param", "Quantizer", "Result", "Stage",
     "LAR", "LogUniform", "MuLaw", "Uniform",
     "LPC", "PCM", "Excitation", "Frames", "Gain", "Pitch", "PreEmphasis", "Sync",
+    "ADPCM", "MDCTCoder", "ResidualCoder",
 ]

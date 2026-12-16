@@ -71,6 +71,9 @@ class Stage:
     def __rshift__(self, other: Stage) -> Codec:
         return Codec([self]) >> other
 
+    def __call__(self, x, rate: int) -> Result:  # a single stage is a codec too
+        return Codec([self])(x, rate)
+
     def __repr__(self):
         args = ", ".join(f"{k}={v!r}" for k, v in vars(self).items() if not k.startswith("_"))
         return f"{type(self).__name__}({args})"
@@ -137,12 +140,16 @@ class Codec:
         return wire, ctx
 
     def decode(self, wire: dict[str, np.ndarray], rate: int, n_samples: int) -> np.ndarray:
+        return self.decode_streams(wire, rate, n_samples)["signal"]
+
+    def decode_streams(self, wire: dict[str, np.ndarray], rate: int, n_samples: int) -> Context:
+        """Like decode, but returns every decoder-side stream (excitation, frames, ...)."""
         ctx = Context(rate, n_samples=n_samples)
         for p in self.params():
             ctx[p.name] = p.quant.decode(wire[p.name]) if p.quant else wire[p.name]
         for stage in reversed(self.stages):
             stage.synthesize(ctx)
-        return ctx["signal"]
+        return ctx
 
     def __call__(self, x: np.ndarray, rate: int) -> Result:
         wire, streams = self.encode(x, rate)
@@ -152,7 +159,11 @@ class Codec:
         for p in self.params():
             q = p.quant
             per = np.asarray(streams[p.name]).reshape(frames, -1).shape[1] if frames else 0
-            bits[p.name] = p.bits_per_frame or (q.total_bits(per) if q and hasattr(q, "total_bits") else (q.bits * per if q else 32 * per))
+            stage = next(s for s in self.stages if p in s.params() or any(pp.name == p.name for pp in s.params()))
+            if hasattr(stage, "wire_bits"):
+                bits[p.name] = stage.wire_bits(p.name, streams)
+            else:
+                bits[p.name] = p.bits_per_frame or (q.total_bits(per) if q and hasattr(q, "total_bits") else (q.bits * per if q else 32 * per))
         return Result(y, rate, bits, frames, len(x) / rate, streams)
 
     def __repr__(self):

@@ -24,25 +24,8 @@ const fmt = (k?: number | null) => (k == null ? '' : k >= 10 ? `${Math.round(k)}
   </ul>
 </div>
 <script>
-  let audio: HTMLAudioElement | null = null, current: HTMLElement | null = null, raf = 0;
-  const stop = () => {
-    audio?.pause(); cancelAnimationFrame(raf);
-    current?.classList.remove('on'); current?.querySelector<HTMLElement>('.fill')?.style.setProperty('width', '0%');
-    current = null;
-  };
-  document.addEventListener('click', (e) => {
-    const btn = (e.target as Element).closest?.('.ladder .play') as HTMLButtonElement | null;
-    if (!btn) return;
-    const li = btn.closest('li') as HTMLElement;
-    if (current === li) return stop();
-    stop();
-    audio = new Audio(btn.dataset.src); current = li; li.classList.add('on');
-    const fill = li.querySelector<HTMLElement>('.fill')!;
-    const tick = () => { if (audio && audio.duration) fill.style.width = `${(100 * audio.currentTime) / audio.duration}%`; raf = requestAnimationFrame(tick); };
-    audio.addEventListener('ended', stop);
-    audio.play(); tick();
-    document.dispatchEvent(new CustomEvent('speech-audio', { detail: { audio, src: btn.dataset.src } }));
-  });
+  import { initPlayer } from './player';
+  initPlayer();
 </script>
 <style>
   .ladder { margin: 32px 0; padding: 12px; border-radius: 24px; background: var(--card); }

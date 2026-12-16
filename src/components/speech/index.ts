@@ -6,3 +6,5 @@ export { default as Spectrogram } from './Spectrogram.astro';
 export { default as SourceFilter } from './SourceFilter.astro';
 export { default as VowelSynth } from './VowelSynth.astro';
 export { default as CodecTable } from './CodecTable.astro';
+export { default as CodecPipeline } from './CodecPipeline.astro';
+export { default as SourceSwap } from './SourceSwap.astro';

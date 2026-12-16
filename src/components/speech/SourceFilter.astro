@@ -10,13 +10,13 @@ const env = Array.from({ length: 200 }, (_, i) => (i / 199) * fmax);
 const fm = VOWELS.a;
 const envPath = env.map((f, i) => `${i ? 'L' : 'M'}${X(f).toFixed(1)} ${Y(envelopeDb(f, fm, 16000, false) - 25).toFixed(1)}`).join(' ');
 const panels = [
-  { t: 'Source: glottal pulses', s: 'harmonics at k·F₀, falling 12 dB/oct', kind: 'src' },
+  { t: 'Source: glottal pulses', s: 'harmonics at k·F₀', kind: 'src' },
   { t: 'Filter: vocal tract 1/A(z)', s: 'formant peaks F₁ F₂ F₃', kind: 'flt' },
   { t: 'Speech: source × filter', s: 'harmonics sample the envelope', kind: 'out' },
 ];
 ---
 <figure class="rv sf">
-  <div class="row">
+  <div class="trio">
     {panels.map((p, i) => (
       <>
         <div class="card dots white">
@@ -41,8 +41,9 @@ const panels = [
 </figure>
 <style>
   .sf { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
-  .row { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 8px; }
-  .card { border-radius: 20px; padding: 12px 8px 10px; }
+  .trio { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; gap: 8px; }
+  .trio > .op { align-self: center; }
+  .card { border-radius: 20px; padding: 12px 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
   .h { margin: 0 6px; font-size: 11px; color: var(--ink); }
   .s { margin: 0 6px; font-size: 10px; color: var(--ink-2); }
   svg { display: block; width: 100%; height: auto; }
@@ -54,7 +55,7 @@ const panels = [
   .op { font: 500 28px var(--sans); color: var(--ink); text-align: center; }
   figcaption { font-size: 12px; color: var(--ink-2); }
   @media (max-width: 900px) {
-    .row { grid-template-columns: 1fr; }
+    .trio { grid-template-columns: 1fr; }
     .op { line-height: 1; }
     .h { font-size: 13px; } .s { font-size: 12px; } .tk { font-size: 13px; }
   }

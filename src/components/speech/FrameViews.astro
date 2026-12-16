@@ -2,7 +2,7 @@
 /**
  * One 32 ms frame of speech, four ways: waveform, Fourier spectrum with the LPC envelope,
  * and DCT coefficients. Tabs switch between a male vowel, a female vowel and an /s/.
- * Data: code/anatomy-of-speech/make_assets.py -> data/frames.json
+ * Data: code/speech-compression/make_assets.py -> data/frames.json
  */
 interface View { label: string; kind: string; f0: number | null; wave: number[]; freqs: number[]; spec: number[]; env: number[]; dct: number[] }
 interface Props { data: { rate: number; n: number; views: View[] }; caption?: string }

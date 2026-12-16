@@ -46,6 +46,10 @@
 
 /* Math (KaTeX). */
 .prose .katex { font-size: 1.05em; }
+/* Math letters and digits in Newsreader, like the mockups' formulas; KaTeX keeps its own symbols and big operators. */
+.prose .katex .mathnormal, .prose .katex .mathit, .prose .katex .boldsymbol { font-family: var(--serif); font-style: italic; }
+.prose .katex .mord:not(.mathnormal):not(.mathit), .prose .katex .mathrm, .prose .katex .textrm, .prose .katex .mainrm { font-family: var(--serif); }
+.prose .katex .mord.text .mord, .prose .katex .text .mord { font-family: var(--serif); font-style: normal; }
 .prose .katex-display { margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
 /* Footnotes ([^1] in Markdown). */

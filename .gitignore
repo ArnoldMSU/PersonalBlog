@@ -6,3 +6,4 @@ dist/
 .env.*
 .DS_Store
 newsletter-preview.html
+__pycache__/

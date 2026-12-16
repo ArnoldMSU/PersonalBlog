@@ -1,0 +1,143 @@
+---
+title: Speech compression
+titleMuted: from a vocal tract to a neural codec in the browser
+subtitle: Classic codecs you can hear stage by stage, a neural codec trained on TheStage AI, and a call app that runs it.
+excerpt: How speech codecs work, built one stage at a time in Python, with audio at every step. From 64 kbps telephone PCM to 2.4 kbps vocoders, and on to a neural codec.
+category: research
+date: 2026-12-16
+coverVisual: speech
+coverCaption: Fig. 1 — Speech spectra over time. Harmonics ride on the vocal-tract envelope; a codec sends the envelope and a few numbers about the source.
+tags: [Speech compression, Signal processing, Codecs]
+---
+
+import { T, CodecPipeline, SourceSwap, LanguageGrid, FrameViews, Spectrogram, SourceFilter, VowelSynth, CodecTable } from '../../../components/speech';
+import audio from './data/audio.json';
+import frames from './data/frames.json';
+import spec from './data/spectrogram.json';
+import specImg from './data/spectrogram.png';
+
+<p class="lead">A second of telephone speech is 64,000 bits. Codecs send the same second in 2,000 to 20,000 bits. This write-up builds them one stage at a time, so you can hear what each stage does.</p>
+
+- Four families of classic codecs, each at the lowest bitrate where it still sounds good.
+- Later sections: CELP and its post-filters, wavelets with an adaptive quantizer, a neural codec trained on TheStage AI, and a browser call app.
+- Every codec is a few lines in one small Python framework. All code is in the repo.
+
+<CodecTable rows={audio.table} caption="Measured on four LibriTTS-R sentences, 8 kHz. Tap a column name for what it measures, tap again to sort." />
+
+## The framework
+
+Every codec here is a chain of stages written with `>>`.
+
+- A stage has two halves. `analyze` runs in the encoder, `synthesize` in the decoder.
+- Stages share named streams: `frames`, `k`, `f0`, `residual`.
+- A stage that sends something declares a `Param` with a quantizer. Those params are the bitstream.
+- The decoder sees only the dequantized params and runs the stages right to left.
+- Running a codec gives the audio and a bit table, so every bitrate in this post is counted, not estimated.
+
+<RepoCode path="code/codecflow/codecflow/stages.py" lines="175-188" title="A whole stage: 8-bit PCM" />
+
+Swapping one stage makes a new codec: `vocoder.replace(Excitation, Excitation("noise"))` turns it into a whisper.
+
+## What a voice is made of
+
+<FrameViews data={frames} caption="Fig. 2 — One 32 ms frame: the wave, its spectrum with the LPC envelope, and its DCT." />
+
+- Vowels repeat. Each repeat is one puff of air through the vocal folds; the rate is the <T id="f0" />.
+- In the spectrum, repetition becomes a comb of <T id="harm" />.
+- An /s/ doesn't repeat: <T id="unvoiced" /> noise, no comb.
+- Every spectrum follows a smooth curve (black). That curve is the vocal tract, and its peaks are the <T id="formant" />.
+
+<VowelSynth />
+
+- The pitch slider moves the comb. The vowel stays.
+- The vowel buttons move the curve. The pitch stays.
+
+### Source and filter
+
+<SourceFilter />
+
+<Formula tex="S(z) = \frac{G}{A(z)}\,E(z), \qquad A(z) = 1 - \sum_{k=1}^{p} a_k z^{-k}" caption="Speech = gain × source through an all-pole vocal tract" />
+
+- <T id="en" />: the source, pulses every <T id="T0" /> samples or noise.
+- <T id="Az" />: the vocal tract, <T id="p" /> numbers <T id="ak" />. Ten is enough at 8 kHz.
+
+<Spectrogram img={specImg} data={spec} caption="Fig. 3 — A whole sentence. Stripes are harmonics, dots are formants, the bottom line is the pitch. Press play." />
+
+- Formants and pitch change slowly, about every 20 ms. Codecs send them once per frame.
+
+## Four ways to code a voice
+
+Each diagram is one codec. Press play on any stage to hear the signal at that point.
+
+### Waveform: send the samples
+
+<CodecPipeline family="Waveform coder · ADPCM" data={audio.pipelines.waveform} />
+
+- Predict the next sample, send only the <T id="adpcm" /> difference in 4 bits.
+- The step size follows the loudness, so quiet parts get fine steps.
+- Works on any sound, not only speech. That generality costs bits: 32 kbps.
+
+### Transform: send the frequencies
+
+<CodecPipeline family="Transform coder · MDCT" data={audio.pipelines.transform} />
+
+- The <T id="mdct" /> turns 20 ms into 160 frequency coefficients. Most of them are tiny.
+- Loud bands get bits, quiet bands get none and are filled with noise at the right level.
+- At 16 kbps the noise fill is what you no longer notice. Play the "quantized" stage to hear the holes it covers.
+
+### Hybrid: send the vocal tract and a coded source
+
+Linear prediction guesses each sample from the past <T id="p" />:
+
+<Formula tex="e_n = x_n - \sum_{k=1}^{p} a_k\, x_{n-k}" caption="The prediction residual is the source" />
+
+- The <T id="ak" /> solve a Toeplitz system in the <T id="rtau" />. Levinson–Durbin solves it in p² steps and returns <T id="ki" />, which are sent as <T id="lar" />.
+- The residual is coded in a closed loop, like ADPCM, after a <T id="ltp" /> removes most of each pitch pulse.
+
+<CodecPipeline family="Hybrid coder · LPC + coded residual" data={audio.pipelines.hybrid} />
+
+<RepoCode path="code/speech-compression/make_assets.py" lines="44-50" title="The hybrid codec" />
+
+### Parametric: send a description
+
+Keep the vocal tract, throw the residual away. Per 22.5 ms frame:
+
+- 10 reflection coefficients: 41 bits
+- pitch or "unvoiced": 7 bits
+- gain: 5 bits, sync: 1 bit
+
+54 bits per frame is 2.4 kbps, the budget of the LPC-10 vocoder (1984).
+
+<CodecPipeline family="Parametric coder · LPC vocoder" data={audio.pipelines.parametric} />
+
+<RepoCode path="code/speech-compression/make_assets.py" lines="53-61" title="The vocoder" />
+
+- Every word survives. The voice sounds buzzy, because a real source is never only pulses or only noise.
+- This is the floor for a hand-made source. Later sections get a much better one: first from a codebook (CELP), then from a neural network.
+
+## Swap the source
+
+The filter carries the words. The source carries the voice. Same 46 bits of filter and gain per frame, six different sources:
+
+<SourceSwap data={audio.swap} caption="Fig. 4 — Top: the source's spectrogram. Bottom: the same vocal tract applied to it." />
+
+- Real source: the residual itself, sounds like the original.
+- Pulses or noise: the vocoder. Noise only: a whisper. Fixed pitch: a robot.
+- Chord and melody: the vocal tract talking through an instrument.
+
+## Other languages
+
+The same codecs on German, Spanish and Italian audiobook speech.
+
+<LanguageGrid langs={audio.languages} note="Multilingual LibriSpeech, CC BY 4.0. English clips: LibriTTS-R, CC BY 4.0." />
+
+<KeyIdea>Send the wave: 32–64 kbps. Send the vocal tract and a coded source: about 20 kbps. Send the vocal tract and a description of the source: 2.4 kbps. The rest of this write-up is about getting the quality of the second at the bitrate of the third.</KeyIdea>
+
+## Next in this write-up
+
+- CELP and AMR: the source from a codebook, and the post-filters that make it sound clean.
+- Wavelets with an adaptive quantizer, and why sigma-delta helps.
+- A neural codec on top of the LPC idea, trained on TheStage AI.
+- A browser call app that runs it.
+
+Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression) and the framework [`code/codecflow`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/codecflow).
