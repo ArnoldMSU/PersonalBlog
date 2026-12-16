@@ -1,9 +1,8 @@
 ---
 /**
- * Live heavy ball on L = x²/2 + 0.5(1 − cos 10x). The run is simulated first. The thick curve is L
- * blurred with an exponential kernel of width ℓ̄, the ball's average memory length on this run
- * (ℓ = s̄/(−ln β), s̄ the EMA of step lengths). The ball is drawn on that curve while it is fast and
- * settles back onto L as its memory shrinks.
+ * Live heavy ball on L = x²/2 + 0.5(1 − cos 10x). The thick curve is L blurred over the ball's memory
+ * at this moment, ℓ = s̄ / (−ln β) with s̄ the EMA of step lengths, minus the constant the blur adds.
+ * The ball is drawn on that curve. As the ball stops, ℓ → 0 and the curve becomes L again.
  */
 const betas = [0, 0.9, 0.95, 0.99];
 const etas = [0.005, 0.01, 0.02];
@@ -21,27 +20,26 @@ const etas = [0.005, 0.01, 0.02];
         {etas.map((e) => <button type="button" class:list={['chip', 'mono', { on: e === 0.01 }]} data-eta={e}>{e}</button>)}
       </div>
     </div>
-    <canvas role="img" aria-label="A rippled loss and its blurred copy, with the ball rolling along the blurred copy"></canvas>
-    <p class="mono out" aria-live="polite">Press play. Grey: the loss L. Black: L blurred over the ball's memory, the surface it rolls along.</p>
+    <canvas role="img" aria-label="A rippled loss and its copy blurred over the ball's current memory, with the ball rolling on the blurred copy"></canvas>
+    <p class="mono out" aria-live="polite">Press play. Grey: the loss L. Black: L blurred over the ball's memory at this moment, the surface it rolls on.</p>
   </div>
-  <figcaption class="mono">Fig. 4. Heavy ball from x = 4.5. Black: the loss blurred over the ball's average memory ℓ on this run (shifted down by a constant, which changes no slope). With β = 0 there is no blur and the ball stops in the first well; with β = 0.99 the small wells are gone. As the ball slows, its memory shrinks and it settles back onto L. Try β = 0.9 and η = 0.02 with β = 0.99.</figcaption>
+  <figcaption class="mono">Fig. 4. Heavy ball from x = 4.5, drawn on the loss blurred over its current memory ℓ (shifted down by a constant, which changes no slope). Fast ball: wide blur, no small wells. As it stops, ℓ → 0 and the black curve turns back into the loss, so it always stops in a real well. Try β = 0.99 (reaches 0), β = 0.9 (slows early, stuck) and β = 0 (no blur).</figcaption>
 </figure>
 <script>
   const c = 1, A = 0.5, w = 10, X0 = 4.5, XMIN = -5, XMAX = 5, YMAX = 13.5, NB = 500;
   const L = (x: number) => 0.5 * c * x * x + A * (1 - Math.cos(w * x));
   const dL = (x: number) => c * x + A * w * Math.sin(w * x);
   const ux = (i: number) => XMIN + (i / (NB - 1)) * (XMAX - XMIN);
-  const Q = 48, quant = Array.from({ length: Q }, (_, i) => -Math.log1p(-(i + 0.5) / Q)); // Exp(1) quantiles
-  // L blurred with the two-sided exponential kernel e^{-|r|/ℓ}/(2ℓ)
-  const blur = (x: number, ell: number) => {
-    if (ell < 1e-4) return L(x);
-    let s = 0; for (const q of quant) s += L(x - q * ell) + L(x + q * ell); return s / (2 * Q);
-  };
-  const wells = (f: Float64Array) => { let n = 0; for (let b = 1; b < NB - 1; b++) if (f[b] < f[b - 1] && f[b] <= f[b + 1]) n++; return n; };
+  // L blurred with the two-sided exponential kernel e^{-|r|/ℓ}/(2ℓ), in closed form: the bowl gains the constant
+  // c·ℓ² (dropped: a constant changes no slope) and the ripple shrinks by 1/(1 + ω²ℓ²).
+  const blur = (x: number, ell: number) => 0.5 * c * x * x + A * (1 - Math.cos(w * x) / (1 + w * w * ell * ell));
+  const wells = (f: Float64Array) => { let n = 0; for (let b = 1; b < NB - 1; b++) if (f[b] < f[b - 1] && f[b] <= f[b + 1] && f[b] < f[Math.max(0, b - 3)] - 1e-5 && f[b] < f[Math.min(NB - 1, b + 3)] - 1e-5) n++; return n; };
   const Lgrid = Float64Array.from({ length: NB }, (_, b) => L(ux(b)));
   const wellsOfL = wells(Lgrid);
 
-  // Simulate the run first; ℓ̄ is the ball's memory length averaged over the part of the run where it moves.
+  const surface = (ell: number) => Float64Array.from({ length: NB }, (_, b) => blur(ux(b), ell));
+
+  // Simulate the run first; ells[k] is the ball's memory length at step k.
   function run(beta: number, eta: number) {
     const h = eta * (1 - beta), xs = [X0], ells = [0];
     let x = X0, v = 0, sbar = 0;
@@ -51,21 +49,15 @@ const etas = [0.005, 0.01, 0.02];
       xs.push(x); ells.push(beta > 0 ? sbar / -Math.log(beta) : 0);
       if (it > 200 && Math.abs(dx) < 1e-6 && Math.abs(dL(x)) < 1e-3) break;
     }
-    const peak = Math.max(...ells);
-    const moving = ells.filter((e) => e > 0.25 * peak);
-    const ell = moving.length ? moving.reduce((a, b) => a + b, 0) / moving.length : 0;
-    const Lt = Float64Array.from({ length: NB }, (_, b) => blur(ux(b), ell));
-    // Blurring lifts the curve by a constant (the bowl's variance term). A constant does not change any
-    // slope, so shift it back down to run through the middle of the ripples.
-    let lift = 0; for (let b = 0; b < NB; b++) lift += (Lt[b] - Lgrid[b]) / NB;
-    for (let b = 0; b < NB; b++) Lt[b] -= lift;
-    return { xs, ells, ell, lift, Lt, wells: wells(Lt), end: x };
+    return { xs, ells, end: x };
   }
 
   document.querySelectorAll<HTMLElement>('.blurlab').forEach((fig) => {
     const cv = fig.querySelector('canvas')!, ctx = cv.getContext('2d')!;
     const out = fig.querySelector('.out')!, go = fig.querySelector<HTMLButtonElement>('.go')!;
     let beta = 0.99, eta = 0.01, r = run(beta, eta), k = 0, raf = 0, running = false;
+    let cacheKey = -1, cacheVal = surface(0);
+    const surf = (ell: number) => { const key = Math.round(ell * 500); if (key !== cacheKey) { cacheKey = key; cacheVal = surface(key / 500); } return cacheVal; };
     const draw = () => {
       const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
       cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -78,12 +70,11 @@ const etas = [0.005, 0.01, 0.02];
       const line = (f: Float64Array) => { ctx.beginPath(); for (let b = 0; b < NB; b++) b ? ctx.lineTo(X(ux(b)), Y(f[b])) : ctx.moveTo(X(ux(b)), Y(f[b])); ctx.stroke(); };
       ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, W, H); ctx.clip();   // keep the curves below the legend
       ctx.strokeStyle = 'rgba(29,29,31,.38)'; ctx.lineWidth = 1.5; line(Lgrid);
-      ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; line(r.Lt);
-      ctx.restore();
-      // the ball rides the blurred curve while its memory is long, and settles onto L as it shrinks
       const i = Math.min(k, r.xs.length - 1), x = r.xs[i];
-      const wgt = r.ell > 0 ? Math.min(1, r.ells[i] / r.ell) : 0;
-      const yb = Y(L(x) + wgt * (blur(x, r.ell) - r.lift - L(x)));
+      ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; line(surf(r.ells[i]));
+      ctx.restore();
+      // the ball sits on the black curve: the loss blurred over its memory right now
+      const yb = Y(blur(x, r.ells[i]));
       ctx.fillStyle = '#1d1d1f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(X(x), yb - 8, 8, 0, 7); ctx.fill(); ctx.stroke();
       // legend: each curve with its formula
@@ -96,13 +87,16 @@ const etas = [0.005, 0.01, 0.02];
         if (small) ctx.fillText(eq, 44, y + 15); else ctx.fillText(eq, 44 + nw + 10, y);
       };
       key(20, 1.5, 'rgba(29,29,31,.38)', 'loss L', 'L(x) = x²/2 + (1 − cos 10x)/2');
-      key(small ? 56 : 42, 3.5, '#1d1d1f', 'blurred loss the ball rolls on', `L blurred over ℓ = ${r.ell.toFixed(2)}, minus a constant`);
+      key(small ? 56 : 42, 3.5, '#1d1d1f', 'what the ball rolls on now', `L blurred over its memory, ℓ = ${r.ells[Math.min(k, r.xs.length - 1)].toFixed(2)}`);
     };
     const status = () => {
-      const done = k >= r.xs.length - 1, x = r.xs[Math.min(k, r.xs.length - 1)];
-      const where = !done ? `x = ${x.toFixed(2)}`
-        : Math.abs(r.end) < 0.05 ? `stopped at x = ${r.end.toFixed(2)}, the global minimum` : `stopped at x = ${r.end.toFixed(2)}, a small well of L`;
-      out.textContent = `${where} · wells: ${r.wells} on the black curve, ${wellsOfL} on the loss`;
+      const i = Math.min(k, r.xs.length - 1), done = i >= r.xs.length - 1, ell = r.ells[i];
+      if (!done) { out.textContent = `memory ℓ = ${ell.toFixed(2)} · wells on the black curve now: ${wells(surf(ell))} (the loss has ${wellsOfL})`; return; }
+      out.textContent = beta === 0
+        ? `Stopped at x = ${r.end.toFixed(2)}, the first small well. Without momentum there is no memory and no blur: the black curve is the loss itself.`
+        : Math.abs(r.end) < 0.05
+        ? `Stopped at x = ${r.end.toFixed(2)}, the global minimum. While it was fast the black curve had no small wells; as it stopped, ℓ fell to 0 and the curve became the loss again.`
+        : `Stopped at x = ${r.end.toFixed(2)}, in a small well. The ball slowed down here, its memory ℓ shrank, and this well came back into the black curve before the ball could leave it.`;
     };
     const frame = () => {
       k += 6; draw(); if (k % 60 < 6 || k >= r.xs.length - 1) status();
