@@ -46,7 +46,9 @@
 
 /* Math (KaTeX). */
 .prose .katex { font-size: 1.05em; }
-.prose .katex-display { margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+/* Inline formulas never break across lines (a lone ")" on the next line reads badly). */
+.prose .katex:not(.katex-display > .katex) { white-space: nowrap; }
+.prose .katex-display { font-size: 20px; margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
 /* Margin column.
    .sn = numbered sidenote, made from a Markdown footnote by src/lib/rehype-sidenotes.mjs.
@@ -90,5 +92,6 @@
   .prose p, .prose li { font-size: 18px; }
   .prose .lead, .prose > p.lead { font-size: 22px; }
   .prose h2 { font-size: 30px; margin-top: 56px; }
+  .prose .katex-display { font-size: 17px; }
   .prose pre, pre.astro-code { padding: 22px 20px; font-size: 13px; }
 }
