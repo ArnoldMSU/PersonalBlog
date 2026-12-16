@@ -45,7 +45,7 @@ async function coverPhoto(p: Post): Promise<string | undefined> {
 }
 
 export async function ogRoutes(): Promise<{ slug: string; input: OgInput }[]> {
-  const [posts, papers, patents] = await Promise.all([getPosts(), getPapers(), getPatents()]);
+  const [posts, papers, patents] = await Promise.all([getPosts({ unlisted: true }), getPapers(), getPatents()]);
   const routes: { slug: string; input: OgInput }[] = [
     { slug: 'index', input: { eyebrow: 'CEO & co-founder — TheStage AI', title: 'Compression', titleMuted: '= Intelligence', shape: 'klein' } },
     { slug: 'writing', input: { eyebrow: 'Writing', title: 'Notes on research, companies', titleMuted: 'and fast AI.', shape: 'torus' } },

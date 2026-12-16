@@ -16,8 +16,9 @@ import { getPosts, related, readingTime, fmtMonth, categoryLabel, topicUrl, type
 import { site } from '../../site.config';
 
 export async function getStaticPaths() {
-  const posts = await getPosts();
-  return posts.map((post) => ({ params: { slug: post.id }, props: { post, all: posts } }));
+  const posts = await getPosts({ unlisted: true });
+  const listed = posts.filter((p) => !p.data.unlisted);
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post, all: listed } }));
 }
 interface Props { post: Post; all: Post[] }
 const { post, all } = Astro.props;
@@ -35,7 +36,7 @@ const share = {
 };
 const hasCover = true; // cover image, coverVisual, or the category's default figure
 ---
-<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
+<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.unlisted || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
   <Fragment slot="head">
     {postMeta(post).map((m) => <meta name={m.name} content={m.content} />)}
     <script type="application/ld+json" set:html={postJsonLd(post)} />
@@ -76,6 +77,12 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
 
     <div class="wrap body">
       <div class="agrid">
+        {toc.length > 2 && (
+          <details class="toc-m">
+            <summary><span class="eyebrow">Contents</span><span class="mono n">{toc.length} sections</span></summary>
+            <ol>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>
+          </details>
+        )}
         <nav class="toc" aria-label="Contents">
           {toc.length > 0 && <span class="eyebrow">Contents</span>}
           {toc.map((h) => <a href={`#${h.slug}`} data-spy="toc" data-spy-link={h.slug}><span></span>{h.text}</a>)}
@@ -127,6 +134,40 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   </div>
 </Base>
 
+<script>
+  // Display formulas wider than the column (mostly on phones) are scaled down to fit instead of being cut off.
+  const fit = () => document.querySelectorAll<HTMLElement>('.prose .katex-display > .katex, .prose .formula .f > .katex-display > .katex').forEach((k) => {
+    k.style.fontSize = '';
+    const box = k.parentElement!;
+    const ratio = box.clientWidth / k.scrollWidth;
+    if (ratio < 1) k.style.fontSize = `${Math.max(parseFloat(getComputedStyle(k).fontSize) * ratio * 0.98, 11).toFixed(1)}px`;
+  });
+  fit();
+  addEventListener('resize', fit);
+  document.fonts?.ready.then(fit);
+
+  // Sidenotes: on phones a tap on the number opens the note under the line; on desktop it is already
+  // beside the text, so the tap only highlights it. Hovering a number highlights its note too.
+  const narrow = matchMedia('(max-width: 999px)');
+  document.querySelectorAll<HTMLAnchorElement>('.prose a[data-footnote-ref]').forEach((a) => {
+    const note = a.parentElement?.nextElementSibling;
+    if (!note?.classList.contains('sn')) return;
+    a.setAttribute('aria-expanded', 'false');
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (narrow.matches) {
+        const open = note.classList.toggle('open');
+        a.setAttribute('aria-expanded', String(open));
+      } else {
+        note.classList.add('hl');
+        setTimeout(() => note.classList.remove('hl'), 1200);
+      }
+    });
+    a.addEventListener('mouseenter', () => note.classList.add('hl'));
+    a.addEventListener('mouseleave', () => note.classList.remove('hl'));
+  });
+</script>
+
 <style>
   .head { padding-top: 96px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 32px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -146,7 +187,10 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   .cover-box.whole :global(.cover) { height: 440px; border-radius: 0; background-color: transparent; }
   .cover-box.whole :global(.cover img) { object-fit: contain; }
   .body { padding-top: 96px; }
-  .agrid { display: grid; grid-template-columns: 220px minmax(0, 700px) 1fr; gap: 64px; }
+  /* Three columns: contents | text | notes (sidenotes, notation, asides float into the notes column). */
+  .agrid { --gap: 48px; --note-w: 260px; display: grid; grid-template-columns: 200px minmax(0, 680px) var(--note-w); column-gap: var(--gap); justify-content: center; }
+  .toc-m { display: none; }
+  .refs, .tags { clear: both; }
   .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; }
   .toc .eyebrow { margin-bottom: 12px; }
   .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--muted); transition: color .3s; }
@@ -169,6 +213,23 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   .kr { margin: 0; font-size: clamp(40px, 5vw, 72px); line-height: 1; letter-spacing: -0.05em; font-weight: 500; }
   .sm14 { font-size: 14px; }
   .rel { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  @media (max-width: 1319px) {
+    .agrid { --note-w: 240px; grid-template-columns: minmax(0, 680px) var(--note-w); }
+    .toc { display: none; }
+    .toc-m { display: block; grid-column: 1 / -1; width: 100%; max-width: calc(680px + var(--gap) + var(--note-w)); justify-self: center; margin-bottom: 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .toc-m summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding: 16px 0; }
+    .toc-m summary::-webkit-details-marker { display: none; }
+    .toc-m .n { font-size: 12px; color: var(--muted); }
+    .toc-m[open] .n::after { content: ' −'; }
+    .toc-m:not([open]) .n::after { content: ' +'; }
+    .toc-m ol { margin: 0 0 16px; padding-left: 1.4em; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .toc-m li { padding: 6px 0; }
+    .toc-m a { font: 500 16px var(--sans); color: var(--ink); }
+  }
+  @media (max-width: 999px) {
+    .agrid { display: block; --note-w: 0px; --gap: 0px; }
+    .side { display: none; }
+  }
   @media (max-width: 900px) {
     .head { padding-top: 56px; gap: 24px; }
     .sub { font-size: 19px; }
@@ -176,8 +237,6 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
     .cover-box.whole { border-radius: 28px; }
     .cover-box.whole :global(.cover) { height: auto; aspect-ratio: 16 / 10 !important; }
     .body { padding-top: 56px; }
-    .agrid { display: block; }
-    .toc, .side { display: none; }
     .after { padding-top: 72px; gap: 72px; }
     .author { padding: 24px; border-radius: 32px; gap: 20px; }
     .author img { width: 88px; height: 88px; border-radius: 22px; }

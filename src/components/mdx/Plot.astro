@@ -1,0 +1,47 @@
+---
+/**
+ * Vector figure drawn in the browser with src/lib/plot.ts: sharp at any zoom, text at real size,
+ * labels that never overlap. Legend and caption are HTML under the plot.
+ *   <Plot caption="Fig. 3 — …" legend={[{ label: 'loss', style: 'solid' }, { label: 'blurred', style: 'dashed' }]}
+ *     spec={{ x: [-5, 3], y: [-0.4, 1.2], series: [{ x: xs, y: ys }], labels: [{ x: -2, y: 0, text: 'wide well', sub: 'survives every blur' }] }} />
+ * Full spec: docs/writing-template.md → Figures.
+ */
+import type { PlotSpec, LineStyle } from '../../lib/plot';
+interface Props { spec: PlotSpec; caption?: string; legend?: { label: string; style?: LineStyle | 'point' }[]; size?: 'body' | 'wide' }
+const { spec, caption, legend, size = 'body' } = Astro.props;
+const a = spec.aspect ?? 2, ap = spec.aspectPhone ?? 1.1;
+---
+<figure class:list={['rv', 'plot', size]}>
+  <div class="card">
+    <div class="host" data-plot={JSON.stringify(spec)} style={`--a:${a};--ap:${ap}`}></div>
+    {legend && (
+      <ul class="legend mono">
+        {legend.map((l) => (
+          <li>
+            {l.style === 'point'
+              ? <svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4" fill="#1d1d1f" /></svg>
+              : <svg width="28" height="10" aria-hidden="true"><line x1="1" y1="5" x2="27" y2="5" stroke="#1d1d1f" stroke-width={l.style && l.style !== 'solid' ? 1.6 : 2.2} stroke-dasharray={l.style === 'dashed' ? '6 5' : l.style === 'dotted' ? '1.5 4' : undefined} stroke-linecap="round" /></svg>}
+            {l.label}
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { mountAll } from '../../lib/plot';
+  mountAll();
+</script>
+<style>
+  .plot { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .wide { clear: right; width: calc(100% + var(--gap, 0px) + var(--note-w, 0px)); }
+  .card { border-radius: 24px; background: #fff; padding: 20px 20px 16px; }
+  .host { width: 100%; aspect-ratio: var(--a); }
+  .host :global(svg) { width: 100%; height: 100%; }
+  .legend { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 12px; color: var(--ink-2); }
+  .legend li { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+  figcaption { font-size: 12px; color: var(--ink-2); line-height: 1.5; }
+  @media (max-width: 599px) { .host { aspect-ratio: var(--ap); } }
+  @media (max-width: 900px) { .plot { margin: 40px calc(-1 * var(--pad)); width: auto; } .card { border-radius: 0; padding: 16px var(--pad); } figcaption { padding: 0 var(--pad); } }
+</style>

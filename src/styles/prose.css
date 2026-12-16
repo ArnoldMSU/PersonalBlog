@@ -46,20 +46,53 @@
 
 /* Math (KaTeX). */
 .prose .katex { font-size: 1.05em; }
-.prose .katex-display { margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+/* Inline formulas never break across lines (KaTeX would break inside brackets, e.g. "(1 −" / "β)").
+   An inline formula longer than about 300 px belongs in display math ($$…$$) so it fits on phones. */
+.prose .katex:not(.katex-display > .katex) { white-space: nowrap; }
+.prose .katex-display { font-size: 20px; margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+
+/* Margin column.
+   .sn = numbered sidenote, made from a Markdown footnote by src/lib/rehype-sidenotes.mjs.
+   .mn = unnumbered margin note (<Aside>, <Where>, <Figure size="margin">).
+   The post grid sets --note-w (notes column width) and --gap; notes float into that column. */
+.prose { counter-reset: thm; }
+.prose .sn, .prose .mn {
+  float: right; clear: right; position: relative; display: block;
+  width: var(--note-w); margin: .35em calc(-1 * (var(--note-w) + var(--gap))) 20px 0;
+  font: 400 14px/1.5 var(--sans); letter-spacing: 0; color: var(--ink-2); transition: color .3s;
+}
+.prose .mn p, .prose .mn li { font-size: 14px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
+.prose .mn > :last-child { margin-bottom: 0; }
+.prose .mn-label { display: block; margin-bottom: 6px; font: 400 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
+.prose .sn-n { font: 400 11px var(--mono); color: var(--ink); margin-right: 6px; }
+.prose .sn a, .prose .mn a { color: var(--ink-2); }
+.prose .sn .sn-p + .sn-p { display: block; margin-top: 6px; }
+.prose .sn.hl { color: var(--ink); }
+.prose .sn .katex, .prose .mn .katex { font-size: 1em; }
+.prose .where dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: baseline; }
+.prose .where dt { color: var(--ink); font-size: 15px; text-align: right; }
+.prose .where dd { margin: 0; }
+@media (max-width: 999px) {
+  .prose .sn, .prose .mn { float: none; width: auto; margin: 20px 0; padding: 16px 20px; border-radius: 20px; background: #fff; font-size: 15px; }
+  .prose .sn { display: none; margin: 12px 0 4px; }
+  .prose .sn.open { display: block; }
+  .prose .mn p, .prose .mn li { font-size: 15px; }
+  .prose sup a[data-footnote-ref] { display: inline-block; min-width: 20px; padding: 2px 5px; border-radius: 6px; background: var(--chip); text-align: center; line-height: 1.2; }
+}
 
 /* Footnotes ([^1] in Markdown). */
-.prose .footnotes { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--line); }
-.prose .footnotes::before { content: 'NOTES'; display: block; margin-bottom: 12px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); letter-spacing: .02em; }
+.prose .footnotes { clear: both; margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--line); }
+.prose .footnotes::before { content: 'NOTES AND REFERENCES'; display: block; margin-bottom: 12px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); letter-spacing: .02em; }
 .prose .footnotes h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
 .prose .footnotes ol { padding-left: 1.2em; margin: 0; }
 .prose .footnotes li, .prose .footnotes p { font-size: 15px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
-.prose sup a, .prose a[data-footnote-ref] { font-family: var(--mono); font-size: 12px; color: var(--ink-2); text-decoration: none; }
+.prose sup a, .prose a[data-footnote-ref] { font-family: var(--mono); font-size: 12px; color: var(--ink); text-decoration: none; padding: 0 1px; }
 .prose a[data-footnote-backref] { text-decoration: none; }
 
 @media (max-width: 900px) {
   .prose p, .prose li { font-size: 18px; }
   .prose .lead, .prose > p.lead { font-size: 22px; }
   .prose h2 { font-size: 30px; margin-top: 56px; }
+  .prose .katex-display { font-size: 17px; }
   .prose pre, pre.astro-code { padding: 22px 20px; font-size: 13px; }
 }

@@ -2,21 +2,32 @@
 /**
  * Display formula on a white card, rendered with KaTeX at build time.
  *   <Formula tex="y(x_{out}) = \int W(x_{in}, x_{out})\, x(x_{in})\, dx_{in}" caption="A layer as an integral operator" />
+ * Add `where` to explain the symbols in the notes column (a list under the card on phones):
+ *   <Formula tex="…" where={{ 'W': 'the layer as a function', 'x': 'input signal' }} />
  * For inline math just write $...$ in the text; for display math without a card use $$...$$.
  */
 import katex from 'katex';
-interface Props { tex: string; caption?: string }
-const { tex, caption } = Astro.props;
+import Where from './Where.astro';
+interface Props { tex: string; caption?: string; where?: Record<string, string> | [string, string][] }
+const { tex, caption, where } = Astro.props;
 const html = katex.renderToString(tex, { displayMode: true, throwOnError: false, strict: false });
 ---
-<figure class="rv formula">
-  <div class="f" set:html={html} />
-  {caption && <figcaption class="mono">{caption}</figcaption>}
-</figure>
+<div class="fwrap">
+  {where && <Where items={where} />}
+  <figure class="rv formula">
+    <div class="f" set:html={html} />
+    {caption && <figcaption class="mono">{caption}</figcaption>}
+  </figure>
+</div>
 <style>
-  .formula { margin: 40px 0; padding: 40px 32px; border-radius: 28px; background: #fff; text-align: center; display: flex; flex-direction: column; gap: 16px; }
+  .fwrap { margin: 40px 0; }
+  .formula { margin: 0; padding: 40px 32px; border-radius: 28px; background: #fff; text-align: center; display: flex; flex-direction: column; gap: 16px; }
   .f { font-size: clamp(18px, 2vw, 24px); overflow-x: auto; overflow-y: hidden; }
   .f :global(.katex-display) { margin: 0; }
   figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 900px) { .formula { padding: 28px 16px; } }
+  @media (max-width: 999px) {
+    .fwrap { display: flex; flex-direction: column; }
+    .fwrap :global(.where) { order: 2; margin: 8px 0 0; }
+  }
+  @media (max-width: 900px) { .formula { padding: 28px 16px; } .f { font-size: 16px; } }
 </style>
