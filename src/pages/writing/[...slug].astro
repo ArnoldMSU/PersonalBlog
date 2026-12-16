@@ -9,6 +9,8 @@ import PostCard from '../../components/PostCard.astro';
 import PaperRow from '../../components/PaperRow.astro';
 import PatentCard from '../../components/PatentCard.astro';
 import Newsletter from '../../components/Newsletter.astro';
+import CitePost from '../../components/CitePost.astro';
+import { postMeta, postJsonLd } from '../../lib/citation';
 import { mdxComponents } from '../../components/mdx';
 import { getPosts, related, readingTime, fmtMonth, categoryLabel, topicUrl, type Post } from '../../lib/content';
 import { site } from '../../site.config';
@@ -34,12 +36,17 @@ const share = {
 const hasCover = !!(d.cover || d.coverVisual);
 ---
 <Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress image={d.cover?.src}>
+  <Fragment slot="head">
+    {postMeta(post).map((m) => <meta name={m.name} content={m.content} />)}
+    <script type="application/ld+json" set:html={postJsonLd(post)} />
+  </Fragment>
   <article id="top">
     <div class="wrap head">
       <div class="in chips">
         <a class="chip dark" href={topicUrl(d.category)}>{categoryLabel(d.category).toUpperCase()}</a>
         <span class="chip">{readingTime(post)} MIN READ</span>
         <span class="chip"><time datetime={d.date.toISOString()}>{fmtMonth(d.date)}</time></span>
+        {d.doi && <a class="chip" href={`https://doi.org/${d.doi}`} target="_blank" rel="noopener">DOI {d.doi}</a>}
         {d.draft && <span class="chip">DRAFT</span>}
       </div>
       <h1 class="in d1 h1 t">{d.title}{d.titleMuted && <> <span class="muted">{d.titleMuted}</span></>}</h1>
@@ -53,6 +60,7 @@ const hasCover = !!(d.cover || d.coverVisual);
           <a class="pill sm" href={share.x} target="_blank" rel="noopener">Share on X</a>
           <a class="pill sm" href={share.li} target="_blank" rel="noopener">LinkedIn</a>
           <a class="pill sm" href={url} data-copy-text={url}>Copy link</a>
+          <a class="pill sm" href="#cite">Cite</a>
         </span>
       </div>
     </div>
@@ -83,6 +91,7 @@ const hasCover = !!(d.cover || d.coverVisual);
             </div>
           )}
           {d.tags.length > 0 && <div class="tags">{d.tags.map((t) => <span class="chip">{t}</span>)}</div>}
+          <CitePost post={post} />
         </div>
         <aside class="side" aria-hidden="true"></aside>
       </div>

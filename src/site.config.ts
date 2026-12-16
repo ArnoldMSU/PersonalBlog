@@ -6,6 +6,8 @@ export const site = {
   /** Production URL, used for RSS, sitemap and share links. Change once the domain is set up. */
   url: 'https://solodskikh.dev',
   name: 'Kirill Solodskikh',
+  /** Used in citations of posts (BibTeX, APA, Google Scholar meta tags). */
+  author: { given: 'Kirill', family: 'Solodskikh', orcid: '' },
   title: 'Kirill Solodskikh — research, companies, fast AI',
   description:
     'Mathematician turned founder. Notes on research, companies, and making neural networks fast enough to run anywhere.',
