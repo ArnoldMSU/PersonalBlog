@@ -1,0 +1,36 @@
+---
+/** "Cite this post" card: APA text and BibTeX, each with a copy button, plus the DOI when the post has one. */
+import type { Post } from '../lib/content';
+import { postBibtex, postApa, doiUrl } from '../lib/citation';
+interface Props { post: Post }
+const { post } = Astro.props;
+const apa = postApa(post);
+const bib = postBibtex(post);
+const doi = post.data.doi;
+---
+<section class="rv cite" id="cite" aria-labelledby="cite-h">
+  <div class="top">
+    <h2 id="cite-h" class="eyebrow">Cite this post</h2>
+    {doi && <a class="chip dark doi" href={doiUrl(doi)} target="_blank" rel="noopener">DOI {doi} ↗</a>}
+  </div>
+  <div class="blk">
+    <div class="hd"><span class="mono lab">APA</span><button type="button" class="pill sm soft" data-copy-text={apa.text}>Copy</button></div>
+    <p class="apa">{apa.before}<em>{apa.title}</em>{apa.after}</p>
+  </div>
+  <div class="blk">
+    <div class="hd"><span class="mono lab">BibTeX</span><button type="button" class="pill sm soft" data-copy-from="cite-bib">Copy</button></div>
+    <pre id="cite-bib" class="mono bib" data-nocopy>{bib}</pre>
+  </div>
+</section>
+<style>
+  .cite { margin-top: 56px; padding: 28px 32px; border-radius: 24px; background: #fff; display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 120px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h2.eyebrow { margin: 0; font-size: 12px; font-weight: 400; letter-spacing: .02em; }
+  .doi { text-decoration: none !important; }
+  .blk { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .hd { display: flex; justify-content: space-between; align-items: center; }
+  .lab { font-size: 12px; color: var(--ink-2); }
+  .apa { margin: 0 !important; font-size: 16px !important; line-height: 1.55 !important; color: var(--ink) !important; overflow-wrap: anywhere; }
+  .bib { margin: 0 !important; padding: 0 !important; border-radius: 0 !important; background: none !important; font-size: 12px !important; line-height: 1.6 !important; overflow-x: auto; white-space: pre; color: var(--ink); }
+  @media (max-width: 900px) { .cite { padding: 22px 20px; } }
+</style>

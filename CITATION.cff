@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use code from this repository, please cite it as below. To cite a specific post, use the 'Cite this post' block on the post's page."
+title: "Kirill Solodskikh — writing and code"
+type: software
+authors:
+  - family-names: Solodskikh
+    given-names: Kirill
+url: "https://solodskikh.dev"
+repository-code: "https://github.com/ArnoldMSU/PersonalBlog"
+license: Apache-2.0

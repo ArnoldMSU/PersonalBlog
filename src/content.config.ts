@@ -35,6 +35,8 @@ const writing = defineCollection({
       featured: z.boolean().default(false),
       draft: z.boolean().default(false),
       tags: z.array(z.string()).default([]),
+      /** DOI of an archived version (e.g. from Zenodo), like 10.5281/zenodo.1234567. Shown in "Cite this post". */
+      doi: z.string().regex(/^10\.\d{4,9}\/\S+$/, 'DOI must look like 10.5281/zenodo.1234567').optional(),
       /** Papers and patents this post discusses (ids from src/data/*.yaml); cross-linked both ways. */
       papers: z.array(reference('papers')).default([]),
       patents: z.array(reference('patents')).default([]),

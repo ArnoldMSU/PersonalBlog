@@ -71,7 +71,7 @@ async function copy(text: string, el: HTMLElement, done = 'Copied') {
 
 export function initCopy() {
   // Copy buttons on code blocks inside articles.
-  document.querySelectorAll<HTMLPreElement>('.prose pre, pre[data-copy]').forEach((pre) => {
+  document.querySelectorAll<HTMLPreElement>('.prose pre:not([data-nocopy]), pre[data-copy]').forEach((pre) => {
     if (pre.parentElement?.classList.contains('code-wrap')) return;
     const wrap = document.createElement('div'); wrap.className = 'code-wrap';
     pre.replaceWith(wrap); wrap.appendChild(pre);

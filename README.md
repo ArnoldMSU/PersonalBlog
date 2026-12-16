@@ -48,6 +48,7 @@ cover: ./cover.jpg                    # optional image next to the file…
 coverVisual: inn                      # …or a live visual: inn | hopf | wind | klein
 coverCaption: Fig. 1 — …
 tags: [Integral Neural Networks, Pruning]
+doi: 10.5281/zenodo.1234567            # optional, after archiving on Zenodo (docs/citing-posts.md)
 papers: [integral-neural-networks]    # ids from src/data/papers.yaml — cross-linked both ways
 patents: []
 draft: false                          # true = only visible in `npm run dev`
@@ -84,6 +85,8 @@ print("fenced code is highlighted with the site theme")
 
 `Formula`, `KeyIdea`, `Figure`, `RepoCode` and `Visual` are available in every post without importing.
 For a one-off interactive piece, add an `.astro` component with a `<script>` next to the post and import it in the MDX.
+
+Every post gets a "Cite this post" block (APA + BibTeX) and Google Scholar meta tags; add `doi:` to the frontmatter once the post is archived on Zenodo. See [docs/citing-posts.md](docs/citing-posts.md).
 
 Reading time, the TOC (from `##` headings), RSS, sitemap, "Keep reading" and the category pages are generated.
 
