@@ -33,7 +33,7 @@ const share = {
   x: `https://x.com/intent/post?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
   li: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
 };
-const hasCover = !!(d.cover || d.coverVisual);
+const hasCover = true; // cover image, coverVisual, or the category's default figure
 ---
 <Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
   <Fragment slot="head">
