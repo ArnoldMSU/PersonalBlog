@@ -17,4 +17,4 @@ jobs:
           node-version-file: .nvmrc
       - run: node scripts/newsletter-drafts.mjs
         env:
-          BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}
+          BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY || secrets.BLOG }}
