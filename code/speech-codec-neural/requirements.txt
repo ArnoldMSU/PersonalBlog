@@ -1,0 +1,7 @@
+numpy
+scipy
+soundfile
+pystoi
+tensorboard
+pyarrow
+huggingface_hub

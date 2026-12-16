@@ -1,0 +1,69 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+def stft_mag(x, n_fft, hop):
+    w = torch.hann_window(n_fft, device=x.device)
+    return torch.stft(x, n_fft, hop, window=w, return_complex=True).abs().clamp_min(1e-7)
+
+
+def multires_stft_loss(x, y, scales=((128, 32), (256, 64), (512, 128), (1024, 256))):
+    loss = 0.0
+    for n_fft, hop in scales:
+        X, Y = stft_mag(x, n_fft, hop), stft_mag(y, n_fft, hop)
+        loss = loss + (X - Y).abs().mean() / X.mean() + (X.log() - Y.log()).abs().mean()
+    return loss / len(scales)
+
+
+class STFTDiscriminator(nn.Module):
+    """One scale: 2-D convs over the complex STFT (real, imag), as in the repo."""
+
+    def __init__(self, n_fft, hop, ch=32):
+        super().__init__()
+        self.n_fft, self.hop = n_fft, hop
+        k, s = (3, 9), (1, 2)
+        self.layers = nn.ModuleList([
+            nn.Conv2d(2, ch, (3, 9), padding=(1, 4)),
+            nn.Conv2d(ch, ch, k, stride=s, padding=(1, 4)),
+            nn.Conv2d(ch, ch, k, stride=s, padding=(1, 4)),
+            nn.Conv2d(ch, ch, k, stride=s, padding=(1, 4)),
+            nn.Conv2d(ch, ch, (3, 3), padding=1),
+        ])
+        self.post = nn.Conv2d(ch, 1, (3, 3), padding=1)
+
+    def forward(self, x):
+        w = torch.hann_window(self.n_fft, device=x.device)
+        S = torch.stft(x, self.n_fft, self.hop, window=w, return_complex=True)
+        h = torch.stack([S.real, S.imag], 1).transpose(2, 3)    # (B, 2, T, F)
+        feats = []
+        for l in self.layers:
+            h = F.leaky_relu(l(h), 0.2)
+            feats.append(h)
+        return self.post(h), feats
+
+
+class MultiScaleSTFTDiscriminator(nn.Module):
+    def __init__(self, scales=((128, 32), (256, 64), (512, 128))):
+        super().__init__()
+        self.discs = nn.ModuleList([STFTDiscriminator(n, h) for n, h in scales])
+
+    def forward(self, x):
+        return [d(x) for d in self.discs]
+
+
+def lsgan_d_loss(real_out, fake_out):
+    return sum(((r - 1) ** 2).mean() + (f ** 2).mean() for (r, _), (f, _) in zip(real_out, fake_out)) / len(real_out)
+
+
+def lsgan_g_loss(fake_out):
+    return sum(((f - 1) ** 2).mean() for f, _ in fake_out) / len(fake_out)
+
+
+def feature_matching(real_out, fake_out):
+    loss, n = 0.0, 0
+    for (_, rf), (_, ff) in zip(real_out, fake_out):
+        for a, b in zip(rf, ff):
+            loss = loss + (a.detach() - b).abs().mean() / (a.detach().abs().mean() + 1e-5)
+            n += 1
+    return loss / n
