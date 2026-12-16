@@ -3,8 +3,9 @@
  * Same vocal tract, different source. Pick a source: its spectrogram goes in, the filter
  * (the same 41 bits per frame for every choice) shapes it, the output comes out.
  */
-interface Item { id: string; label: string; note: string; src: string; out: string; srcImg: string; outImg: string }
-interface Props { data: { orig: string; origImg: string; items: Item[] }; caption?: string }
+interface Item { id: string; label: string; note: string; src: string; out: string }
+interface Props { data: { orig: string; items: Item[] }; caption?: string }
+const grid = (k: string) => `/data/speech-compression/spec-swap-${k}.json`;
 const { data, caption } = Astro.props;
 const first = data.items[1] ?? data.items[0];
 const play = (src: string, label: string) => (
@@ -23,13 +24,13 @@ const play = (src: string, label: string) => (
       <div class:list={['flow', { hide: it.id !== first.id }]} data-for={it.id}>
         <div class="step" data-item>
           <div class="cap"><span class="serif sym">e[n]</span><span class="mono lab">source · {it.note}</span><Fragment set:html={play(it.src, `${it.label} source`)} /></div>
-          <img src={it.srcImg} alt={`Spectrogram of the source: ${it.label}`} width="900" height="150" loading="lazy" />
+          <div class="spec" data-grid={grid(`${it.id}-src`)} role="img" aria-label={`Spectrogram of the source: ${it.label}`} />
           <span class="bar"><span class="fill" /></span>
         </div>
         <div class="filter"><span class="mono">× vocal tract</span><span class="serif">G / A(z)</span><span class="mono dim">same 41 + 5 bits every 22.5 ms</span></div>
         <div class="step" data-item>
           <div class="cap"><span class="serif sym">x̂[n]</span><span class="mono lab">what you hear</span><Fragment set:html={play(it.out, `${it.label} output`)} /></div>
-          <img src={it.outImg} alt={`Spectrogram of the output with ${it.label}`} width="900" height="150" loading="lazy" />
+          <div class="spec" data-grid={grid(`${it.id}-out`)} role="img" aria-label={`Spectrogram of the output with ${it.label}`} />
           <span class="bar"><span class="fill" /></span>
         </div>
       </div>
@@ -37,7 +38,7 @@ const play = (src: string, label: string) => (
 
     <div class="step ref" data-item>
       <div class="cap"><span class="serif sym">x[n]</span><span class="mono lab">original, for reference</span><Fragment set:html={play(data.orig, 'original')} /></div>
-      <img src={data.origImg} alt="Spectrogram of the original sentence" width="900" height="150" loading="lazy" />
+      <div class="spec" data-grid={grid('orig')} role="img" aria-label="Spectrogram of the original sentence" />
       <span class="bar"><span class="fill" /></span>
     </div>
   </div>
@@ -45,7 +46,16 @@ const play = (src: string, label: string) => (
 </figure>
 <script>
   import { initPlayer } from './player';
+  import { canvas, mount, loadSpec, drawSpec } from './svg';
   initPlayer();
+  // vector spectrograms, drawn when their box has a width (hidden tabs draw when shown)
+  document.querySelectorAll<HTMLElement>('[data-swap] .spec').forEach((host) => {
+    loadSpec(host.dataset.grid!).then((s) => mount(host, () => {
+      if (!host.clientWidth) return;
+      const { svg, w, h } = canvas(host, host.clientHeight);
+      drawSpec(svg, s, 0, 0, w, h);
+    }));
+  });
   document.querySelectorAll<HTMLElement>('[data-swap]').forEach((root) => {
     root.querySelectorAll<HTMLButtonElement>('.tab').forEach((tab) => tab.addEventListener('click', () => {
       root.querySelectorAll<HTMLButtonElement>('.tab').forEach((t) => { t.classList.toggle('on', t === tab); t.setAttribute('aria-selected', String(t === tab)); });
@@ -62,7 +72,7 @@ const play = (src: string, label: string) => (
   .flow { display: flex; flex-direction: column; gap: 10px; }
   .hide { display: none; }
   .step { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
-  .step img { display: block; width: 100%; height: 84px; object-fit: fill; border-radius: 8px; margin: 0 !important; }
+  .spec { display: block; width: 100%; height: 84px; border-radius: 8px; overflow: hidden; }
   .cap { display: flex; align-items: center; gap: 10px; }
   .sym { font-size: 20px; }
   .lab { font-size: 11px; color: var(--ink-2); flex: 1; }
@@ -83,6 +93,6 @@ const play = (src: string, label: string) => (
     .panel { border-radius: 0; padding: 20px var(--pad); }
     figcaption { padding: 0 var(--pad); }
     .tabs { max-width: 100%; flex-wrap: wrap; white-space: normal; border-radius: 22px; }
-    .step img { height: 64px; }
+    .spec { height: 64px; }
   }
 </style>

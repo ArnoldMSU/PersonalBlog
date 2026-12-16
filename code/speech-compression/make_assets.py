@@ -12,11 +12,10 @@ import pathlib
 
 import numpy as np
 import soundfile as sf
-from PIL import Image
 from pesq import pesq
 from pystoi import stoi
 from scipy.fft import dct
-from scipy.signal import resample_poly, stft
+from scipy.signal import resample_poly
 
 from codecflow import (
     ADPCM,
@@ -41,9 +40,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CLIPS = pathlib.Path(__file__).parent / "data" / "clips"
 AUDIO = ROOT / "public" / "audio" / "speech-compression"
 DATA = ROOT / "src" / "content" / "writing" / "speech-compression" / "data"
-IMG = (
-    ROOT / "public" / "img" / "speech-compression"
-)  # plain images the components load by URL
 SR = 8000  # narrowband: the telephone world of the first section
 
 # ---------------------------------------------------------------------------- codecs
@@ -51,36 +47,52 @@ SR = 8000  # narrowband: the telephone world of the first section
 lar = LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2])  # 41 bits for 10 reflection coefficients
 
 mulaw = (Frames(180) >> PCM(MuLaw(8))).named("μ-law PCM (G.711)")
-adpcm = (Frames(180) >> ADPCM(4)).named("ADPCM (IMA)")
+adpcm = (
+    Frames(180) >> ADPCM(4)
+).named("ADPCM (IMA)")
 
 
-def transform(kbps: float, noise_fill: bool = True) -> Codec:
-    return Codec(
-        [MDCTCoder(hop=160, kbps=kbps, noise_fill=noise_fill)], "MDCT transform coder"
+def transform(kbps, noise_fill=True) -> Codec:
+    stage = MDCTCoder(
+        hop=160,
+        kbps=kbps,
+        noise_fill=noise_fill,
     )
+    name = "MDCT transform coder"
+    return Codec([stage], name)
 
 
-# 22.5 ms frames; the vocal tract in 41 bits; the source coded in a closed loop
+# 5-bit log gain; 7-bit F0 (0 = unvoiced)
+GAIN5 = LogUniform(5, 1e-4, 1.0)
+PITCH7 = LogUniform(7, 60, 400, zero=True)
+
+# 22.5 ms frames; the vocal tract in 41 bits;
+# the source coded in a closed loop
 # (pitch lag, gain, 2 bits per sample).
 hybrid = (
     PreEmphasis(0.9375)
     >> Frames(180)
     >> LPC(10, quant=lar, gamma=0.9)
-    >> ResidualCoder(lar, bits=2, subframes=4, gain_quant=LogUniform(5, 1e-4, 1.0))
+    >> ResidualCoder(
+        lar,
+        bits=2,
+        subframes=4,
+        gain_quant=GAIN5,
+    )
 ).named("LPC + coded residual")
 hybrid3 = hybrid.replace(
     ResidualCoder,
-    ResidualCoder(lar, bits=3, subframes=4, gain_quant=LogUniform(5, 1e-4, 1.0)),
+    ResidualCoder(lar, bits=3, subframes=4, gain_quant=GAIN5),
 )
 
 vocoder = (
     PreEmphasis(0.9375)
     >> Frames(180)  # 22.5 ms at 8 kHz
-    >> LPC(10, quant=lar)  # 41 bits: the vocal tract
-    >> Pitch(60, 400, quant=LogUniform(7, 60, 400, zero=True))  # 7 bits: F0, 0 = unvoiced
-    >> Gain(quant=LogUniform(5, 1e-4, 1.0))  # 5 bits: loudness
-    >> Excitation()  # decoder: pulses or noise
-    >> Sync(1)  # 1 bit: 54 bits/frame = 2.4 kbps
+    >> LPC(10, quant=lar)  # 41 bits
+    >> Pitch(60, 400, quant=PITCH7)  # 7 bits
+    >> Gain(quant=GAIN5)  # 5 bits
+    >> Excitation()  # pulses or noise
+    >> Sync(1)  # 1 bit: 54 bits = 2.4 kbps
 ).named("LPC vocoder")
 
 TABLE = [  # (codec, family)
@@ -119,16 +131,6 @@ def quality(x, y, rate=SR):
         "stoi": round(float(stoi(x, y, rate)), 3),
         "pesq": round(float(pesq(rate, x, y, "nb")), 2),
     }
-
-
-def spec_png(x, path, rate=SR, fmax=4000, size=(900, 150), floor=60):
-    """Spectrogram as ink on white, the site's figure style."""
-    f, _, Z = stft(x, rate, nperseg=256, noverlap=256 - 40)
-    S = 20 * np.log10(np.abs(Z[f <= fmax]) + 1e-7)
-    S = np.clip((S - (S.max() - floor)) / floor, 0, 1) ** 1.4
-    Image.fromarray((255 * (1 - S[::-1])).astype(np.uint8)).resize(
-        size, Image.BICUBIC
-    ).save(path)
 
 
 # ---------------------------------------------------------------------------- table
@@ -398,7 +400,6 @@ def chord(n, rate):
 
 
 def source_swap():
-    IMG.mkdir(parents=True, exist_ok=True)
     x = load("en-female")
     n = len(x)
     wire, enc = vocoder.encode(x, SR)
@@ -421,8 +422,6 @@ def source_swap():
             codec = vocoder.replace(Excitation, Excitation(source=src))
         dec = codec.decode_streams(wire, SR, n)
         e, y = dec["excitation"].reshape(-1)[:n], dec["signal"][:n]
-        spec_png(e, IMG / f"swap-{key}-src.png")
-        spec_png(y, IMG / f"swap-{key}-out.png")
         items.append(
             {
                 "id": key,
@@ -430,14 +429,10 @@ def source_swap():
                 "note": note,
                 "src": save(f"swap-{key}-src", e),
                 "out": save(f"swap-{key}-out", y),
-                "srcImg": f"/img/speech-compression/swap-{key}-src.png",
-                "outImg": f"/img/speech-compression/swap-{key}-out.png",
             }
         )
-    spec_png(x, IMG / "swap-orig.png")
     return {
         "orig": save("swap-orig", x),
-        "origImg": "/img/speech-compression/swap-orig.png",
         "items": items,
     }
 
@@ -530,16 +525,10 @@ def frame_views():
 
 
 def spectrogram():
-    """Spectrogram PNG (ink on white) + pitch and formant tracks of one clean sentence."""
+    """Pitch and formant tracks of one clean sentence. The spectrogram itself is a vector
+    grid written by make_visuals.py."""
     rate = 16000
     x = load("en-female", rate)
-    f, t, Z = stft(x, rate, nperseg=512, noverlap=512 - 80)
-    S = 20 * np.log10(np.abs(Z) + 1e-7)
-    S = np.clip((S - (S.max() - 70)) / 70, 0, 1) ** 1.3
-    Image.fromarray((255 * (1 - S[::-1])).astype(np.uint8)).resize(
-        (1400, 400), Image.BICUBIC
-    ).save(DATA / "spectrogram.png")
-
     out = (
         PreEmphasis()
         >> Frames(160)

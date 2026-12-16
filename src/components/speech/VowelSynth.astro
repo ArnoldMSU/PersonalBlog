@@ -15,41 +15,45 @@ import { VOWELS } from './formants';
       </div>
     </div>
     <label class="mono sl">F₀ <input type="range" min="70" max="320" value="120" step="1" /> <output>120 Hz</output></label>
-    <canvas aria-label="Spectrum of the synthesized vowel" role="img"></canvas>
+    <div class="plot" data-vplot role="img" aria-label="Spectrum of the synthesized vowel"></div>
   </div>
   <figcaption class="mono">Try it: the vowel buttons move the formants (the filter), the slider moves the harmonics (the source). Whisper replaces the pulses with noise.</figcaption>
 </figure>
 <script>
   import { envelopeDb } from './formants';
+  import { el, text, canvas, path, INK } from './svg';
   document.querySelectorAll<HTMLElement>('.vs').forEach((fig) => {
     const vowels = JSON.parse(fig.dataset.vowels!) as Record<string, number[]>;
-    const cv = fig.querySelector('canvas')!, ctx2 = cv.getContext('2d')!;
+    const host = fig.querySelector<HTMLElement>('[data-vplot]')!;
     const range = fig.querySelector<HTMLInputElement>('input')!, out = fig.querySelector('output')!;
     let vowel = 'a', src = 'pulse', f0 = 120;
     let ac: AudioContext | null = null, nodes: { osc?: OscillatorNode; noise?: AudioBufferSourceNode; filters: BiquadFilterNode[]; gain: GainNode } | null = null;
     const fmax = 4000;
     const draw = () => {
-      const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
-      cv.width = w * dpr; cv.height = h * dpr; ctx2.setTransform(dpr, 0, 0, dpr, 0, 0); ctx2.clearRect(0, 0, w, h);
-      const fm = vowels[vowel], pad = 28, X = (f: number) => 8 + (f / fmax) * (w - 16), Y = (db: number) => h - pad - ((Math.max(db, -45) + 45) / 75) * (h - pad - 12);
-      ctx2.strokeStyle = '#1d1d1f'; ctx2.lineWidth = 1; ctx2.beginPath(); ctx2.moveTo(8, h - pad); ctx2.lineTo(w - 8, h - pad); ctx2.stroke();
-      ctx2.font = '11px "JetBrains Mono", monospace'; ctx2.fillStyle = '#6e6e73'; ctx2.textAlign = 'center';
-      for (let k = 0; k <= 4; k++) ctx2.fillText(`${k} kHz`, Math.min(Math.max(X(k * 1000), 24), w - 24), h - 8);
-      let top = -1e9; for (let i = 0; i <= 200; i++) top = Math.max(top, envelopeDb((i / 200) * fmax, fm));
-      const env = (f: number) => envelopeDb(f, fm) - top + 28;
-      ctx2.setLineDash([4, 4]); ctx2.strokeStyle = 'rgba(29,29,31,.35)'; ctx2.lineWidth = 1.5; ctx2.beginPath();
-      for (let i = 0; i <= 300; i++) { const f = (i / 300) * fmax; i ? ctx2.lineTo(X(f), Y(env(f))) : ctx2.moveTo(X(f), Y(env(f))); }
-      ctx2.stroke(); ctx2.setLineDash([]);
-      ctx2.strokeStyle = '#1d1d1f'; ctx2.lineWidth = 2; ctx2.lineCap = 'round';
-      if (src === 'pulse') {
-        for (let f = f0; f < fmax; f += f0) { ctx2.beginPath(); ctx2.moveTo(X(f), h - pad); ctx2.lineTo(X(f), Y(env(f))); ctx2.stroke(); }
-      } else {
-        ctx2.lineWidth = 1; ctx2.beginPath();
-        for (let i = 0; i <= 400; i++) { const f = (i / 400) * fmax, n = env(f) - 6 + 6 * Math.sin(i * 12.9898) * Math.sin(i * 78.233); i ? ctx2.lineTo(X(f), Y(n)) : ctx2.moveTo(X(f), Y(n)); }
-        ctx2.stroke();
+      const w0 = Math.max(240, host.clientWidth), phone = w0 < 520;
+      const { svg, w, h } = canvas(host, phone ? 200 : 240, 'Spectrum of the synthesized vowel');
+      const fm = vowels[vowel], pad = 28;
+      const X = (f: number) => 8 + (f / fmax) * (w - 16);
+      const Y = (db: number) => h - pad - ((Math.max(db, -45) + 45) / 75) * (h - pad - 22);
+      el('line', { x1: 8, x2: w - 8, y1: h - pad, y2: h - pad, stroke: INK }, svg);
+      for (let k = 0; k <= 4; k++) {
+        if (phone && k % 2) continue;
+        text(svg, X(k * 1000), h - 8, `${k} kHz`, { 'text-anchor': k ? (k === 4 ? 'end' : 'middle') : 'start' });
       }
-      ctx2.fillStyle = '#1d1d1f'; ctx2.textAlign = 'center';
-      fm.forEach((F, i) => ctx2.fillText(`F${i + 1}`, X(F), 12));
+      let top = -1e9;
+      for (let i = 0; i <= 200; i++) top = Math.max(top, envelopeDb((i / 200) * fmax, fm));
+      const env = (f: number) => envelopeDb(f, fm) - top + 28;
+      const fs = Array.from({ length: 301 }, (_, i) => (i / 300) * fmax);
+      el('path', { d: path(fs.map(X), fs.map((f) => Y(env(f)))), fill: 'none', stroke: INK, 'stroke-opacity': 0.35, 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }, svg);
+      if (src === 'pulse') {
+        const g = el('g', { stroke: INK, 'stroke-width': 2, 'stroke-linecap': 'round' }, svg);
+        for (let f = f0; f < fmax; f += f0) el('line', { x1: X(f), x2: X(f), y1: h - pad, y2: Y(env(f)) }, g);
+      } else {
+        const ns = Array.from({ length: 401 }, (_, i) => i);
+        const n = (i: number) => env((i / 400) * fmax) - 6 + 6 * Math.sin(i * 12.9898) * Math.sin(i * 78.233);
+        el('path', { d: path(ns.map((i) => X((i / 400) * fmax)), ns.map((i) => Y(n(i)))), fill: 'none', stroke: INK, 'stroke-width': 1 }, svg);
+      }
+      fm.forEach((F, i) => text(svg, X(F), 13, `F${i + 1}`, { 'text-anchor': 'middle', fill: INK, 'font-size': 12 }));
     };
     const build = () => {
       if (!ac || !nodes) return;
@@ -71,7 +75,8 @@ import { VOWELS } from './formants';
     fig.querySelectorAll<HTMLButtonElement>('[data-v]').forEach((b) => b.addEventListener('click', () => { vowel = b.dataset.v!; fig.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x === b)); build(); draw(); }));
     fig.querySelectorAll<HTMLButtonElement>('[data-src]').forEach((b) => b.addEventListener('click', () => { src = b.dataset.src!; fig.querySelectorAll('[data-src]').forEach((x) => x.classList.toggle('on', x === b)); if (ac) { stop(); start(); } draw(); }));
     range.addEventListener('input', () => { f0 = +range.value; out.textContent = `${f0} Hz`; build(); draw(); });
-    new ResizeObserver(draw).observe(cv); draw();
+    let lw = -1;
+    new ResizeObserver(() => { if (host.clientWidth !== lw) { lw = host.clientWidth; draw(); } }).observe(host);
   });
 </script>
 <style>
@@ -87,7 +92,6 @@ import { VOWELS } from './formants';
   .sl { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink); }
   .sl input { flex: 1; accent-color: #1d1d1f; min-width: 0; }
   .sl output { min-width: 64px; text-align: right; color: var(--ink-2); }
-  canvas { width: 100%; height: 240px; display: block; }
+  .plot { width: 100%; }
   figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 600px) { canvas { height: 200px; } }
 </style>

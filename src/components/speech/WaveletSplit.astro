@@ -1,0 +1,115 @@
+---
+/**
+ * The wavelet filter bank on 40 ms of a vowel. Top: what each band passes (magnitude response,
+ * 0–4 kHz). Below: the input and the four bands; each dot is one coefficient, the faint line
+ * is the band at full rate. A band half as wide gets half as many samples, so the total stays
+ * 320. Drawn as SVG at the box's real size. Data: visuals.json → wavelet (make_visuals.py).
+ */
+interface Props { data: unknown; caption?: string }
+const { data, caption } = Astro.props;
+---
+<figure class="rv wsplit">
+  <div class="card panel dots white">
+    <div class="plot" data-wsplit={JSON.stringify(data)} role="img"
+      aria-label="Frequency responses of the four wavelet bands and the coefficients of each band"></div>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, text, canvas, path, mount, INK, LINE, SANS } from './svg';
+
+  interface Data {
+    nodes: Record<string, number[]>;
+    samples: Record<string, { step: number; v: number[] }>;
+    resp: Record<string, number[]>;
+    f: number[];
+  }
+
+  const ROWS = [
+    { k: 'x', name: 'x', band: 'input', chain: '320 samples' },
+    { k: 'd1', name: 'd1', band: '2–4 kHz', chain: 'HP↓2 · 160' },
+    { k: 'd2', name: 'd2', band: '1–2 kHz', chain: 'LP↓2 HP↓2 · 80' },
+    { k: 'd3', name: 'd3', band: '0.5–1 kHz', chain: 'LP↓2 LP↓2 HP↓2 · 40' },
+    { k: 'a3', name: 'a3', band: '0–0.5 kHz', chain: 'LP↓2 ×3 · 40' },
+  ];
+  const BANDS: [string, number, number][] = [['a3', 0, 0.5], ['d3', 0.5, 1], ['d2', 1, 2], ['d1', 2, 4]];
+
+  function draw(host: HTMLElement, d: Data) {
+    const w0 = Math.max(240, host.clientWidth);
+    const phone = w0 < 520;
+    const gut = phone ? 0 : 176;
+    const respH = phone ? 120 : 130;
+    const rowH = phone ? 64 : 50;
+    const top = respH + 34;
+    const { svg, w } = canvas(host, top + rowH * ROWS.length, '');
+    const x0 = gut + 8, x1 = w - 6;
+
+    // 1. responses: dB over 0–4 kHz
+    const F = (f: number) => x0 + (f / 4) * (x1 - x0);
+    const yT = 22, yB = respH - 4;
+    // linear gain 0…1 from the dB responses; the −6 dB crossings are the band edges
+    const Y = (v: number) => yB - (Math.min(1.05, 10 ** (v / 20)) / 1.05) * (yB - yT);
+    if (!phone) {
+      text(svg, 0, yT + 12, 'What each band', { fill: INK, 'font-family': SANS, 'font-size': 13, 'font-weight': 500 });
+      text(svg, 0, yT + 29, 'passes: gain from');
+      text(svg, 0, yT + 44, '0 (bottom) to 1');
+    }
+    el('line', { x1: x0, x2: x1, y1: yB, y2: yB, stroke: LINE }, svg);
+    for (const t of [0, 0.5, 1, 2, 3, 4]) {
+      el('line', { x1: F(t), x2: F(t), y1: yB, y2: yB + 4, stroke: LINE }, svg);
+      if (!(phone && t === 3)) text(svg, F(t), yB + 16, String(t), { 'text-anchor': 'middle' });
+    }
+    text(svg, x1, yB + 30, 'kHz', { 'text-anchor': 'end' });
+    BANDS.forEach(([k, lo, hi], j) => {
+      const xs = d.f.map(F), ys = d.resp[k].map(Y);
+      const area = `${path(xs, ys)}L${x1} ${yB}L${x0} ${yB}Z`;
+      el('path', { d: area, fill: INK, 'fill-opacity': j % 2 ? 0.05 : 0.11, stroke: 'none' }, svg);
+      el('path', { d: path(xs, ys), fill: 'none', stroke: INK, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }, svg);
+      text(svg, F((lo + hi) / 2), yT - 8, k, { 'text-anchor': 'middle', fill: INK, 'font-size': 12 });
+    });
+
+    // 2. rows: band at full rate (faint) and its own samples (dots)
+    const n = d.nodes.x.length;
+    const T = (i: number) => x0 + (i / n) * (x1 - x0);
+    ROWS.forEach((r, j) => {
+      const yTop = top + j * rowH;
+      const lab = phone ? 16 : 0;
+      const mid = yTop + lab + (rowH - lab) / 2, amp = (rowH - lab) / 2 - 5;
+      if (phone) {
+        text(svg, 0, yTop + 12, r.name, { fill: INK, 'font-size': 12 });
+        text(svg, 26, yTop + 12, `${r.band} · ${r.chain}`);
+      } else {
+        text(svg, 0, mid - 3, `${r.name}  ${r.band}`, { fill: INK, 'font-size': 12 });
+        text(svg, 0, mid + 12, r.chain);
+      }
+      el('line', { x1: x0, x2: x1, y1: mid, y2: mid, stroke: LINE }, svg);
+      const v = d.nodes[r.k];
+      const peak = Math.max(...v.map(Math.abs)) || 1;
+      const s = d.samples[r.k];
+      el('path', {
+        d: path(v.map((_, i) => T(i + 0.5)), v.map((u) => mid - (u / peak) * amp)),
+        fill: 'none', stroke: INK, 'stroke-width': s ? 1.2 : 1.8, 'stroke-opacity': s ? 0.3 : 1,
+      }, svg);
+      if (!s) return;
+      const g = el('g', { fill: INK, stroke: INK, 'stroke-width': 1 }, svg);
+      const dense = (x1 - x0) / s.v.length < 4;
+      s.v.forEach((u, i) => {
+        const cx = T((i + 0.5) * s.step), cy = mid - u * amp;
+        if (!dense) el('line', { x1: cx, x2: cx, y1: mid, y2: cy, 'stroke-opacity': 0.5 }, g);
+        el('circle', { cx, cy, r: dense ? 1.3 : 2, stroke: 'none' }, g);
+      });
+    });
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-wsplit]').forEach((host) => {
+    const d = JSON.parse(host.dataset.wsplit!) as Data;
+    mount(host, () => draw(host, d));
+  });
+</script>
+<style>
+  .wsplit { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 28px; padding: 24px; }
+  .plot { width: 100%; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) { .card { padding: 16px; } }
+</style>

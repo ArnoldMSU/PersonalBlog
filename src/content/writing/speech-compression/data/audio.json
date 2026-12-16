@@ -2451,61 +2451,48 @@
  },
  "swap": {
   "orig": "/audio/speech-compression/swap-orig.wav",
-  "origImg": "/img/speech-compression/swap-orig.png",
   "items": [
    {
     "id": "residual",
     "label": "Real source",
     "note": "the residual e[n] itself",
     "src": "/audio/speech-compression/swap-residual-src.wav",
-    "out": "/audio/speech-compression/swap-residual-out.wav",
-    "srcImg": "/img/speech-compression/swap-residual-src.png",
-    "outImg": "/img/speech-compression/swap-residual-out.png"
+    "out": "/audio/speech-compression/swap-residual-out.wav"
    },
    {
     "id": "pulses",
     "label": "Pulses or noise",
     "note": "the vocoder's guess, 0 extra bits",
     "src": "/audio/speech-compression/swap-pulses-src.wav",
-    "out": "/audio/speech-compression/swap-pulses-out.wav",
-    "srcImg": "/img/speech-compression/swap-pulses-src.png",
-    "outImg": "/img/speech-compression/swap-pulses-out.png"
+    "out": "/audio/speech-compression/swap-pulses-out.wav"
    },
    {
     "id": "noise",
     "label": "Noise only",
     "note": "a whisper",
     "src": "/audio/speech-compression/swap-noise-src.wav",
-    "out": "/audio/speech-compression/swap-noise-out.wav",
-    "srcImg": "/img/speech-compression/swap-noise-src.png",
-    "outImg": "/img/speech-compression/swap-noise-out.png"
+    "out": "/audio/speech-compression/swap-noise-out.wav"
    },
    {
     "id": "robot",
     "label": "Fixed pitch",
     "note": "pulses at 110 Hz",
     "src": "/audio/speech-compression/swap-robot-src.wav",
-    "out": "/audio/speech-compression/swap-robot-out.wav",
-    "srcImg": "/img/speech-compression/swap-robot-src.png",
-    "outImg": "/img/speech-compression/swap-robot-out.png"
+    "out": "/audio/speech-compression/swap-robot-out.wav"
    },
    {
     "id": "chord",
     "label": "Chord",
     "note": "three sawtooth notes",
     "src": "/audio/speech-compression/swap-chord-src.wav",
-    "out": "/audio/speech-compression/swap-chord-out.wav",
-    "srcImg": "/img/speech-compression/swap-chord-src.png",
-    "outImg": "/img/speech-compression/swap-chord-out.png"
+    "out": "/audio/speech-compression/swap-chord-out.wav"
    },
    {
     "id": "melody",
     "label": "Melody",
     "note": "a bowed-string line",
     "src": "/audio/speech-compression/swap-melody-src.wav",
-    "out": "/audio/speech-compression/swap-melody-out.wav",
-    "srcImg": "/img/speech-compression/swap-melody-src.png",
-    "outImg": "/img/speech-compression/swap-melody-out.png"
+    "out": "/audio/speech-compression/swap-melody-out.wav"
    }
   ]
  },

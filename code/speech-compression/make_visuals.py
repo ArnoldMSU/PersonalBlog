@@ -1,0 +1,252 @@
+"""Data for the explanatory figures of the write-up: the wavelet split, the quantizer
+close-up, one transform frame per coder, and every spectrogram as a grid of numbers that
+the page draws as SVG (no images).
+
+    python make_visuals.py        # after make_assets.py and make_coders.py; ~20 s
+
+Writes src/content/writing/speech-compression/data/visuals.json and the spectrogram
+grids to public/data/speech-compression/spec-*.json.
+"""
+
+import base64
+import json
+
+import numpy as np
+import pywt
+import soundfile as sf
+from scipy.signal import stft
+
+from make_assets import DATA, ROOT, SR, load, r, voiced_window, transform
+from make_coders import dct_lpc_codec
+
+SPEC = ROOT / "public" / "data" / "speech-compression"
+AUDIO = ROOT / "public"
+
+
+# --------------------------------------------------------------------------------------
+# Spectrograms as numbers
+# --------------------------------------------------------------------------------------
+def cell(S, fi, ti, a, b):
+    """Mean of grid cell (a, b): rows fi[a]…fi[a+1], columns ti[b]…ti[b+1]."""
+    rows = slice(fi[a], max(fi[a + 1], fi[a] + 1))
+    cols = slice(ti[b], max(ti[b + 1], ti[b] + 1))
+    return S[rows, cols].mean()
+
+
+def spec_grid(x, rate, fmax, cols, rows, floor=60.0, hop_ms=10):
+    """Log-magnitude STFT on a cols × rows grid, 0 (silent) … 255 (loudest), low rows =
+    low frequencies. Sent as base64 bytes, drawn as SVG rectangles by the page."""
+    hop = int(rate * hop_ms / 1000)
+    n = 4 * hop if rate <= 8000 else 2 * 256
+    f, _, Z = stft(x, rate, nperseg=n, noverlap=n - hop)
+    S = 20 * np.log10(np.abs(Z[f <= fmax]) + 1e-7)
+    S = np.clip((S - (S.max() - floor)) / floor, 0, 1) ** 1.3
+    # resample to the grid by block averaging
+    fi = np.linspace(0, S.shape[0], rows + 1).astype(int)
+    ti = np.linspace(0, S.shape[1], cols + 1).astype(int)
+    G = np.array(
+        [
+            [cell(S, fi, ti, a, b) for b in range(cols)]
+            for a in range(rows)
+        ]
+    )
+    v = (255 * G).astype(np.uint8)
+    return {
+        "cols": cols,
+        "rows": rows,
+        "fmax": fmax,
+        "seconds": round(len(x) / rate, 3),
+        "v": base64.b64encode(v.tobytes()).decode(),
+    }
+
+
+def write_spec(name, x, rate, fmax, cols, rows, floor=60.0):
+    SPEC.mkdir(parents=True, exist_ok=True)
+    grid = spec_grid(x, rate, fmax, cols, rows, floor)
+    (SPEC / f"spec-{name}.json").write_text(json.dumps(grid))
+    return f"/data/speech-compression/spec-{name}.json"
+
+
+def wav(url):
+    x, rate = sf.read(AUDIO / url.lstrip("/"))
+    return x, rate
+
+
+def spectrograms():
+    audio = json.loads((DATA / "audio.json").read_text())
+    spec = json.loads((DATA / "spectrogram.json").read_text())
+    out = {}
+    x, rate = wav(spec["audio"])
+    out["sentence"] = write_spec("sentence", x, rate, rate / 2, 420, 110, floor=70)
+    swap = {}
+    x, rate = wav(audio["swap"]["orig"])
+    swap["orig"] = write_spec("swap-orig", x, rate, 4000, 300, 56)
+    for it in audio["swap"]["items"]:
+        for side in ("src", "out"):
+            y, rate = wav(it[side])
+            key = f"{it['id']}-{side}"
+            swap[key] = write_spec(f"swap-{key}", y, rate, 4000, 300, 56)
+    out["swap"] = swap
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Wavelet split
+# --------------------------------------------------------------------------------------
+def wavelet_split():
+    """A 40 ms piece of a vowel split by three levels of the db5 filter bank: every node's
+    signal at full rate (for the eye), its own samples (the decimated coefficients), and
+    the magnitude response of the four final bands."""
+    x = load("en-male")
+    w0 = voiced_window(x) // 8 * 8
+    n = 2048
+    seg = x[w0 - 512 : w0 - 512 + n]
+    coeffs = pywt.wavedec(seg, "db5", level=3, mode="periodization")
+    names = ["a3", "d3", "d2", "d1"]
+
+    def alone(j):
+        c = [np.zeros_like(cc) for cc in coeffs]
+        c[j] = coeffs[j]
+        return pywt.waverec(c, "db5", mode="periodization")
+
+    full = {nm: alone(j) for j, nm in enumerate(names)}
+    full["a2"] = full["a3"] + full["d3"]
+    full["a1"] = full["a2"] + full["d2"]
+    win = slice(512, 512 + 320)  # 40 ms at 8 kHz
+    peak = np.abs(seg[win]).max()
+    nodes = {"x": r(seg[win] / peak, 3)}
+    for k, v in full.items():
+        nodes[k] = r(v[win] / peak, 3)
+    # the decimated samples of the four bands inside the window
+    samples = {}
+    for j, nm in enumerate(names):
+        step = [8, 8, 4, 2][j]
+        c = coeffs[j]
+        lo = 512 // step
+        cnt = 320 // step
+        v = c[lo : lo + cnt]
+        samples[nm] = {"step": step, "v": r(v / (np.abs(v).max() + 1e-9), 3)}
+    # band responses: reconstruct an impulse placed in each band
+    resp = {}
+    N = 1024
+    for j, nm in enumerate(names):
+        acc = np.zeros(N // 2 + 1)
+        # average over phases: the bank is periodically time-varying
+        for shift in range(4):
+            imp = np.zeros(N)
+            imp[N // 2 + shift] = 1.0
+            c = pywt.wavedec(imp, "db5", level=3, mode="periodization")
+            c = [cc if i == j else np.zeros_like(cc) for i, cc in enumerate(c)]
+            acc += np.abs(np.fft.rfft(pywt.waverec(c, "db5", mode="periodization"))) ** 2
+        db = 10 * np.log10(acc / acc.max() + 1e-9)
+        resp[nm] = r(np.maximum(db[::4], -60), 1)
+    f = r(np.linspace(0, 4, len(resp["a3"])), 3)
+    return {"nodes": nodes, "samples": samples, "resp": resp, "f": f}
+
+
+# --------------------------------------------------------------------------------------
+# Quantizer close-up
+# --------------------------------------------------------------------------------------
+def quantizer_piece():
+    """Raw samples the page quantizes live: the lowest wavelet band (smooth) and the
+    top band (rough), 60 samples each, from the same vowel."""
+    x = load("en-male")
+    w0 = voiced_window(x)
+    c = pywt.wavedec(x[: len(x) // 64 * 64], "db5", level=3, mode="periodization")
+    low = c[0][w0 // 8 : w0 // 8 + 60]
+    full = x[w0 : w0 + 60]
+    high = c[3][w0 // 2 : w0 // 2 + 60]
+    return {"low": r(low, 4), "full": r(full, 4), "high": r(high, 4)}
+
+
+# --------------------------------------------------------------------------------------
+# One transform frame per coder
+# --------------------------------------------------------------------------------------
+def db(v):
+    return 20 * np.log10(np.abs(v) + 1e-9)
+
+
+def smooth(v, k=5):
+    return np.convolve(v, np.ones(k) / k, mode="same")
+
+
+def transform_frames():
+    x = load("en-male")
+    w0 = voiced_window(x)
+    # an unvoiced frame: the one with the highest share of energy above 2 kHz
+    N = 160
+    out = {}
+    mdct = transform(16)
+    res = mdct(x, SR)
+    st = mdct.stages[0]
+    win, C = st.mdct_mats()
+    count = len(res.streams["band_db"])
+    xp = np.pad(x, (N, N * count - len(x)))
+    frames = [(w0 + 120) // N + 1]
+    hi = [
+        np.sum(np.abs(C @ (win * xp[i * N : i * N + 2 * N]))[80:] ** 2)
+        / (np.sum((C @ (win * xp[i * N : i * N + 2 * N])) ** 2) + 1e-12)
+        * (np.sum(xp[i * N : i * N + 2 * N] ** 2) > 1e-3)
+        for i in range(count)
+    ]
+    frames.append(int(np.argmax(hi)))
+    mrows = []
+    for f in frames:
+        X = C @ (win * xp[f * N : f * N + 2 * N])
+        q = res.streams["shape"][f]
+        e_db = res.streams["band_db"][f]
+        widths = np.diff(st.edges)
+        bits = st.alloc(e_db, widths, st.budget(SR))
+        level = np.repeat(e_db, widths)
+        err = np.where(np.repeat(bits, widths) == 0, X, X - q)
+        mrows.append(
+            {
+                "X": r(db(X), 1),
+                "Xq": r(db(q), 1),
+                "level": r(level, 1),
+                "noise": r(10 * np.log10(smooth(err**2, 7) + 1e-18), 1),
+                "bits": [int(b) for b in np.repeat(bits, widths)],
+                "edges": list(map(int, st.edges)),
+            }
+        )
+    out["mdct"] = mrows
+
+    codec = dct_lpc_codec(20)
+    res = codec(x, SR)
+    st = codec.stages[0]
+    win, C = st.mdct()
+    drows = []
+    for f in frames:
+        X = C @ (win * xp[f * N : f * N + 2 * N])
+        k = res.streams["k"][f]
+        g = float(np.ravel(res.streams["g"])[f])
+        E = st.envelope(k)
+        bits = st.alloc(E, st.budget(SR))
+        Xq = g * E * res.streams["u"][f]
+        err = np.where(bits == 0, X, X - Xq)
+        drows.append(
+            {
+                "X": r(db(X), 1),
+                "Xq": r(db(Xq), 1),
+                "level": r(db(g * E), 1),
+                "noise": r(10 * np.log10(smooth(err**2, 7) + 1e-18), 1),
+                "bits": [int(b) for b in bits],
+            }
+        )
+    out["dctlpc"] = drows
+    out["frames"] = ["voiced (vowel)", "unvoiced (/s/-like)"]
+    return out
+
+
+def main():
+    out = {
+        "spec": spectrograms(),
+        "wavelet": wavelet_split(),
+        "quant": quantizer_piece(),
+        "frames": transform_frames(),
+    }
+    (DATA / "visuals.json").write_text(json.dumps(out, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

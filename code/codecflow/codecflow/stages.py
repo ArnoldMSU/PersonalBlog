@@ -230,7 +230,8 @@ class Sync(Stage):
 # Waveform coders
 # --------------------------------------------------------------------------------------
 class PCM(Stage):
-    """Waveform coder: quantize every sample (e.g. Uniform(8) or MuLaw(8))."""
+    """Waveform coder: quantize every sample,
+    e.g. with Uniform(8) or MuLaw(8)."""
 
     def __init__(self, quant: Quantizer):
         self.quant = quant
@@ -760,14 +761,20 @@ class DCTLPC(Stage):
         budget = self.budget(ctx.rate)
         count = len(ctx["g"])
         y = np.zeros((count + 1) * N)
-        for i, (k, g, q) in enumerate(zip(ctx["k"], np.ravel(ctx["g"]), ctx["u"])):
+        gains = np.ravel(ctx["g"])
+        rows = zip(ctx["k"], gains, ctx["u"])
+        for i, (k, g, q) in enumerate(rows):
             E = self.envelope(k)
             bits = self.alloc(E, budget)
             U = q.copy()
             hole = bits == 0
-            U[hole] = rng.standard_normal(hole.sum()) * self.noise_fill
-            y[i * N : i * N + 2 * N] += win * (C.T @ (g * E * U))
-        ctx["signal"] = y[N : N + ctx["n_samples"]]
+            m = int(hole.sum())
+            noise = rng.standard_normal(m)
+            U[hole] = self.noise_fill * noise
+            frame = win * (C.T @ (g * E * U))
+            y[i * N : i * N + 2 * N] += frame
+        n = ctx["n_samples"]
+        ctx["signal"] = y[N : N + n]
 
 
 # --------------------------------------------------------------------------------------

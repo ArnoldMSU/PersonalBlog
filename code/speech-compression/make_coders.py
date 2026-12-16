@@ -31,10 +31,17 @@ LAR10 = LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2])  # 41 bits for 10 reflection coeffic
 # --------------------------------------------------------------------------------------
 # Codecs
 # --------------------------------------------------------------------------------------
-def wavelet_codec(bits=(5, 4, 4, 2), low="pcm") -> Codec:
+def wavelet_codec(
+    bits=(5, 4, 4, 2), low="pcm"
+) -> Codec:
     modes = (low, "pcm", "pcm", "pcm")
-    coder = AdaptiveDelta(bits=bits, modes=modes, scale_quant=LogUniform(5, 1e-4, 2.0))
-    return (Wavelet("db5", levels=3) >> coder).named("Wavelet + adaptive quantizer")
+    scale = LogUniform(5, 1e-4, 2.0)  # RMS
+    coder = AdaptiveDelta(
+        bits, modes=modes, scale_quant=scale
+    )
+    split = Wavelet("db5", levels=3)
+    name = "Wavelet + adaptive quantizer"
+    return (split >> coder).named(name)
 
 
 def dct_lpc_codec(kbps=20) -> Codec:
@@ -50,11 +57,12 @@ def dct_lpc_codec(kbps=20) -> Codec:
 
 
 def sigma_delta(x, order):
-    """One-bit sigma-delta, order 1 or 2: q = sign(state); the state integrates x − q."""
+    """One-bit sigma-delta. Order 1 is the scheme of Proposition 2: q = sign(x + u),
+    u += x − q. Order 2 puts two integrators in the loop: q = sign(u2)."""
     q, u1, u2 = np.empty_like(x), 0.0, 0.0
     for n, v in enumerate(x):
         if order == 1:
-            q[n] = 1.0 if u1 >= 0 else -1.0
+            q[n] = 1.0 if v + u1 >= 0 else -1.0
             u1 += v - q[n]
         else:
             q[n] = 1.0 if u2 >= 0 else -1.0
