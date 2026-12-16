@@ -3,7 +3,8 @@
 #
 # Fields:
 #   id        URL slug (lowercase, dashes)            required
-#   title, authors, year                               required
+#   title, authors, year                               required (authors in the paper's order)
+#   equalContribution  how many first authors share first authorship (the paper's * mark)
 #   venue     short label for the chip (CVPR, ECCV…)
 #   venueFull full name, shown on the detail page
 #   kind      conference | journal | chapter | thesis | preprint
@@ -41,6 +42,7 @@
 - id: integral-neural-networks
   title: Integral Neural Networks
   authors: [K. Solodskikh, A. Kurbanov, R. Aydarkhanov, I. Zhelavskaya, Y. Parfenov, D. Song, S. Lefkimmiatis]
+  equalContribution: 2
   year: 2023
   venue: CVPR
   venueFull: IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR 2023), pp. 16113–16122
@@ -64,6 +66,7 @@
 - id: equivalent-smooth-regularizer
   title: Towards Accurate Network Quantization with Equivalent Smooth Regularizer
   authors: [K. Solodskikh, V. Chikin, R. Aydarkhanov, D. Song, I. Zhelavskaya, J. Wei]
+  equalContribution: 3
   year: 2022
   venue: ECCV
   venueFull: European Conference on Computer Vision (ECCV 2022), LNCS, pp. 727–742
@@ -85,6 +88,7 @@
 - id: explicit-model-size-control
   title: Explicit Model Size Control and Relaxation via Smooth Regularization for Mixed-Precision Quantization
   authors: [V. Chikin, K. Solodskikh, I. Zhelavskaya]
+  equalContribution: 2
   year: 2022
   venue: ECCV
   venueFull: European Conference on Computer Vision (ECCV 2022), LNCS, pp. 1–16

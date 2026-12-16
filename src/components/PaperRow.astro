@@ -1,6 +1,6 @@
 ---
 import type { Paper } from '../lib/content';
-import { paperUrl } from '../lib/content';
+import { paperUrl, authorParts } from '../lib/content';
 interface Props { paper: Paper }
 const { paper } = Astro.props;
 const d = paper.data;
@@ -9,7 +9,7 @@ const d = paper.data;
   <span class="mono yr">{d.year}</span>
   <span class="bd">
     <span class="t">{d.title}</span>
-    <span class="au">{d.authors.join(', ')}</span>
+    <span class="au">{authorParts(d.authors, d.equalContribution).map(([a, , eq], i) => <>{i > 0 && ', '}{a}{eq && '*'}</>)}{d.equalContribution && <span class="eqn"> · *equal contribution</span>}</span>
   </span>
   <span class="tags">
     {d.venue && <span class="chip">{d.venue}</span>}
@@ -22,6 +22,7 @@ const d = paper.data;
   .yr { flex: 0 0 64px; font-size: 13px; color: var(--muted); }
   .bd { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
   .t { font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; }
+  .eqn { color: var(--muted); }
   .au { font-size: 14px; line-height: 1.4; color: var(--ink-2); }
   .tags { flex: 1 1 220px; display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .ar { font-size: 20px; }

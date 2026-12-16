@@ -51,6 +51,8 @@ const papers = defineCollection({
     id: z.string(),
     title: z.string(),
     authors: z.array(z.string()),
+    /** How many of the first authors share first authorship (equal contribution), as marked in the paper. */
+    equalContribution: z.number().int().min(2).optional(),
     year: z.number(),
     venue: z.string().optional(),
     venueFull: z.string().optional(),
