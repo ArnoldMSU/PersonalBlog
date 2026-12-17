@@ -26,6 +26,9 @@ def main():
     ap.add_argument('--gan-start', type=int, default=50000)
     ap.add_argument('--batch', type=int, default=64)
     ap.add_argument('--seg-frames', type=int, default=40)
+    ap.add_argument('--seg-schedule', default='',
+                    help='rollout curriculum "T:until_step,...,T_last", e.g. 2:2000,4:4000,8:6000,16:8000,32:10000,64. '
+                         'Short RNN rollouts first, then longer; overrides --seg-frames')
     ap.add_argument('--lr', type=float, default=4e-4)
     ap.add_argument('--vq', default='', help='envelope VQ state (prep_data.py); empty = unquantized')
     ap.add_argument('--workers', type=int, default=4)
@@ -51,7 +54,11 @@ def main():
         dec.load_state_dict(ck['dec']); disc.load_state_dict(ck['disc'])
         opt_g.load_state_dict(ck['opt_g']); opt_d.load_state_dict(ck['opt_d']); step = ck['step']
         for _ in range(step): sched.step()
-    seg = (a.seg_frames - 1) * enc.hop + enc.n
+    sched_T = [(int(t.split(':')[0]), int(t.split(':')[1]) if ':' in t else a.steps)
+               for t in a.seg_schedule.split(',')] if a.seg_schedule else [(a.seg_frames, a.steps)]
+    t_max = max(t for t, _ in sched_T)
+    seg_len = lambda T: (T - 1) * enc.hop + enc.n
+    seg = seg_len(t_max)
     ds = SegmentDataset(a.data, seg, items_per_epoch=a.steps * a.batch)
     dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers, drop_last=True,
                                      persistent_workers=a.workers > 0)
@@ -61,10 +68,14 @@ def main():
     t0, it = time.time(), iter(dl)
     while step < a.steps:
         x = next(it).to(dev, non_blocking=True)
+        T = next(t for t, until in sched_T if step < until)
+        if T < t_max:   # cut each long segment into short rollouts: same audio per batch, shorter BPTT
+            x = x.unfold(1, seg_len(T), T * enc.hop).reshape(-1, seg_len(T))
+        cur = seg_len(T)
         G, P, b = random.choice(PULSE_CONFIGS)
         p = enc(x, G, P, b)
         y, _ = dec(p)
-        y, x = y[:, :seg], x[:, :seg]
+        y, x = y[:, :cur], x[:, :cur]
         gan = step >= a.gan_start
         if gan:
             d_real, d_fake = disc(x), disc(y.detach())
@@ -82,7 +93,8 @@ def main():
             sps = a.log_every / (time.time() - t0); t0 = time.time()
             tb.add_scalar('loss/rec', loss_rec.item(), step); tb.add_scalar('speed/steps_per_s', sps, step)
             if gan: tb.add_scalar('loss/d', loss_d.item(), step)
-            print(f'step {step} rec {loss_rec.item():.4f} {"gan " if gan else ""}{sps:.2f} steps/s', flush=True)
+            tb.add_scalar('curriculum/rollout_frames', T, step)
+            print(f'step {step} T {T} rec {loss_rec.item():.4f} {"gan " if gan else ""}{sps:.2f} steps/s', flush=True)
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(dec=dec.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
                             opt_d=opt_d.state_dict(), step=step, size=a.size, vq=a.vq), out / 'last.pt')
