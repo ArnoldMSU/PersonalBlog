@@ -511,5 +511,104 @@
    "mean": 94.27,
    "std": 0.04
   }
+ },
+ "hold_cnn": {
+  "note": "Baselines with the blur's schedule on the MLP and CNN tasks: 5% warmup, peak held for half the run, then cosine; 4 values on held-out data (+0.4 past the edge for ResNet-18 SGDM), 3 test seeds, sample std. About $2.20 on Modal.",
+  "mnist": {
+   "sgdm_hold": {
+    "value": 0.05,
+    "test": [
+     98.24,
+     98.24,
+     98.39
+    ],
+    "mean": 98.29,
+    "std": 0.09
+   },
+   "sam_hold": {
+    "value": 0.05,
+    "test": [
+     98.42,
+     98.31,
+     98.34
+    ],
+    "mean": 98.36,
+    "std": 0.06
+   },
+   "adamw_hold": {
+    "value": 0.003,
+    "test": [
+     98.34,
+     98.34,
+     98.56
+    ],
+    "mean": 98.41,
+    "std": 0.13
+   }
+  },
+  "fmnist": {
+   "sgdm_hold": {
+    "value": 0.05,
+    "test": [
+     92.56,
+     93.01,
+     93.01
+    ],
+    "mean": 92.86,
+    "std": 0.26
+   },
+   "sam_hold": {
+    "value": 0.05,
+    "test": [
+     93.13,
+     92.91,
+     93.04
+    ],
+    "mean": 93.03,
+    "std": 0.11
+   },
+   "adamw_hold": {
+    "value": 0.003,
+    "test": [
+     92.95,
+     92.88,
+     92.55
+    ],
+    "mean": 92.79,
+    "std": 0.21
+   }
+  },
+  "cifar_resnet": {
+   "sgdm_hold": {
+    "value": 0.2,
+    "test": [
+     94.15,
+     94.29,
+     94.42
+    ],
+    "mean": 94.29,
+    "std": 0.14
+   },
+   "sam_hold": {
+    "value": 0.2,
+    "test": [
+     94.82,
+     94.85,
+     94.56
+    ],
+    "mean": 94.74,
+    "std": 0.16
+   },
+   "adamw_hold": {
+    "value": 0.01,
+    "test": [
+     94.09,
+     94.13,
+     94.09
+    ],
+    "mean": 94.1,
+    "std": 0.02
+   }
+  }
  }
 }

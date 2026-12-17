@@ -333,7 +333,8 @@ def run(task, method, value, seed, split):
 
         it = batches()
     opt, _ = make_opt(method, model.parameters(), value, wd, total)
-    sam = SAM(model.parameters(), opt) if method == "sam" else None
+    base = method.removesuffix("_sq").removesuffix("_hold")
+    sam = SAM(model.parameters(), opt) if base == "sam" else None
     amp = dict(device_type="cuda", dtype=torch.bfloat16, enabled=DEV == "cuda")
 
     def loss_of(x, y):

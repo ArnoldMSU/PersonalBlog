@@ -382,7 +382,7 @@ In code, with Adam's $\epsilon$, a floor on the size of tensors that start at ze
 <Gist>
 - Every method at its best setting, same tuning budget, three test seeds.
 - The blur is one method everywhere: per tensor, in Adam's direction.
-- It is best on a small ViT and on Fashion-MNIST and within 0.2 of the best elsewhere.
+- It is best on the ViT, close to AdamW on char-GPT, and competitive but not first on the MLP and CNNs, where SAM wins.
 </Gist>
 
 Each method picks four step sizes (for the blur, the peak $\ell$) on a held-out tenth of the training set and is retrained with three test seeds, with the same decay, $\beta = 0.9$ and batch size. On ResNet-18 weight decay was tuned for SGD with momentum, SAM and the blur. On the transformers AdamW and the blur got the same 5% warmup and schedule shapes, each keeping its better one. Details are in `experiments/bench_results.json`.
@@ -391,7 +391,7 @@ Each method picks four step sizes (for the blur, the peak $\ell$) on a held-out 
 
 In Fig. 8, on the ViT the blur reaches 83.10 ± 0.18 against 82.57 ± 0.53 for AdamW. On char-GPT AdamW is better, with a loss of 1.535 ± 0.002 against 1.542 ± 0.004.
 
-On the MLP and the convolutional networks the same method is first on Fashion-MNIST (92.95 ± 0.10), 0.09 behind AdamW on MNIST, and 0.17 behind SGD with momentum with tuned weight decay on ResNet-18, ahead of AdamW there by 0.56. All runs cost about $21 on Modal.
+On the MLP and the convolutional networks every baseline also got the blur's warmup and schedule, which helped all of them. There the blur is competitive but does not win: it is second on Fashion-MNIST (92.95 against 93.03 for SAM), level with SGD with momentum on ResNet-18 under the same schedule (94.27 against 94.29; 94.44 with tuned weight decay), and last on MNIST by 0.2. SAM is best on both convolutional networks, at about 1.6 times the cost per step. So the per-tensor blur pays off where blocks differ most, in transformers, as Proposition 5 suggests. All runs cost about $22 on Modal.
 
 ## Conclusion and next steps
 
