@@ -323,18 +323,21 @@ if (of === 'plane') {
 }
 
 if (of === 'blocks') {
-  // Prop. 7: one shared step length vs one step length per block, on a valley whose
-  // two blocks differ 1000 times in curvature
-  const A = 50;
-  const B = 0.05;
-  const s = 0.04;
+  // Prop. 7: one shared step length vs one step length per block, on a valley that is
+  // 100 times stiffer in block 1 (vertical) than in block 2 (horizontal)
+  const A = 100;
+  const B = 1;
+  const s = 0.12;
+  const N = 10;
+  const x0 = 1.1;
+  const y0 = 0.3;
   const run = (perBlock: boolean) => {
-    let [x, y] = [0.25, 1.1];
+    let [x, y] = [x0, y0];
     const xs = [x];
     const ys = [y];
-    for (let k = 0; k < 40; k++) {
-      const gx = A * x;
-      const gy = B * y;
+    for (let k = 0; k < N; k++) {
+      const gx = B * x;
+      const gy = A * y;
       if (perBlock) {
         x -= s * Math.sign(gx);
         y -= s * Math.sign(gy);
@@ -346,54 +349,53 @@ if (of === 'blocks') {
       xs.push(x);
       ys.push(y);
     }
-    // drawn as the mean of consecutive iterates, so the bounce across the valley does
-    // not hide the motion along it
-    const avg = (a: number[]) => a.slice(1).map((v, i) => (v + a[i]) / 2);
-    return { x: [xs[0], ...avg(xs)], y: [ys[0], ...avg(ys)] };
+    return { x: xs, y: ys };
   };
-  const ell = (c: number) => {
-    const t = lin(0, 2 * Math.PI, 200);
+  // closed level sets of L = (B x² + A y²) / 2
+  const ell = (r: number) => {
+    const t = lin(0, 2 * Math.PI, 240);
     return {
-      x: t.map((u) => Math.sqrt((2 * c) / A) * Math.cos(u)),
-      y: t.map((u) => Math.sqrt((2 * c) / B) * Math.sin(u)),
+      x: t.map((u) => r * Math.cos(u)),
+      y: t.map((u) => r * Math.sqrt(B / A) * Math.sin(u)),
       width: 1,
       opacity: 0.25,
     };
   };
-  const levels = [0.005, 0.015, 0.03].map(ell);
-  const panel = (perBlock: boolean, title: string, sub: string) => {
+  const levels = [0.3, 0.6, 0.9, 1.2].map(ell);
+  const panel = (perBlock: boolean, title: string, sub: string, note: string) => {
     const p = run(perBlock);
-    const end = { x: p.x[p.x.length - 1], y: p.y[p.y.length - 1] };
+    const end = { x: p.x[N], y: p.y[N] };
     return {
       title,
       sub,
       spec: {
-        x: [-0.3, 0.3] as [number, number],
-        y: [-0.25, 1.25] as [number, number],
-        aspect: 1.3,
-        aspectPhone: 1.3,
-        ref: { x: 0 },
-        series: [...levels, { ...p, accent: true, width: 1.6 }],
+        x: [-1.3, 1.3] as [number, number],
+        y: [-0.15, 0.35] as [number, number],
+        aspect: 1.5,
+        aspectPhone: 1.7,
+        xAxis: { label: 'block 2 (flat) →' },
+        yAxis: { label: '↑ block 1 (stiff)' },
+        series: [...levels, { ...p, accent: true, width: 1.6, sharp: true }],
         points: [
-          { x: 0.25, y: 1.1, r: 3 },
-          { ...end, r: 4, accent: true },
+          { x: x0, y: y0, r: 3 },
           { x: 0, y: 0, r: 2.5 },
+          { ...end, r: 4, accent: true },
         ],
         labels: [
-          { x: 0, y: 0, text: 'min', kind: 'tag' as const, prefer: 'below' as const },
+          { x: x0, y: y0, text: 'start', kind: 'tag' as const, prefer: 'right' as const },
+          { ...end, text: note, accent: true, prefer: 'above' as const },
         ],
       },
     };
   };
   panels = [
-    panel(false, 'One blur for all', 'step ‖Δx‖ = s'),
-    panel(true, 'One blur per block', 'step ‖Δx_b‖ = s in each block'),
+    panel(false, 'One blur for all', 'shared step: ‖Δx‖ = s', `stuck after ${N} steps`),
+    panel(true, 'One blur per block', 'step per block: ‖Δx_b‖ = s', `at the min`),
   ];
   caption = [
-    'Proposition 7 at a glance — 40 steps of length s on a valley 1000 times stiffer',
-    'across than along. A shared step spends its length bouncing across the valley; a',
-    'step per block also moves along it and reaches the minimum (paths drawn as the',
-    'mean of consecutive steps).',
+    `Proposition 7 at a glance — ${N} steps of length s each: the shared step spends`,
+    'them zig-zagging across the stiff block, the per-block step walks the flat block',
+    'to the minimum.',
   ].join(' ');
 }
 ---
