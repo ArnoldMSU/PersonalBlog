@@ -78,8 +78,9 @@ const rows = tasks.map((t) => {
   </p>
   <figcaption class="cap">
     Fig. 10 — Four optimizers, each tuned on held-out data with the same budget of four
-    step sizes. The blur schedule is best on the MLP and the two convolutional networks,
-    clearly so on ResNet-18. AdamW is best on the two transformers.
+    step sizes, with weight decay fixed per task. The blur schedule is first on the MLP
+    and the two convolutional networks; on ResNet-18 its lead goes away once decay is
+    tuned too (Fig. 11). AdamW is best on the two transformers.
   </figcaption>
 </figure>
 

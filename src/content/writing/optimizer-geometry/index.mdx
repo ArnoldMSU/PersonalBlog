@@ -11,7 +11,7 @@ coverAlt: 'A wireframe surface that morphs a rippled loss in front into a smooth
 tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 ---
 
-import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig, BenchFig, Glance } from '../../../components/optgeo';
+import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig, BenchFig, WdFig, Glance } from '../../../components/optgeo';
 
 <p class="lead">Drop two balls on the same bumpy loss. The one without momentum stops in the first small dent. The one with momentum rolls to the bottom. The usual explanation is inertia. There is a more geometric one: the balls roll on two different surfaces, and the surface of the second ball is the loss seen through a blur that sharpens as the ball slows down.</p>
 
@@ -352,7 +352,8 @@ Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however
 - Standard training sets $\ell$ only indirectly, through learning rate, momentum and gradient size.
 - A step of fixed length makes $\ell$ a schedule we choose.
 - On the loss of Fig. 4, shrinking $\ell$ from 2 to 0 takes 91% of starts to the global minimum, against 27% for heavy ball.
-- With every method tuned on held-out data, it is best on an MLP and two convolutional networks (clearly so on ResNet-18 for CIFAR-10), while AdamW wins on two small transformers.
+- With every method tuned on held-out data, it is first on an MLP and two convolutional networks, while AdamW wins on two small transformers. Most gaps are within the seed spread.
+- On ResNet-18 its lead over SGD with momentum disappears once weight decay is tuned too: both reach 94.4%, and the schedule needs a quarter of the decay.
 </Gist>
 
 Heavy ball's blur length $\ell \approx s/(1-\beta)$ follows the step length $s$, and $s$ follows the gradients. A learning-rate schedule therefore controls the blur only loosely. To control it exactly, we fix the step length.
@@ -374,11 +375,15 @@ The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 
 
 <ScheduleFig />
 
-One small network for 8 epochs cannot separate the two methods, so we ran a larger test against SGD with momentum, AdamW and SAM.[^sam] Each method gets the same budget: four values of its step size (for the schedule, $\ell_0$), tried on a tenth of the training set held out, with the grid shifted until the best value had a worse one on each side. The chosen value is then retrained on the full training set with three seeds. All methods share the cosine decay, $\beta = 0.9$ and the batch size. Weight decay is fixed per task and not tuned: $5\cdot10^{-4}$ on Fashion-MNIST and CIFAR-10, none on MNIST and char-GPT. SGD with momentum, SAM and the schedule add it to the gradient as an $L^2$ term; for the schedule this term is inside $v$, so it is normalized with the rest of the step. AdamW uses its own decoupled decay of 0.05. Weight decay therefore cannot explain the schedule's results on its own: on MNIST, with no decay at all, it is still first, and on char-GPT it is ahead of SGD with momentum.
+One small network for 8 epochs cannot separate the two methods, so we ran a larger test against SGD with momentum, AdamW and SAM.[^sam] Each method gets the same budget: four values of its step size (for the schedule, $\ell_0$), tried on a tenth of the training set held out, with the grid shifted until the best value had a worse one on each side. The chosen value is then retrained on the full training set with three seeds. All methods share the cosine decay, $\beta = 0.9$ and the batch size. Weight decay is fixed per task and not tuned here (Fig. 11 tunes it on ResNet-18): $5\cdot10^{-4}$ on Fashion-MNIST and CIFAR-10, none on MNIST and char-GPT. SGD with momentum, SAM and the schedule add it to the gradient as an $L^2$ term; for the schedule this term is inside $v$, so it is normalized with the rest of the step. AdamW uses its own decoupled decay of 0.05. Weight decay therefore cannot explain the schedule's results on its own: on MNIST, with no decay at all, it is still first, and on char-GPT it is ahead of SGD with momentum.
 
 <BenchFig />
 
-Fig. 10 shows test accuracy (for char-GPT, validation loss in nats per character) as mean ± standard deviation over three seeds. On the MLP and the two convolutional networks the schedule comes first. Only on ResNet-18 is the gap over SGD with momentum clear, 0.5 points against a spread of about 0.15; the other gaps are within one or two standard deviations. On the two transformers AdamW wins, and the schedule is second on char-GPT and third on the ViT. So a fixed step length with a shrinking blur competes with tuned SGD with momentum and SAM on convolutional networks, at the cost of one plain momentum step (SAM needs two gradients). It does not replace Adam's per-coordinate scaling on transformers, which fits Fig. 8: Adam follows a different surface, with swirl. All runs took 2.7 GPU-hours.
+Fig. 10 shows test accuracy (for char-GPT, validation loss in nats per character) as mean ± standard deviation over three seeds. On the MLP and the two convolutional networks the schedule comes first. On ResNet-18 the gap over SGD with momentum looks clear, 0.5 points against a spread of about 0.15, but it comes from the fixed weight decay, as Fig. 11 shows. The other gaps are within one or two standard deviations. On the two transformers AdamW wins, and the schedule is second on char-GPT and third on the ViT. So a fixed step length with a shrinking blur competes with tuned SGD with momentum and SAM on convolutional networks, at the cost of one plain momentum step (SAM needs two gradients). It does not replace Adam's per-coordinate scaling on transformers, which fits Fig. 8: Adam follows a different surface, with swirl. The main grid took 2.7 GPU-hours.
+
+Weight decay can change this ranking, so on ResNet-18 we tuned it as well, on the same held-out split, for SGD with momentum, SAM and the schedule, each at its chosen step size. SGD with momentum gains the most from stronger decay: at $2\cdot10^{-3}$ it reaches 94.44 ± 0.19, level with the schedule's 94.39 ± 0.15 at $5\cdot10^{-4}$. SAM stays near 94.2. With no decay at all the schedule is 0.6 points ahead, 92.35 against 91.76. So on ResNet-18 the schedule matches tuned SGD with momentum rather than beating it, and it gets there with a quarter of the weight decay.
+
+<WdFig />
 
 The code is in `experiments/ball.py`, `experiments/mlp.py` and `experiments/bench.py`, with the results in `experiments/bench_results.json`.
 
@@ -484,7 +489,7 @@ The egg crate of Fig. 5 has $\lVert\xi\rVert = 6$. At $\ell = 0.4$ its amplitude
 - The direct schedule was tested on five small tasks with three seeds each. Larger models and longer runs are next.
 </Gist>
 
-The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on five small tasks with three seeds each. Whether its lead on ResNet-18 holds for larger models and longer runs is the next experiment.
+The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on five small tasks with three seeds each. On ResNet-18 it ties SGD with momentum once weight decay is tuned for both. Whether it keeps needing less decay on larger models and longer runs is the next experiment.
 
 [^poincare]: The Poincaré lemma: on a star-shaped open set every closed form is exact (M. Spivak, *Calculus on Manifolds*, 1965, Theorem 4-11). For 1-forms, which is our case, a simply connected domain is enough.
 [^hhd]: H. Bhatia, G. Norgard, V. Pascucci, P.-T. Bremer, [The Helmholtz-Hodge Decomposition: A Survey](https://doi.org/10.1109/TVCG.2012.316), IEEE TVCG, 2013.
