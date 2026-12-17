@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pilot on one GPU: fetch data, build the 8 kHz cache, train S for ~2 h, evaluate. Usage: bash speech-codec/scripts/pilot.sh
 set -euo pipefail
-ROOT=/mount/fs0/kirill/speech-codec
+ROOT=${DATA_ROOT:-data}
 cd "$(dirname "$0")/.."
 nvidia-smi --query-gpu=index,uuid,name,memory.used --format=csv
 pip install -q pesq || echo "pesq not installed, PESQ skipped"

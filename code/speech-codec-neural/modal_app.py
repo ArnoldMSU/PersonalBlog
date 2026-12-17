@@ -1,4 +1,4 @@
-"""Run the speech-codec pilot on Modal (used while TheStage is unavailable).
+"""Run the speech-codec pilot on Modal .
 
   modal run modal_app.py::prep                 # CPU: fetch LibriTTS-R (CC BY 4.0), build 8 kHz cache  (~1 h, ~$1)
   modal run modal_app.py::pilot                # 1x RTX PRO 6000: S model, rollout curriculum, eval   (<= 3 h, <= $10)

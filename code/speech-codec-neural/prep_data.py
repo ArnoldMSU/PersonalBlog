@@ -5,7 +5,7 @@ from codec.dsp import DCTLPCEncoder, band_envelope
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--src', nargs='+', required=True)
-ap.add_argument('--out', required=True, help='e.g. /mount/fs0/kirill/speech-codec/data/train_8k.npy')
+ap.add_argument('--out', required=True, help='e.g. data/train_8k.npy')
 ap.add_argument('--fs', type=int, default=8000)
 ap.add_argument('--vq-frames', type=int, default=200000)
 a = ap.parse_args()

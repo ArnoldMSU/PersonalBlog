@@ -1,5 +1,4 @@
-"""Classical half of the codec, batched in PyTorch (port of garch-speech-codec
-`build_lpc_dct_codec`, branch wavelet_dct_codec_dev).
+"""Classical half of the codec, batched in PyTorch (port of our 2023 DCT-LPC codec).
 
 Per 40 ms frame (N=320 at 8 kHz, hop 300):
   energy  : frame peak, 6-bit codebook 0.4/k            (6 bit)

@@ -1,13 +1,11 @@
-"""NumPy port of the DSP half of the 2023 'lpcdct' codec (garch-speech-codec,
-branch wavelet_dct_codec_dev, build_lpc_dct_codec + run_lpcdct_codec --no-rnn).
+"""NumPy port of the DSP half of the 2023 'lpcdct' codec (DSP only, no neural part).
 
 Frame 320 / hop 300 at 8 kHz, trapezoidal overlap-add.
 Per frame: peak energy (6 bit), 20-band |DCT| envelope (4 x VQ dim 5, 256 words
 = 32 bit, or unquantized), voicing (1 bit), ISPP pulses on voiced frames
 (G interleaved groups x P pulses x (b + ceil(log2(320/G))) bit), Gaussian noise
 on unvoiced frames. Decoder: x_hat = IDCT(E * DCT(u)), rescaled to the peak.
-The trained neural post-network (AIExcitationGenerator) is NOT included:
-its weights live only in lpcdct.pth.
+The neural post-network of the original codec is not included.
 """
 import numpy as np
 from scipy.fft import dct, idct

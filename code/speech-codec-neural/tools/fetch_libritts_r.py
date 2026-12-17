@@ -1,5 +1,5 @@
 """Download LibriTTS-R splits (CC BY 4.0) from the Hugging Face hub as parquet and write FLAC files.
-Usage: python tools/fetch_libritts_r.py --splits train.clean.360 dev.clean test.clean --out /mount/fs0/kirill/speech-codec/raw/libritts_r
+Usage: python tools/fetch_libritts_r.py --splits train.clean.360 dev.clean test.clean --out data/raw/libritts_r
 """
 import argparse, io, os
 from pathlib import Path
