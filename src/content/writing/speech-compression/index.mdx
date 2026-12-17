@@ -86,6 +86,7 @@ export const au = (f) => `/audio/speech-compression/${f}`;
 - Phone calls, voice messages and video calls all run through a speech codec.
 - The telephone sound has two causes: the band stops at 3.4 kHz, and the codec spends only 1 to 2 bits per sample.
 - Below about 16 kbps, every classic codec that sounds good models the vocal tract and its source.
+<GistSketch kind="band" slot="visual" />
 </Gist>
 
 Uncompressed telephone speech is 8000 samples of 16 bits a second, 128 kbps. A mobile call sends it in 6 to 13 kbps, a WebRTC call with Opus in 12 to 32.
@@ -127,20 +128,18 @@ Quality is PESQ[^pesq], a model of a listening test against the original, from 1
 - How much can the decoder fix afterwards, at no cost in bits?
 </InShort>
 
-**Short answers.** An encoder maps a signal $x$ to bits, a decoder maps the bits to $\hat x$, and the bitrate is counted from the bits.
+**Short answers: six ideas that carry the post.** Each one links speech coding to another field, and each is a rule for building a coder.
 
-- A voice is a source in the throat (vocal-fold pulses or air noise) filtered by the vocal tract.
-- The filter changes slowly and costs 30 bits per 20 ms; the source gets the rest of the bits.
-- Within a frame the bits go where the spectrum is loud, by a rule the decoder repeats, so the split is free.
-- A post-filter deepens the valleys between formants and harmonics, where noise is heard most. Also free.
+- **A voice is a filter driven by a source**, like any resonator in physics. The filter (the vocal tract) carries the words, the source carries the voice (Fig. 8 swaps them). So send the slow filter in 30 bits per 20 ms and spend the rest on the source.
+- **Divide by the envelope and you whiten the spectrum**, as in any prediction problem: what is left is the source. For a vowel that is a comb, and the cosine transform of a comb is a train of pulses, the same duality as a Fourier series. So send a few pulses.
+- **Bits follow the log of the envelope**: reverse water-filling from information theory. One slope decides where the noise goes, and the decoder repeats the rule, so the split costs nothing.
+- **Quantize against what the decoder has, not against the past input.** This is feedback, as in control: a closed loop never lets the error grow (Proposition 1).
+- **Overlap can be free.** Neighbouring MDCT frames alias with opposite signs and cancel, so smooth, overlapping windows cost no extra numbers.
+- **The decoder already knows a lot.** A post-filter built from the sent envelope and pitch hides noise between formants and harmonics, at no cost in bits.
 
 <CodecScheme caption="Fig. 2 — The codec built in this post. Orange: what is sent. The filter and the excitation are coded; the rebuild, post-filter and mastering use only what was sent." />
 
-**What is known and what we add.** Every stage is known and cited where it appears; the propositions are classic results. What we add:
-
-1. Every coder at the same bitrates, 8 and 16 kHz, next to AMR, AMR-WB and Opus, scored by PESQ, STOI and DNSMOS.
-2. One small coder from known pieces: MDCT divided by the LPC envelope, the rest sent as pulses, then an AMR-style post-filter.
-3. Each piece switched on alone, so its gain is measured.
+**What is known and what we add.** Every stage is known and cited where it appears. We add a rebuild with every coder at shared bitrates next to AMR, AMR-WB and Opus, one small coder from known pieces (MDCT, LPC envelope, pulses, post-filter), and the gain of each piece measured alone.
 
 All coders are written in a small PyTorch framework, `codecflow`: a codec is a chain of stages joined with `>>`, each with an encoder and a decoder half. The decoder sees only the quantized params a stage sends, so every bitrate is counted from what was sent:
 
@@ -243,19 +242,18 @@ The gain is $L/N$, the largest step between samples. A 200 Hz sine at 8 kHz has 
 ## Modelling the vocal tract
 
 <Gist>
-- Voice = source × filter: pulses or noise from the throat, shaped by the vocal tract.
-- Linear prediction finds the filter, and line spectral frequencies send it in 30 bits.
-- Dividing the spectrum by the filter leaves a comb, and the cosine transform of a comb is a few pulses: the source.
-- The MDCT avoids blocking noise, and the overlap of its windows costs no bits.
+- The filter models the vocal tract; the excitation models the source in the throat (pulses or noise).
+- In mathematics this is one line: speech = excitation filtered by $1/A(z)$.
+- Linear prediction finds $A$; line spectral frequencies send it in 30 bits; dividing by it leaves the excitation, sent as a few pulses.
 <TSourceFilter slot="visual" />
 </Gist>
 
 ### Source and filter
 
 <Gist>
-- Each speech sample is a linear prediction from the last $p$ samples, plus the scaled source.
-- In the z-domain $S = \frac{G}{A} E$: the harmonics of the source sample the envelope $1/|A|$.
-- The filter carries the words, and the source carries the voice.
+- Filter = vocal tract: a smooth envelope $1/|A|$ with peaks at the formants.
+- Excitation = source: a pulse train at the pitch, or noise.
+- $S(z) = \frac{G}{A(z)} E(z)$. The filter carries the words, the source carries the voice.
 <GistSketch kind="swap" slot="visual" />
 </Gist>
 
@@ -435,6 +433,7 @@ Alone, the pulse coder scores 0.2 to 0.5 PESQ below coding every bin: a sparse e
 - The MDCT codes 40 ms windows that overlap by half, and still sends only $N$ numbers per $N$ new samples.
 - The overlap costs no bits, because neighbouring frames alias with opposite signs and cancel (Princen–Bradley).
 - Same coder, same bits: the MDCT gains 0.7 to 1.3 PESQ.
+<GistSketch kind="overlap" slot="visual" />
 </Gist>
 
 A block transform codes each frame alone, so its error jumps at every frame edge, a buzz at 50 Hz. Its rectangular frame also leaks: a tone spreads into sidelobes at −13 dB (Fig. 12), which fills the gaps between harmonics. The MDCT tapers and overlaps its frames and pays nothing for it.
@@ -510,6 +509,7 @@ y = overlap_add(y, N)   # aliases cancel
 - The coder: MDCT, divide by the LPC envelope from 30 bits, quantize the flat remainder with bits that follow the envelope.
 - One slope $\gamma$ decides where the noise goes. We use $\gamma = 1.6$, which hides the noise under the formants.
 - The envelope is picked by the frame it produces, at no extra bits.
+<GistSketch kind="waterfill" slot="visual" />
 </Gist>
 
 **Divide, then quantize.** This is the idea of TCX[^tcx]. The decoder gets the same envelope $E_k$, so the encoder divides by it and quantizes the roughly flat remainder:
@@ -552,9 +552,10 @@ $\gamma = 0$ keeps the noise parallel to the speech, $\gamma = 1$ makes it white
 - Coding noise is heard most in the valleys between formants and between harmonics.
 - An AMR-style post-filter deepens both valleys and keeps the loudness: +0.05 to +0.45 PESQ, no bits.
 - Pulses gain the most, because the post-filter also smooths their thin, buzzy excitation.
+<GistSketch kind="postfilter" slot="visual" />
 </Gist>
 
-The decoder has the filter $A$ and can estimate the pitch $T$; AMR and G.729 use both after decoding[^postfilter]. Per 20 ms frame:
+The decoder has the filter $A$ and can estimate the pitch $T$; AMR and G.729 use both after decoding. Per 20 ms frame:
 
 <Where items={{ 'A(z/\\gamma)': '$A$ with every root pulled toward 0 by $\\gamma$: a flatter copy of the envelope', 'T': 'pitch period, from the decoded signal', 'g': 'comb strength, $0.5\\times$ the voicing' }} />
 
@@ -563,7 +564,7 @@ H(z) = \frac{A(z/\gamma_n)}{A(z/\gamma_d)} \cdot \frac{1 + g\,z^{-T}}{1 + g}, \q
 $$
 
 - the first factor rises at the formants and dips between them: deeper valleys between formants;
-- the comb $1 + g z^{-T}$ deepens the valleys between harmonics;
+- the comb $1 + g z^{-T}$ deepens the valleys between harmonics[^postfilter];
 - the gain is reset so each frame keeps its energy, and a fixed all-pass spreads the phase above 1 kHz, which smooths the clicks of sparse pulses[^antisparse]. AMR's tilt correction lowers PESQ here, so we drop it.
 
 ```python
@@ -598,6 +599,7 @@ Mastering then treats the output like a voice recording: low cut, compressor, li
 - At 8 kHz the MDCT-domain coders win from 32 down to 12 kbps; with pulses and a post-filter they reach PESQ 3.68 at 12 kbps.
 - AMR is still 0.4 to 0.6 PESQ ahead at 8 to 12 kbps. It codes the source every 5 ms with a pitch predictor, which a 20 ms MDCT frame cannot do.
 - At 16 kHz, Opus leads at every rate: our best coder at 32 kbps (3.76) is still below Opus at 12 kbps (3.92).
+<GistSketch kind="ladder" slot="visual" />
 </Gist>
 
 Every coder at shared bitrates, 8 kHz, highest first; 30 envelope bits, the same quantizer and slope throughout. Bold is our best per row.
@@ -628,19 +630,7 @@ Our low rates next to AMR and Opus, 8 kHz, with post-filter and mastering:
 
 <ListeningBoard narrow title="One clip, low bitrates · 8 kHz" rows={boardNb} />
 
-**16 kHz.** Frames stay 20 ms (320 samples), and the MDCT-LPC coder adds 16 band gains (80 bits). Wideband PESQ:
-
-<table>
-  <thead><tr><th>kbps</th><th>Ours</th><th>Standard</th></tr></thead>
-  <tbody>
-    <tr><td>64</td><td>–</td><td>G.722 4.28</td></tr>
-    <tr><td>48</td><td>WAX 3.50</td><td>–</td></tr>
-    <tr><td>32</td><td>MDCT-LPC 3.76</td><td>–</td></tr>
-    <tr><td>24</td><td>MDCT-LPC 3.48</td><td>Opus 4.43</td></tr>
-    <tr><td>16</td><td>pulses + post {pg('wb', 16, 'pulses', 'pesq_post')}</td><td>Opus 4.23, AMR-WB 15.85: 3.75</td></tr>
-    <tr><td>12</td><td>pulses + post {pg('wb', 12, 'pulses', 'pesq_post')}</td><td>Opus 3.92, AMR-WB 12.65: 3.65</td></tr>
-  </tbody>
-</table>
+**16 kHz.** Frames stay 20 ms (320 samples), and the MDCT-LPC coder adds 16 band gains (80 bits). The board at the top plays every codec: Opus leads at every rate, and our pulse coder at 16 kbps (PESQ-WB {pg('wb', 16, 'pulses', 'pesq_post')}) is below AMR-WB at 15.85 (3.75).
 
 The classic chain stops here. At 8 kHz our MDCT coder needs 24 kbps for what AMR does at 12.2; below that, the standards win with a 5 ms pitch predictor and an algebraic codebook, which a 20 ms transform frame lacks. PESQ on a few clean sentences ranks coders well but is no listening test.
 
@@ -650,6 +640,7 @@ The classic chain stops here. At 8 kHz our MDCT coder needs 24 kbps for what AMR
 - Neural codecs replace the hand-made decoder with a network trained to produce speech.
 - LPCNet keeps the LPC filter and lets a small network make the source; EnCodec learns the whole chain.
 - Our plan: keep the MDCT-LPC envelope and the pulses, and let a small streaming network predict the excitation the bits missed.
+<GistSketch kind="neural" slot="visual" />
 </Gist>
 
 A classic decoder outputs what was sent, plus noise. A neural decoder has learned what speech sounds like and fills in the rest.
