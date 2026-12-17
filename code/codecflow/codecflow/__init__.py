@@ -7,6 +7,7 @@ from .stages import (
     DCTLPC,
     LPC,
     PCM,
+    RDLPC,
     AdaptiveDelta,
     Excitation,
     Frames,
@@ -43,6 +44,7 @@ __all__ = [
     "MDCTCoder",
     "ResidualCoder",
     "DCTLPC",
+    "RDLPC",
     "Wavelet",
     "AdaptiveDelta",
 ]

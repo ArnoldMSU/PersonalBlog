@@ -22,6 +22,7 @@ import frames from './data/frames.json';
 import spec from './data/spectrogram.json';
 import dctmdct from './data/dctmdct.json';
 import lsf from './data/lsf.json';
+import rd from './data/rd.json';
 import { rate, kbpsText, sizeText } from '../../../lib/bitrate';
 
 export const kb = (src, k) => kbpsText(rate(src, k));
@@ -51,6 +52,7 @@ export const cells = (grid, name) => grid.rows.find((r) => r.codec === name).cel
 export const dct = cells(ladder.nb, 'MDCT-domain LPC');
 export const mdct = cells(ladder.nb, 'MDCT transform coder');
 export const lpcmdct = dct;
+export const rdv = rd.view;
 export const lsfRows = [['scalar LAR', 'LAR 41'], ['scalar LAR', 'LAR 34'], ['VQ 3+3+4', 'VQ nb-30'], ['scalar LAR', 'LAR 30'], ['VQ 4+6', 'VQ nb-24'], ['scalar LAR', 'LAR 24']].map(([n, k]) => [n, lsf.compare.nb[k]]);
 export const blockdct = cells(ladder.nb, 'Block-DCT LPC');
 
@@ -606,6 +608,79 @@ The table puts both transforms in the same coder: the same LPC envelope, the sam
   </tbody>
 </table>
 
+### Bit allocation as an optimization problem
+
+<Gist>
+- Every frame splits its bits between the filter, the gain and the bins. So far the split was fixed, and so was the rate of every frame.
+- Written as an optimization, the split minimizes distortion under a bit budget. The Lagrangian makes every choice work at the same price λ, in dB per bit.
+- Water-filling is the closed-form case. With a menu of quantizers, the encoder tries every option of a frame and keeps the one with the lowest $-\mathrm{SNR}_t + \lambda R_t$.
+- At equal mean bitrate this gains 0.06 PESQ at 16 kbps and 0.10 at 12 kbps. Most of it comes from moving bits between frames, not between the filter and the bins.
+</Gist>
+
+Water-filling answered one allocation question: how to split the bits of the bins. A frame of the MDCT-domain LPC coder makes more choices. It can send the filter with 24 or 30 bits (the two codebooks above), the gain with 4 or 6 bits, and it can spend fewer bits on an easy frame and more on a hard one. All of these are one optimization problem. Let option $o_t$ of frame $t$ cost $R_t(o_t)$ bits and leave a distortion $D_t(o_t)$. For a budget $R$,
+
+$$
+\min_{o_1, \dots, o_T}\ \sum_t D_t(o_t) \quad \text{subject to} \quad \sum_t R_t(o_t) \le R .
+$$
+
+The constraint couples the frames. Its Lagrangian does not: for a price $\lambda \ge 0$ per bit, each frame on its own takes
+
+$$
+o_t(\lambda) = \arg\min_{o}\ D_t(o) + \lambda R_t(o) .
+$$
+
+<Theorem kind="Proposition" title="The Lagrangian choice is optimal for its own rate (Everett)">
+
+If $o_t(\lambda)$ minimizes $D_t + \lambda R_t$ for every frame and $R(\lambda) = \sum_t R_t(o_t(\lambda))$, then no choice of options with total rate at most $R(\lambda)$ has a smaller total distortion.
+
+<Glance kind="lagrange" caption="At a glance: the options of one frame as points (bits, distortion). Lowering a line of slope −λ until it touches a point picks the option; a larger λ, a steeper line, picks fewer bits." />
+
+</Theorem>
+<Proof>
+
+Let $o'$ be any choice with $\sum_t R_t(o'_t) \le R(\lambda)$. Each $o_t(\lambda)$ minimizes $D_t + \lambda R_t$, so
+
+$$
+\sum_t D_t(o_t(\lambda)) + \lambda R(\lambda) \le \sum_t D_t(o'_t) + \lambda \sum_t R_t(o'_t) \le \sum_t D_t(o'_t) + \lambda R(\lambda),
+$$
+
+where the last step uses $\lambda \ge 0$. Subtracting $\lambda R(\lambda)$ gives the claim.
+
+</Proof>
+
+The encoder finds the $\lambda$ that meets the budget by bisection, since $R(\lambda)$ falls as $\lambda$ grows. The result is optimal for the rates that some $\lambda$ reaches, the corners of the convex hull of the options, and close to optimal in between[^shoham]. Water-filling is the case that can be solved by hand. For Gaussian coefficients $D_k = \sigma_k^2 2^{-2R_k}$, so $-\partial D_k / \partial R_k = 2 \ln 2\, D_k$. Setting every slope equal to $\lambda$ gives the same distortion $\theta = \lambda / (2 \ln 2)$ in every coefficient that gets bits, and $R_k = 0$ where $\sigma_k^2 < \theta$. The same equal-slope rule picks bit widths per layer in mixed-precision quantization of neural networks.
+
+We measure $D_t$ as $-\mathrm{SNR}_t$ in dB, with the noise power of the noise-filled bins included, so that the sum is the mean frame SNR and a quiet frame counts as much as a loud one. Each frame has $2 \times 2 \times 6 = 24$ options (filter, gain, and a rate from half to twice the target), sent as a 5-bit mode. Fig. 17 shows the choice over two seconds of speech: onsets and loud vowels get up to twice the bits, pauses and steady sounds get less, and the mean stays at 16 kbps.
+
+<Plot
+  caption="Fig. 17 — Bits per 20 ms frame over two seconds of speech at 16 kbps. Black: the fixed split, 320 bits every frame. Orange: the optimized choice, which gives each frame 160 to 640 bits, here averaged over about 100 ms; its mean is the same."
+  legend={[{ label: 'fixed', style: 'solid' }, { label: 'optimized', accent: true }]}
+  spec={{
+    x: [rdv.ts[0], rdv.ts[rdv.ts.length - 1]], y: [0, 480], aspect: 2.4, aspectPhone: 1.4,
+    series: [
+      { x: [rdv.ts[0], rdv.ts[rdv.ts.length - 1]], y: [320, 320] },
+      { x: rdv.ts, y: rdv.rd_smooth, accent: true },
+    ],
+    xAxis: { ends: [`${rdv.ts[0].toFixed(1)} s`, `${rdv.ts[rdv.ts.length - 1].toFixed(1)} s`] },
+    yAxis: { ends: ['0', '480 bits'] },
+  }}
+/>
+
+The table compares, at equal mean bitrate, the fixed split, the optimizer restricted to filter and gain at a fixed frame rate, and the full optimizer that also moves bits between frames.
+
+<table>
+  <thead><tr><th>Bitrate</th><th>Fixed split</th><th>Filter and gain chosen</th><th>Also rate per frame</th></tr></thead>
+  <tbody>
+    {rd.grid.map((r) => (
+      <tr><td style="white-space:nowrap">{r.kbps} kbps</td><td>{f2(r.fixed.pesq)}</td><td>{f2(r.modes.pesq)}</td><td>{f2(r.rd.pesq)}</td></tr>
+    ))}
+  </tbody>
+</table>
+
+Choosing the filter and gain quantizers per frame changes nothing: the 5 mode bits cost about what the choice saves, so the fixed 30-bit filter already sits near the equal-slope point. The gain comes from moving bits between frames, 0.06 PESQ at 16 kbps and 0.10 at 12 kbps, and it grows as bits get scarce. At 24 kbps every frame is already good and there is nothing to move.
+
+The dual problem asks for the fewest bits that reach a quality: every frame takes its cheapest option with $\mathrm{SNR}_t \ge s$. A floor of 15 dB needs 12.3 kbps and gives PESQ 3.34, while the Lagrangian coder at 12 kbps reaches 3.43. A hard floor spends bits on the frames where SNR is most expensive, while the Lagrangian spends them where they buy the most. Both run on a whole clip; a real-time coder would choose λ from a short look-ahead or keep it steady with a bit reservoir, as MP3 does.
+
 ## Hybrid coders: the vocal tract plus a coded source
 
 <Gist>
@@ -631,9 +706,9 @@ that is $Ra = r$, where $R = (r_{|i-k|})$ is the symmetric Toeplitz matrix of th
 
 The $k_i$ determine the $a_k$ and are the better thing to send. All roots of $A$ lie inside the unit circle if and only if $|k_i| < 1$ for every $i$, and positive definite $R$ gives exactly that. So a quantizer that keeps each $k_i$ in $(-1, 1)$ keeps the decoder's filter $1/A$ stable, while no such coordinate-wise test exists for the $a_k$. We quantize the log-area ratios $\log\frac{1+k_i}{1-k_i}$ uniformly, which spends more levels near $\pm 1$ where the filter is most sensitive.
 
-Comparing with the source–filter recursion, the residual is the source times the gain, $\rho_n = G e_n$ in the notation of that section. A hybrid coder sends the filter (41 bits per frame) and codes the residual in a closed loop: a long-term predictor copies the previous pitch period, and 2 bits per sample code what remains. Fig. 17 has every stage.
+Comparing with the source–filter recursion, the residual is the source times the gain, $\rho_n = G e_n$ in the notation of that section. A hybrid coder sends the filter (41 bits per frame) and codes the residual in a closed loop: a long-term predictor copies the previous pitch period, and 2 bits per sample code what remains. Fig. 18 has every stage.
 
-<CodecPipeline family="Hybrid coder · LPC + coded residual" data={audio.pipelines.hybrid} caption="Fig. 17 — LPC with a closed-loop coded residual, 20.5 kbps." />
+<CodecPipeline family="Hybrid coder · LPC + coded residual" data={audio.pipelines.hybrid} caption="Fig. 18 — LPC with a closed-loop coded residual, 20.5 kbps." />
 
 Per subframe, the encoder tries a few gains, runs the decoder for each, and keeps the one whose output is closest to the input. This is analysis by synthesis:
 
@@ -650,7 +725,7 @@ Per subframe, the encoder tries a few gains, runs the decoder for each, and keep
 
 A vocoder keeps the filter and throws the residual away. Per 22.5 ms frame it sends 10 reflection coefficients (41 bits), the pitch or "unvoiced" (7 bits), the gain (5 bits) and one sync bit. That is 54 bits per frame, 2.4 kbps, the budget of the LPC-10 vocoder[^lpc10]. The decoder makes up a source of pulses at the pitch, or noise, and filters it.
 
-<CodecPipeline family="Parametric coder · LPC vocoder" data={audio.pipelines.parametric} caption="Fig. 18 — The LPC vocoder at 2.4 kbps." />
+<CodecPipeline family="Parametric coder · LPC vocoder" data={audio.pipelines.parametric} caption="Fig. 19 — The LPC vocoder at 2.4 kbps." />
 
 The whole vocoder is one chain of stages, with the bits of each field:
 
@@ -666,9 +741,9 @@ Every word survives, but the voice sounds buzzy, because a real source is never 
 <GistSketch kind="swap" slot="visual" />
 </Gist>
 
-The filter carries the words and the source carries the voice. Fig. 19 keeps the same 46 bits of filter and gain per frame and changes only the source: the real residual sounds like the original, pulses or noise give the vocoder, noise alone a whisper, a fixed pitch a robot, and a chord or a melody make the vocal tract talk through an instrument.
+The filter carries the words and the source carries the voice. Fig. 20 keeps the same 46 bits of filter and gain per frame and changes only the source: the real residual sounds like the original, pulses or noise give the vocoder, noise alone a whisper, a fixed pitch a robot, and a chord or a melody make the vocal tract talk through an instrument.
 
-<SourceSwap data={audio.swap} caption="Fig. 19 — Top: the source's spectrogram. Bottom: the same vocal tract applied to it." />
+<SourceSwap data={audio.swap} caption="Fig. 20 — Top: the source's spectrogram. Bottom: the same vocal tract applied to it." />
 
 ## Wideband: the same coders at 16 kHz
 
@@ -736,6 +811,7 @@ Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree
 [^lsf]: F. Itakura, Line spectrum representation of linear predictor coefficients of speech signals, J. Acoust. Soc. Am. 57(S1), 1975; F. K. Soong, B.-H. Juang, Line spectrum pair (LSP) and speech data compression, ICASSP 1984 (interlacing and its converse).
 [^splitvq]: K. K. Paliwal, B. S. Atal, [Efficient vector quantization of LPC parameters at 24 bits/frame](https://doi.org/10.1109/89.221363), IEEE Trans. Speech Audio Process. 1993.
 [^lbg]: Y. Linde, A. Buzo, R. M. Gray, [An algorithm for vector quantizer design](https://doi.org/10.1109/TCOM.1980.1094577), IEEE Trans. Commun. 1980.
+[^shoham]: H. Everett, Generalized Lagrange multiplier method for solving problems of optimum allocation of resources, Operations Research 11(3), 1963; Y. Shoham, A. Gersho, Efficient bit allocation for an arbitrary set of quantizers, IEEE TASSP 36(9), 1988.
 [^tcx]: R. Lefebvre, R. Salami, C. Laflamme, J.-P. Adoul, High quality coding of wideband audio signals using transform coded excitation (TCX), ICASSP 1994; 3GPP TS 26.290 (AMR-WB+).
 [^lpc10]: T. E. Tremain, The government standard linear predictive coding algorithm: LPC-10, Speech Technology 1982.
 [^mls]: V. Pratap et al., [MLS: a large-scale multilingual dataset for speech research](https://arxiv.org/abs/2012.03411), Interspeech 2020.

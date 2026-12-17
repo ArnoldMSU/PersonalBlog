@@ -9,10 +9,11 @@
  *   waterfill  reverse water-filling: bits above the level θ, noise min(σ², θ) below
  *   slope      noise shape E^{2(1−γ)} for γ = 0, 1, 1.6
  *   lsf        roots of P and Q alternate on the unit circle (line spectral frequencies)
+ *   lagrange   one frame's options as (bits, distortion) points; a line of slope −λ picks one
  *   tdac       Princen–Bradley: squared sine windows of consecutive frames sum to 1
  * Vector SVG drawn at the box's real width; labels sit on their own rows.
  */
-interface Props { kind: 'delta' | 'lipschitz' | 'waterfill' | 'slope' | 'tdac' | 'lsf'; caption?: string }
+interface Props { kind: 'delta' | 'lipschitz' | 'waterfill' | 'slope' | 'tdac' | 'lsf' | 'lagrange'; caption?: string }
 const { kind, caption } = Astro.props;
 ---
 <figure class="rv gl">
@@ -169,7 +170,33 @@ const { kind, caption } = Astro.props;
     text(svg, w - 4, 14, '× roots of A, inside', { 'text-anchor': 'end' });
   }
 
-  const draw: Record<string, (h: HTMLElement) => void> = { delta, lipschitz, waterfill, slope, tdac, lsf };
+  // Lagrangian choice: options as (R, D) points, the lower hull, a line of slope −λ touching it.
+  function lagrange(host: HTMLElement) {
+    const H = 204;
+    const { svg, w } = canvas(host, H, 'Options of one frame and the line of slope minus lambda');
+    const pad = 10, top = 44, bot = H - 30, left = pad, right = w - pad;
+    const X = (r: number) => left + r * (right - left);
+    const Y = (d: number) => bot - d * (bot - top);
+    const D = (r: number) => 0.06 + 0.9 * Math.exp(-3.2 * r);
+    const pts = [[0.08, 0.04], [0.16, 0.1], [0.25, 0.02], [0.33, 0.12], [0.42, 0.05], [0.5, 0.15], [0.6, 0.03], [0.7, 0.11], [0.82, 0.06], [0.93, 0.02]]
+      .map(([r, up]) => [r, D(r) + up]);
+    const rs = Array.from({ length: 201 }, (_, i) => 0.05 + (0.9 * i) / 200);
+    el('path', { d: path(rs.map(X), rs.map((r) => Y(D(r) + 0.02))), fill: 'none', stroke: SOFT, 'stroke-width': 1.25, 'stroke-dasharray': '4 4' }, svg);
+    const lam = 1.3; // the line D + λR = c touching the hull
+    let best = 0;
+    pts.forEach((p, i) => { if (p[1] + lam * p[0] < pts[best][1] + lam * pts[best][0]) best = i; });
+    const c = pts[best][1] + lam * pts[best][0];
+    line(svg, X(0.02), Y(c - lam * 0.02), X(Math.min(0.98, c / lam)), Y(Math.max(0, c - lam * Math.min(0.98, c / lam))), { stroke: ACCENT, 'stroke-width': 2 });
+    pts.forEach((p, i) => el('circle', { cx: X(p[0]), cy: Y(p[1]), r: i === best ? 5.5 : 3.5, fill: i === best ? ACCENT : INK, stroke: '#fff', 'stroke-width': 2 }, svg));
+    line(svg, left, bot, right, bot, { stroke: LINE, 'stroke-width': 1 });
+    text(svg, left, 14, 'dots: the options of one frame', { fill: INK });
+    text(svg, left, 32, '↑ distortion D');
+    text(svg, right, 32, 'line: slope −λ', { 'text-anchor': 'end', fill: ACCENT });
+    text(svg, left, H - 8, 'fewer bits');
+    text(svg, right, H - 8, 'more bits R →', { 'text-anchor': 'end' });
+  }
+
+  const draw: Record<string, (h: HTMLElement) => void> = { delta, lipschitz, waterfill, slope, tdac, lsf, lagrange };
   document.querySelectorAll<HTMLElement>('[data-glance]').forEach((host) => {
     mount(host, () => draw[host.dataset.glance!](host));
   });

@@ -736,6 +736,10 @@ class DCTLPC(Stage):
         side = self.lpc_quant.total_bits(self.order) + self.gain_quant.bits * self.bands
         return int(self.kbps * 1000 * self.hop / rate) - side
 
+    def frame_budget(self, ctx):
+        """Bits for the bins of every frame (one number here; per frame in RDLPC)."""
+        return self.budget(ctx.rate)
+
     def mdct(self):
         return _mdct_mats(self.hop)
 
@@ -779,7 +783,7 @@ class DCTLPC(Stage):
         level = self.shape * torch.log2(E)
         return _bisect(level, lambda b: b.sum(-1), budget, self.max_bits)
 
-    def __gains(self, U):
+    def _band_rms(self, U):
         """RMS of U in every band: (frames, bands)."""
         band = self.band_of()
         return torch.stack(
@@ -809,7 +813,7 @@ class DCTLPC(Stage):
         k = self.lpc_quant.decode(self.lpc_quant.encode(k))
         E = self.envelope(k)
         U = self.forward(raw) / E
-        g = self.gain_quant.decode(self.gain_quant.encode(self.__gains(U) + 1e-9))
+        g = self.gain_quant.decode(self.gain_quant.encode(self._band_rms(U) + 1e-9))
         G = g[:, self.band_of()]  # gain of every bin
         bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(ctx.rate))
         q = torch.zeros_like(U)
@@ -821,12 +825,12 @@ class DCTLPC(Stage):
     def synthesize(self, ctx: Context):
         N, n = self.hop, len(ctx["g"])
         g = ctx["g"].reshape(n, self.bands)
-        # envelope E from the 41-bit LPC
+        # envelope E from the sent LPC
         E = self.envelope(ctx["k"])
         G = g[:, self.band_of()]  # gain per bin
         # same bits per bin as the encoder had
         w = E * G / g.mean(1, keepdim=True)
-        budget = self.budget(ctx.rate)
+        budget = self.frame_budget(ctx)
         bits = self.alloc(w, budget)
         # bins with no bits: noise at E
         gen = _gen(self.seed)
@@ -838,6 +842,113 @@ class DCTLPC(Stage):
         ctx["signal"] = self.inverse(X, m)
 
     # endregion
+
+
+class RDLPC(DCTLPC):
+    """MDCT-domain LPC whose bits are chosen per frame by rate-distortion optimization.
+
+    Every frame may use any option (filter quantizer, gain quantizer, frame rate) from
+    the lists given; the option index is sent with `mode_bits`. The encoder codes the
+    frame with every option, measures the error in the MDCT domain and picks:
+      - target_snr set: the cheapest option whose frame SNR reaches the target (the
+        best one if none does): minimum bits for a given quality;
+      - kbps set: the option that minimizes 10·log10 D_t + λ·R_t, with one λ for the
+        whole clip, found by bisection so that the mean rate is `kbps`: the best mean
+        frame SNR for a given bitrate.
+    The error D_t is Σ_k w_k (X_k − X̂_k)² with w_k = E_k^(−2·weight) (weight 0: plain
+    error); bins filled with noise count as X_k² + noise power. The filter and gain go
+    on the wire already decoded; their bits are counted from the chosen option.
+    """
+
+    def __init__(
+        self,
+        filters,
+        gains,
+        rates,
+        kbps: float | None = None,
+        target_snr: float | None = None,
+        weight: float = 0.0,
+        **kw,
+    ):
+        assert (kbps is None) != (target_snr is None), "set kbps or target_snr"
+        super().__init__(lpc_quant=filters[0], gain_quant=gains[0], kbps=max(rates), **kw)
+        self.options = [(f, g, r) for r in rates for f in filters for g in gains]
+        self.mode_bits = (
+            math.ceil(math.log2(len(self.options))) if len(self.options) > 1 else 0
+        )
+        self.target_kbps, self.target_snr, self.weight = kbps, target_snr, weight
+
+    def params(self):
+        return [Param("k", None), Param("g", None), Param("u", None), Param("mode", None)]
+
+    def split(self, option, rate):
+        """(filter, gain, bins) bits of one frame under an option."""
+        f, g, r = option
+        total = int(r * 1000 * self.hop / rate)
+        fb, gb = f.total_bits(self.order), g.bits * self.bands
+        return fb, gb, total - fb - gb - self.mode_bits
+
+    def wire_bits(self, name, streams):
+        parts = torch.tensor(
+            [self.split(o, streams.rate) for o in self.options], dtype=DTYPE
+        )[streams["mode"].long()]
+        col = {"k": 0, "g": 1, "u": 2}
+        return self.mode_bits if name == "mode" else float(parts[:, col[name]].mean())
+
+    def frame_budget(self, ctx):
+        bins = [self.split(o, ctx.rate)[2] for o in self.options]
+        return tensor(bins)[ctx["mode"].long()]
+
+    def __try(self, X, k, option, rate):
+        """Code every frame with one option: decoded k, g, bins, error and bits."""
+        fq, gq, _ = option
+        kq = fq.decode(fq.encode(k))
+        E = self.envelope(kq)
+        U = X / E
+        g = gq.decode(gq.encode(self._band_rms(U) + 1e-9))
+        G = g[:, self.band_of()]
+        budget = self.split(option, rate)[2]
+        bits = self.alloc(E * G / g.mean(1, keepdim=True), budget)
+        q = torch.zeros_like(U)
+        for b in range(1, self.max_bits + 1):
+            q = torch.where(bits == b, _midrise(U / G, b, GAUSS_STEP[b]), q)
+        fill = (self.noise_fill * G * E) ** 2
+        err = torch.where(bits == 0, X**2 + fill, (X - G * E * q) ** 2)
+        D = (err * E ** (-2 * self.weight)).sum(1) + 1e-12
+        S = (X**2 * E ** (-2 * self.weight)).sum(1) + 1e-12
+        return kq, g, q, D, S, sum(self.split(option, rate)) + self.mode_bits
+
+    def analyze(self, ctx: Context):
+        raw = self.frames(ctx["signal"])
+        k = self.reflection(raw, ctx.rate)
+        X = self.forward(raw)
+        tries = [self.__try(X, k, o, ctx.rate) for o in self.options]
+        D = torch.stack([t[3] for t in tries], 1)  # (frames, options)
+        S = tries[0][4]
+        R = tensor([t[5] for t in tries])
+        snr = 10 * torch.log10(S[:, None] / D)
+        if self.target_snr is not None:
+            ok = snr >= self.target_snr
+            cost = torch.where(ok, R, R + 1e6 - snr)  # cheapest that reaches it
+            mode = cost.argmin(1)
+        else:
+            goal = self.target_kbps * 1000 * self.hop / ctx.rate
+            lo, hi = 0.0, 10.0  # dB per bit
+            for _ in range(50):
+                lam = (lo + hi) / 2
+                mode = (-snr + lam * R).argmin(1)
+                if R[mode].mean() > goal:
+                    lo = lam
+                else:
+                    hi = lam
+            mode = (-snr + hi * R).argmin(1)
+            ctx["lambda"] = torch.tensor(hi)
+        pick = lambda i: torch.stack(
+            [tries[m][i][t] for t, m in enumerate(mode.tolist())]
+        )
+        ctx["k"], ctx["g"], ctx["u"] = pick(0), pick(1), pick(2)
+        ctx["mode"], ctx["snr"] = mode.to(DTYPE), snr[torch.arange(len(mode)), mode]
+        ctx["envelope"] = self.envelope(ctx["k"])
 
 
 # --------------------------------------------------------------------------------------
