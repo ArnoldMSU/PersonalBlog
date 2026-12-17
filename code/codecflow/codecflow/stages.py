@@ -994,7 +994,15 @@ class Pulses:
     least squares. Mix this class in before a DCTLPC coder.
     """
 
-    T_MIN, T_BITS, PHASE_BITS = 20, 7, 8
+    LTP_GAINS = (0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95, 1.1)  # 3 bits
+
+    def lag_range(self):
+        """(shortest lag, bits): 20..147 samples at 8 kHz, 40..295 at 16 kHz."""
+        wide = self.hop >= 320
+        return (40, 8) if wide else (20, 7)
+
+    def ltp_bits(self):
+        return self.lag_range()[1] + 3 if self.ltp else 0
 
     def __init__(
         self,
@@ -1004,9 +1012,16 @@ class Pulses:
         noise_bits: int = 3,
         domain: str = "time",
         train: bool = True,
+        ltp: bool = False,
+        ltp_cutoff: float = 0.4,
+        weight: float = 0.0,
+        refine: int = 0,
         **kw,
     ):
         super().__init__(**kw)
+        self.weight, self.refine = weight, refine
+        self.ltp, self.ltp_cutoff = ltp, ltp_cutoff
+        self._trains = None
         self.tracks, self.amp_bits, self.noise_bits = tracks, amp_bits, noise_bits
         self.scale_quant, self.domain, self.train = scale_quant, domain, train
 
@@ -1032,12 +1047,14 @@ class Pulses:
             pos = K * math.ceil(math.log2(P // self.tracks))
         else:
             pos = math.ceil(math.log2(math.comb(P, K))) if K else 0
-        head = self.T_BITS + self.PHASE_BITS + self.amp_bits if self.train else 0
+        t_min, t_bits = self.lag_range()
+        phase_bits = math.ceil(math.log2(t_min + 2**t_bits))
+        head = t_bits + phase_bits + self.amp_bits if self.train else 0
         return head + pos + K * self.amp_bits
 
     def count(self, rate):
         """The largest K whose pulses, scale and noise level fit the budget."""
-        free = self.budget(rate) - self.scale_bits() - self.noise_bits
+        free = self.budget(rate) - self.scale_bits() - self.noise_bits - self.ltp_bits()
         K = 0
         while self.pulse_bits(K + 1) <= free and K < self.positions() // 2:
             K += 1
@@ -1052,16 +1069,20 @@ class Pulses:
 
     def trains(self):
         """Every pitch train as a 0/1 matrix (P × count), with its (T, φ)."""
+        if self._trains is not None:
+            return self._trains
         P = self.positions()
+        t_min, t_bits = self.lag_range()
         cols, keys = [], []
-        for T in range(self.T_MIN, self.T_MIN + 2**self.T_BITS):
-            for phase in range(min(T, 2**self.PHASE_BITS)):
+        for T in range(t_min, t_min + 2**t_bits):
+            for phase in range(T):
                 cols.append(torch.arange(phase, P, T))
                 keys.append((T, phase))
         M = torch.zeros(P, len(cols), dtype=DTYPE, device=device())
-        for i, c in enumerate(cols):
-            M[c, i] = 1.0
-        return M, keys
+        for i, col in enumerate(cols):
+            M[col, i] = 1.0
+        self._trains = M, keys
+        return self._trains
 
     def pursuit(self, X, L, K):
         """Atoms (frames, N, count) and amplitudes: the train first, then K pulses."""
@@ -1103,6 +1124,22 @@ class Pulses:
             atoms = torch.cat([atoms, A[rows, :, j][:, :, None]], 2)
             amp = torch.linalg.lstsq(atoms, X[:, :, None]).solution[..., 0]
             r = X - (atoms @ amp[:, :, None])[..., 0]
+        head = atoms.shape[2] - support.shape[1]  # the train, if any
+        for _ in range(self.refine):  # move each pulse to its best place, the rest fixed
+            for i in range(support.shape[1]):
+                col = head + i
+                r = r + atoms[:, :, col] * amp[:, col : col + 1]
+                score = torch.einsum("tk,tkj->tj", r, A) ** 2 / norm
+                others = taken.clone()
+                others[rows, support[:, i]] = False
+                score = score.masked_fill(others, -1.0)
+                j = score.argmax(1)
+                taken = others
+                taken[rows, j] = True
+                support[:, i] = j
+                atoms[:, :, col] = A[rows, :, j]
+                amp = torch.linalg.lstsq(atoms, X[:, :, None]).solution[..., 0]
+                r = X - (atoms @ amp[:, :, None])[..., 0]
         return atoms, amp, support
 
     def code(self, X, E, rate):
@@ -1114,10 +1151,14 @@ class Pulses:
         p = torch.zeros(n, self.positions(), dtype=DTYPE, device=X.device)
         K = self.count(rate)
         if K or self.train:
-            atoms, amp, support = self.pursuit(X, L, K)
+            # perceptual weight E^(-weight): error in valleys counts more (as CELP's W(z))
+            w = E ** (-self.weight)
+            w = w / w.mean(1, keepdim=True)
+            Xw = X * w
+            atoms, amp, support = self.pursuit(Xw, L * w, K)
             lv = self.amp_levels(amp / (amp.abs().amax(1, keepdim=True) + 1e-12))
             shape = (atoms @ lv[:, :, None])[..., 0]
-            s = (X * shape).sum(1) / (shape.pow(2).sum(1) + 1e-12)  # best scale
+            s = (Xw * shape).sum(1) / (shape.pow(2).sum(1) + 1e-12)  # best scale
             if self.scale_quant is None:  # the scale goes into the frame gain
                 g = self.gain_quant.decode(self.gain_quant.encode(s[:, None] * g))
                 G, L, sq = g[:, self.band_of()], g[:, self.band_of()] * E, 1.0
@@ -1143,7 +1184,8 @@ class Pulses:
 
     def params(self):
         head = super().params()[:-1]
-        return head + [Param("u", None), Param("rho", None)]
+        tail = [Param("ltp", None)] if self.ltp else []
+        return head + [Param("u", None), Param("rho", None)] + tail
 
     def wire_bits(self, name, streams):
         if name == "u":
@@ -1151,14 +1193,60 @@ class Pulses:
             return self.pulse_bits(K) + self.scale_bits()
         if name == "rho":
             return self.noise_bits
+        if name == "ltp":
+            return self.ltp_bits()
         return super().wire_bits(name, streams)
 
     def analyze(self, ctx: Context):
         raw = self.frames(ctx["signal"])
         X = self.forward(raw)
         E = self.encode_envelope(ctx, raw, X)
+        if self.ltp:
+            return self.analyze_ltp(ctx, X, E)
         g, p, rho = self.code(X, E, ctx.rate)[:3]
         ctx["g"], ctx["u"], ctx["rho"], ctx["envelope"] = g, p, rho, E
+
+    # region: pitch-predictor
+    def predictions(self, y, t):
+        """MDCT of the past decoded speech repeated with every lag: the last T
+        samples before frame t, tiled over its 2N samples. (lags, N)."""
+        N = self.hop
+        t_min, t_bits = self.lag_range()
+        lags = torch.arange(t_min, t_min + 2**t_bits, device=y.device)
+        n = torch.arange(2 * N, device=y.device)
+        idx = t * N - lags[:, None] + n[None] % lags[:, None]
+        ext = torch.where(idx >= 0, y[idx.clamp(min=0)], 0.0)
+        win, C = self.mdct()
+        P = (ext * win) @ C.T
+        top = int(N * self.ltp_cutoff)  # pitch stays coherent only at low frequencies
+        return F.pad(P[:, :top], (0, N - top))
+
+    def analyze_ltp(self, ctx, X, E):
+        """Frame by frame: predict X from the speech decoded so far (lag and gain
+        by analysis by synthesis), code what is left with pulses, decode the frame
+        exactly as the decoder will."""
+        n, N = X.shape
+        y = X.new_zeros((n + 1) * N)
+        win, C = self.mdct()
+        levels = tensor(self.LTP_GAINS)
+        out = {k: [] for k in ("g", "u", "rho", "ltp")}
+        for t in range(n):
+            P = self.predictions(y, t)
+            c = P @ X[t]
+            e = P.pow(2).sum(1) + 1e-12
+            lag = int((c.clamp(min=0) ** 2 / e).argmax())
+            b = int((levels - c[lag] / e[lag]).abs().argmin())
+            target = X[t] - levels[b] * P[lag]
+            g, p, rho, Xq, _ = self.code(target[None], E[t : t + 1], ctx.rate)
+            Xt = levels[b] * P[lag] + Xq[0]
+            y[t * N : t * N + 2 * N] += win * (Xt @ C)
+            for k, v in zip(out, (g[0], p[0], rho[0], tensor([lag, b]))):
+                out[k].append(v)
+        for k, v in out.items():
+            ctx[k] = torch.stack(v)
+        ctx["envelope"] = E
+
+    # endregion
 
     def synthesize(self, ctx: Context):
         N, n = self.hop, len(ctx["g"])
@@ -1167,7 +1255,17 @@ class Pulses:
         G = g[:, self.band_of()]
         z = _randn(_gen(self.seed), n, N)
         V = ctx["u"] @ self.basis().T + self.noise_fill * ctx["rho"][:, None] * z
-        ctx["signal"] = self.inverse(G * E * V, ctx["n_samples"])
+        if not self.ltp:
+            ctx["signal"] = self.inverse(G * E * V, ctx["n_samples"])
+            return
+        y = V.new_zeros((n + 1) * N)
+        win, C = self.mdct()
+        levels = tensor(self.LTP_GAINS)
+        for t in range(n):
+            lag, b = ctx["ltp"][t].long().tolist()
+            Xt = levels[b] * self.predictions(y, t)[lag] + G[t] * E[t] * V[t]
+            y[t * N : t * N + 2 * N] += win * (Xt @ C)
+        ctx["signal"] = y[N : N + ctx["n_samples"]]
 
 
 class PulseLPC(Pulses, DCTLPC):
