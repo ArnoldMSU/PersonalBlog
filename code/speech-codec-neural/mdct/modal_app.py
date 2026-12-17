@@ -15,7 +15,8 @@ RUNS = f"{V}/mdct/runs"
 image = (modal.Image.debian_slim(python_version="3.11")
          .apt_install("libsndfile1")
          .pip_install("torch==2.5.1", "numpy<2", "scipy", "soundfile", "pystoi", "tensorboard",
-                      "pyarrow<20", "huggingface_hub", "setuptools>=77")
+                      "pyarrow<20", "huggingface_hub", "setuptools>=77",
+                      "torchmetrics", "librosa", "onnxruntime", "requests")
          .run_commands("pip install --no-build-isolation pesq")
          .add_local_dir(HERE, "/app", ignore=["__pycache__", "*.pyc", "runs", "eval", "data"]))
 vol = modal.Volume.from_name("speech-codec", create_if_missing=True)
@@ -41,7 +42,8 @@ def prep():
 
 
 @app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=HOURS * 3600)
-def train(arch: str, steps: int = 150000, extra: str = "--compile --postnet"):
+def train(arch: str, steps: int = 150000, lr: float = 8e-4, lr_schedule: str = "cyclic",
+          extra: str = "--compile --postnet --on-the-fly"):
     import threading, time
     run = f"{arch}"
     ck = f"{RUNS}/{run}/last.pt"
@@ -54,7 +56,7 @@ def train(arch: str, steps: int = 150000, extra: str = "--compile --postnet"):
 
     threading.Thread(target=commit_loop, daemon=True).start()
     cmd = (f"python train.py --data {V}/mdct/pulses --arch {arch} --out {RUNS}/{run} "
-           f"--steps {steps} --workers 14 {{extra}} $( [ -f {ck} ] && echo --resume {ck} )")
+           f"--steps {steps} --lr {lr} --lr-schedule {lr_schedule} --workers 14 {{extra}} $( [ -f {ck} ] && echo --resume {ck} )")
     try:
         try:
             sh(cmd.format(extra=extra))
@@ -81,38 +83,46 @@ def prep_small(files: int = 4000):
 
 
 @app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=2 * 3600)
-def short_run(arch: str, lr: float, steps: int = 3000):
-    """A short run to see the loss dynamics: fast curriculum, no GAN, cosine LR with warmup."""
+def short_run(arch: str, lr: float, steps: int = 3000, tag: str = "sweep-v2",
+              extra: str = "--compile --postnet --on-the-fly"):
+    """A short run to see the loss dynamics: fast curriculum, no GAN, cosine LR with warmup.
+    Validation (loss, PESQ-WB, DNSMOS per bitrate vs the DSP-only decoder) every 250 steps."""
     import threading
     vol.reload()
-    run = f"{RUNS}/sweep/{arch}-lr{lr:g}"
+    run = f"{RUNS}/{tag}/{arch}-lr{lr:g}"
     stop = threading.Event()
     threading.Thread(target=lambda: [vol.commit() for _ in iter(lambda: stop.wait(60), True)], daemon=True).start()
     try:
         sh(f"python train.py --data {SMALL} --arch {arch} --out {run} --steps {steps} --workers 14 "
            f"--lr {lr} --lr-schedule cosine --pretrain-steps 300 --gan-start {steps + 1} "
            f"--seg-schedule 4:300,8:600,16:1000,32:1500,64:2000,128 --log-every 50 --audio-every 1000 "
-           f"--ckpt-every 1000 --compile --postnet")
+           f"--ckpt-every 1000 --val-every 250 {extra}")
     finally:
         stop.set(); vol.commit()
 
 
 @app.function(volumes={V: vol}, cpu=0.25, memory=512, timeout=4 * 3600)
-def quick_sweep(lrs: str = "2e-4,5e-4,1e-3", steps: int = 3000):
+def quick_sweep(lrs: str = "2e-4,5e-4,1e-3", steps: int = 3000, tag: str = "sweep-v2"):
     """Small prep, then GRU and transformer at each LR, all in parallel (one GPU per run)."""
     import os
     vol.reload()
     if not os.path.exists(f"{SMALL}/8k/shard_001_index.npy"):
         prep_small.remote()
-    calls = [short_run.spawn(a, float(lr), steps) for a in ("gru", "transformer") for lr in lrs.split(",")]
+    calls = [short_run.spawn(a, float(lr), steps, tag) for a in ("gru", "transformer") for lr in lrs.split(",")]
     for c in calls:
         c.get()
 
 
 @app.local_entrypoint()
-def quick(lrs: str = "2e-4,5e-4,1e-3", steps: int = 3000):
+def quick(lrs: str = "2e-4,5e-4,1e-3", steps: int = 3000, tag: str = "sweep-v2"):
     """modal run --detach modal_app.py::quick"""
-    print("quick sweep call:", quick_sweep.spawn(lrs, steps).object_id)
+    print("quick sweep call:", quick_sweep.spawn(lrs, steps, tag).object_id)
+
+
+@app.local_entrypoint()
+def prep_only():
+    """modal run --detach modal_app.py::prep_only  -> the full data prep alone (resumes)."""
+    print("prep call:", prep.spawn().object_id)
 
 
 @app.function(volumes={V: vol}, cpu=0.25, memory=512, timeout=24 * 3600)
@@ -135,9 +145,9 @@ def start(steps: int = 150000, size: str = ""):
 
 
 @app.local_entrypoint()
-def compare(steps: int = 150000, size: str = ""):
+def compare(steps: int = 150000, size: str = "", lr: float = 8e-4, lr_schedule: str = "cyclic"):
     """Both backbones at once, each on its own GPU. size "" (~15 M), "-S" (~6.6 M) or "-L"."""
-    calls = [train.spawn(arch + size, steps) for arch in ("gru", "transformer")]
+    calls = [train.spawn(arch + size, steps, lr, lr_schedule) for arch in ("gru", "transformer")]
     for c in calls:
         c.get()
 

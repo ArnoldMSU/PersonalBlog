@@ -17,7 +17,7 @@ import torch
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE / "vendor" / "codecflow"))
-from codecflow import Codec, LogUniform, LSFSplitVQ, PulseLPC  # noqa: E402
+from codecflow import Codec, LogUniform, LSFSplitVQ, PulseLPC, core  # noqa: E402
 
 FS, HOP = 16000, 320
 # kbps -> what the pulses get per 20 ms frame (side info LSF 30 + gain 6 = 36 bit):
@@ -31,7 +31,7 @@ def coder(kbps: float) -> PulseLPC:
     return PulseLPC(
         hop=HOP,
         kbps=kbps,
-        lpc_quant=LSFSplitVQ([b.to(torch.float64) for b in books]),
+        lpc_quant=LSFSplitVQ([b.to(core.DTYPE) for b in books]),
         gain_quant=LogUniform(6, 1e-5, 100.0),
         shape=1.6,
         noise_fill=0.0,

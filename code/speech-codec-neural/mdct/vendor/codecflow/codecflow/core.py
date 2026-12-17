@@ -23,7 +23,10 @@ from dataclasses import dataclass, field
 
 import torch
 
-DTYPE = torch.float64
+import os as _os
+
+# float64 by default (exact reference); CODECFLOW_FP32=1 for fast GPU encoding in training
+DTYPE = torch.float32 if _os.environ.get("CODECFLOW_FP32") else torch.float64
 
 
 def device() -> torch.device:

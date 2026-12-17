@@ -13,15 +13,20 @@ import numpy as np
 import torch
 
 
+VAL_UTTS = 64   # the first utterances of shard_000 are held out for validation
+
+
 class Segments(torch.utils.data.IterableDataset):
-    def __init__(self, root, frames, kbps=None, gain_db=(-12, 0)):
+    """audio_only=True: yield audio segments only, the trainer codes them on the GPU."""
+
+    def __init__(self, root, frames, kbps=None, gain_db=(-12, 0), audio_only=False):
         dirs = sorted(d for d in Path(root).iterdir() if (d / "config.json").exists())
         cfgs = [json.loads((d / "config.json").read_text()) for d in dirs]
         keep = [i for i, c in enumerate(cfgs) if kbps is None or c["kbps"] in kbps]
         self.dirs, self.kbps = [str(dirs[i]) for i in keep], [cfgs[i]["kbps"] for i in keep]
         assert self.dirs, f"no bitrate folders in {root}"
         self.fs, self.hop = cfgs[0]["fs"], cfgs[0]["hop"]
-        self.frames, self.gain_db = frames, gain_db
+        self.frames, self.gain_db, self.audio_only = frames, gain_db, audio_only
         self.shards = {d: sorted(str(p)[: -len("_index.npy")] for p in Path(d).glob("shard_*_index.npy"))
                        for d in self.dirs}
 
@@ -31,33 +36,33 @@ class Segments(torch.utils.data.IterableDataset):
         open_ = {}
         T, N = self.frames, self.hop
         while True:
-            d = rng.choice(self.dirs)                         # random bitrate
+            # random bitrate (audio is the same in every bitrate folder)
+            d = self.dirs[0] if self.audio_only else rng.choice(self.dirs)
             s = rng.choice(self.shards[d])
             if s not in open_:
                 open_[s] = [np.load(s + f"_{k}.npy", mmap_mode="r") for k in ("feats", "audio", "index")]
             F, A, I = open_[s]
-            f0, n = I[rng.randrange(len(I))]
+            u = rng.randrange(min(VAL_UTTS, len(I) // 4) if s.endswith("shard_000") else 0, len(I))
+            f0, n = I[u]
             if n < T + 2:
                 continue
             j = f0 + 1 + rng.randrange(n - T - 1)
-            feats = torch.from_numpy(np.asarray(F[j : j + T], np.float32))
             audio = torch.from_numpy(np.asarray(A[(j - 1) * N : (j + T + 1) * N], np.float32))
             g = 10 ** (rng.uniform(*self.gain_db) / 20)       # random level: log g and audio together
+            if self.audio_only:
+                yield audio * g
+                continue
+            feats = torch.from_numpy(np.asarray(F[j : j + T], np.float32))
             feats[:, 2 * N + N] += float(np.log(g))            # the log g column
             yield feats, audio * g
 
-    def examples(self, clips=2, frames=150, seed=0):
-        """The same clips coded at every bitrate, for listening: {kbps: (feats, audio)}.
-        Audio is identical across bitrate folders, only the features differ."""
-        rng = random.Random(seed)
+    def examples(self, clips=2, frames=150):
+        """Held-out clips (never trained on) coded at every bitrate: {kbps: (feats, audio)}.
+        One clip per held-out utterance, in order; audio is identical across bitrate folders."""
         d0 = self.dirs[0]
         s = sorted(self.shards[d0])[0].split("/")[-1]
         I = np.load(f"{d0}/{s}_index.npy")
-        picks = []
-        while len(picks) < clips:
-            f0, n = I[rng.randrange(len(I))]
-            if n >= frames + 2:
-                picks.append(f0 + 1 + rng.randrange(n - frames - 1))
+        picks = [f0 + 1 for f0, n in I[: min(VAL_UTTS, len(I) // 4)] if n >= frames + 2][:clips]
         out, N = {}, self.hop
         for d, k in zip(self.dirs, self.kbps):
             F = np.load(f"{d}/{s}_feats.npy", mmap_mode="r")

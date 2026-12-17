@@ -14,7 +14,7 @@ Recipe (taken from the 2023 codec's training, plus the rollout curriculum):
   Bitrates: every segment comes from a random bitrate folder, so one model learns to fill
   in the excitation at every rate.
 """
-import argparse, json, math, time
+import argparse, json, math, os, time
 from pathlib import Path
 
 import torch
@@ -26,6 +26,64 @@ from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_lo
 from nn.model import ExcitationNet, count_params, dsp_decode, mdct
 
 STFT_8K = ((64, 16), (128, 32), (256, 64), (512, 128))
+
+
+def _pesq(fs, ref, deg):
+    from pesq import pesq
+    try:
+        return float(pesq(fs, ref, deg, "wb"))
+    except Exception:     # e.g. a clip with no speech detected
+        return float("nan")
+
+
+class Validator:
+    """Held-out clips at every training bitrate. Per bitrate: reconstruction loss, PESQ-WB and
+    DNSMOS (overall, P.835) of the network, each next to the same number for the DSP-only decoder
+    (computed once) so the board shows how far the network is above the classical decoder."""
+
+    def __init__(self, ds, net, scales, dev, clips=8, frames=150):
+        self.val = {k: (f.to(dev), x.to(dev)) for k, (f, x) in ds.examples(clips, frames).items()}
+        self.scales, self.N, self.fs = scales, ds.hop, ds.fs
+        try:
+            from torchmetrics.functional.audio.dnsmos import (
+                deep_noise_suppression_mean_opinion_score as dnsmos)
+            self.dnsmos = lambda y: dnsmos(y.cpu(), self.fs, False)[..., 3].mean().item()
+            self.dnsmos(torch.zeros(1, self.fs) + 1e-3)        # downloads the ONNX models
+        except Exception as e:
+            print(f"DNSMOS off: {e}", flush=True)
+            self.dnsmos = None
+        self.ref = {k: self.metrics(x, dsp_decode(f, net.win, net.C).float())
+                    for k, (f, x) in self.val.items()}
+        x0 = next(iter(self.val.values()))[1]
+        self.orig_dnsmos = self.dnsmos(x0[:, self.N : -2 * self.N]) if self.dnsmos else None
+
+    def metrics(self, audio, y):
+        t = audio[:, self.N : self.N + y.shape[1]]
+        m = {"rec": (multires_stft_loss(t, y, self.scales) + (t - y).abs().mean()).item()}
+        t_np, y_np = t.cpu().double().numpy(), y.clamp(-1, 1).cpu().double().numpy()
+        m["pesq_wb"] = float(sum(_pesq(self.fs, a, b) for a, b in zip(t_np, y_np)) / len(t_np))
+        if self.dnsmos:
+            m["dnsmos_ovrl"] = self.dnsmos(y)
+        return m
+
+    @torch.no_grad()
+    def __call__(self, net, tb, step):
+        net.eval()
+        means = {}
+        for k, (f, x) in self.val.items():
+            m = self.metrics(x, net(f)[1].float())
+            for name, v in m.items():
+                tb.add_scalar(f"val_{name}/{k}kbps_network", v, step)
+                tb.add_scalar(f"val_{name}/{k}kbps_dsp_only", self.ref[k][name], step)
+                means.setdefault(name, []).append(v)
+        if self.orig_dnsmos is not None:
+            tb.add_scalar("val_dnsmos_ovrl/original", self.orig_dnsmos, step)
+        net.train()
+        means = {n: sum(v) / len(v) for n, v in means.items()}
+        for n, v in means.items():
+            tb.add_scalar(f"val/{n}_mean", v, step)
+        print(f"val {step} " + " ".join(f"{n} {v:.3f}" for n, v in means.items()), flush=True)
+        return means
 
 
 def lr_factor(step, steps, lo=1e-5, hi=8e-4, period=2000, kind="cyclic", warmup=500):
@@ -65,10 +123,16 @@ def main():
     ap.add_argument("--seg-schedule", default="4:3000,8:6000,16:10000,32:15000,64:20000,128")
     ap.add_argument("--workers", type=int, default=12, help="CPU workers coding on the fly")
     ap.add_argument("--compile", action="store_true", help="torch.compile the generator and D")
+    ap.add_argument("--compile-mode", default="default",
+                    help="default (fast to compile) or max-autotune-no-cudagraphs (minutes per shape)")
     ap.add_argument("--log-every", type=int, default=200)
     ap.add_argument("--audio-every", type=int, default=1000)
     ap.add_argument("--audio-kbps", default="3,4,6,8", help="bitrates written to TensorBoard")
     ap.add_argument("--ckpt-every", type=int, default=5000)
+    ap.add_argument("--val-every", type=int, default=1000)
+    ap.add_argument("--val-clips", type=int, default=8)
+    ap.add_argument("--on-the-fly", action="store_true",
+                    help="code the pulses on the GPU in the training loop (random bitrate per segment)")
     ap.add_argument("--resume", default="")
     ap.add_argument("--lr", type=float, default=8e-4, help="peak learning rate")
     ap.add_argument("--lr-min", type=float, default=1e-5)
@@ -84,14 +148,19 @@ def main():
                for t in a.seg_schedule.split(",")]
     t_max = max(t for t, _ in sched_T)
 
-    ds = Segments(a.data, t_max, [int(k) for k in a.kbps.split(",")] if a.kbps else None)
+    if a.on_the_fly:
+        os.environ["CODECFLOW_FP32"] = "1"     # before codecflow is imported
+        from gpu_coder import OnTheFlyCoder
+    ds = Segments(a.data, t_max, [int(k) for k in a.kbps.split(",")] if a.kbps else None,
+                  audio_only=a.on_the_fly)
+    coder = OnTheFlyCoder(ds.kbps, dev) if a.on_the_fly else None
     N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
     net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet).to(dev)
     disc = MultiScaleSTFTDiscriminator().to(dev)
     gen_fwd, disc_fwd = net, disc
     if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
-        gen_fwd = torch.compile(net, dynamic=False, mode="max-autotune-no-cudagraphs")
+        gen_fwd = torch.compile(net, dynamic=False, mode=a.compile_mode)
         disc_fwd = torch.compile(disc, dynamic=False)
     opt_g = torch.optim.Adam(net.parameters(), a.lr, weight_decay=1e-7)
     opt_d = torch.optim.Adam(disc.parameters(), a.lr, betas=(0.6, 0.99), weight_decay=1e-6)
@@ -106,7 +175,7 @@ def main():
         sch_g.last_epoch = sch_d.last_epoch = step - 1; sch_g.step(); sch_d.step()
     dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers, pin_memory=dev == "cuda",
                                      persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None)
-    tb = SummaryWriter(out / "tb")
+    tb = SummaryWriter(out / "tb", flush_secs=30)
     cfg = vars(a) | {"params": count_params(net), "fs": fs, "hop": N, "kbps_list": ds.kbps}
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
     tb.add_text("config", f"```\n{json.dumps(cfg, indent=1)}\n```")
@@ -116,6 +185,9 @@ def main():
     # listening examples: the same 2 clips (3 s) at several bitrates, written to TensorBoard
     ex = {k: (f.to(dev), x.to(dev)) for k, (f, x) in ds.examples(2, 150).items()
           if str(k) in a.audio_kbps.split(",")}
+    validate = Validator(ds, net, scales, dev, a.val_clips)
+    if step == 0:
+        validate(net, tb, 0)
     if step == 0:
         k0 = next(iter(ex))
         for i in range(2):
@@ -123,9 +195,19 @@ def main():
             for k, (f, _) in ex.items():
                 tb.add_audio(f"clip{i}/{k}kbps_dsp_only", dsp_decode(f[i : i + 1], net.win, net.C)[0, :, None].cpu(), 0, fs)
 
-    t0 = time.time()
+    t0, t_code = time.time(), 0.0
     while step < a.steps:
-        feats, audio = (v.to(dev, non_blocking=True) for v in next(it))
+        if coder is None:
+            feats, audio = (v.to(dev, non_blocking=True) for v in next(it))
+        else:
+            audio = next(it).to(dev, non_blocking=True)
+            if dev == "cuda":
+                torch.cuda.synchronize()
+            tc = time.time()
+            feats, _ = coder(audio)
+            if dev == "cuda":
+                torch.cuda.synchronize()
+            t_code += time.time() - tc
         T = next(t for t, until in sched_T if step < until)
         feats, audio = chunks(feats, audio, T, N)
         target = audio[:, N : T * N]
@@ -165,9 +247,16 @@ def main():
             tb.add_scalar("loss/rec_dsp_baseline", base.item(), step)
             tb.add_scalar("curriculum/rollout_frames", T, step)
             tb.add_scalar("speed/steps_per_s", sps, step)
+            tb.add_scalar("speed/audio_s_per_s", sps * feats.shape[0] * T * N / fs, step)
+            if coder is not None:
+                tb.add_scalar("speed/coding_ms_per_batch", 1000 * t_code / a.log_every, step)
+                t_code = 0.0
             tb.add_scalar("lr", opt_g.param_groups[0]["lr"], step)
             print(f"step {step} T {T} " + " ".join(f"{k.split('/')[-1]} {v.item():.4f}" for k, v in logs.items())
                   + f" (dsp {base.item():.4f}) {sps:.2f} steps/s", flush=True)
+            tb.flush()
+        if step % a.val_every == 0 or step == a.steps:
+            validate(net, tb, step)
         if step % a.audio_every == 0 or step == a.steps:
             net.eval()
             for k, (f, _) in ex.items():

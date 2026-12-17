@@ -7,3 +7,7 @@ pesq
 tensorboard
 pyarrow<20
 huggingface_hub
+torchmetrics
+onnxruntime
+librosa
+requests
