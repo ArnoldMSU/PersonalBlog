@@ -8,7 +8,8 @@ One run = one task, one method, one tuned value, one seed:
 (used to pick the value); `test` trains on the full training set and scores the test
 set. Prints one JSON line. Tasks: mnist, fmnist, cifar_resnet, cifar_vit, chargpt.
 Methods: sgdm, adamw, sam, blur, blur_block, blur_adam; a _sq suffix squares the
-cosine schedule. BENCH_WARMUP=0.05 adds a
+cosine schedule, _hold keeps the peak for half the run, then a cosine tail.
+BENCH_WARMUP=0.05 adds a
 linear warmup over the first 5% of the run for every method. modal_app.py runs the
 grid on Modal GPUs.
 """
@@ -279,7 +280,7 @@ def shakespeare(split):
 # ----------------------------------------------------------------------------------------
 def make_opt(method, params, value, wd, total):
     params = list(params)
-    method = method.removesuffix("_sq")  # same optimizer, squared schedule
+    method = method.removesuffix("_sq").removesuffix("_hold")  # schedule variants
     if method == "adamw":
         return torch.optim.AdamW(params, lr=value, weight_decay=0.05), value
     if method == "blur":
@@ -292,9 +293,12 @@ def make_opt(method, params, value, wd, total):
     return base, value
 
 
-def set_rate(opt, value, frac, power=1):
+def set_rate(opt, value, frac, power=1, hold=0.0):
     """Cosine decay; power 2 front-loads the step (stable step ~ blur^2 on a blurred
-    ripple), with the same shape for every method that uses it."""
+    ripple); hold > 0 keeps the peak for that fraction of the run, then a cosine tail.
+    Each shape is the same for every method that uses it."""
+    if hold:
+        frac = max(0.0, (frac - hold) / (1 - hold))
     c = (0.5 * (1 + math.cos(math.pi * frac))) ** power
     if WARMUP > 0 and frac < WARMUP:
         c *= frac / WARMUP  # linear warmup, the same for every method
@@ -340,7 +344,13 @@ def run(task, method, value, seed, split):
 
     model.train()
     for t in range(total):
-        set_rate(opt, value, t / total, 2 if method.endswith("_sq") else 1)
+        set_rate(
+            opt,
+            value,
+            t / total,
+            power=2 if method.endswith("_sq") else 1,
+            hold=0.5 if method.endswith("_hold") else 0.0,
+        )
         x, y = next(it)
         loss = loss_of(x, y)
         opt.zero_grad(set_to_none=True)

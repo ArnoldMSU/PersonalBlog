@@ -48,6 +48,10 @@ for _t in ("cifar_vit", "chargpt"):
     GRIDS[_t].update(
         adamw_sq=[3e-4, 1e-3, 3e-3, 1e-2], blur_adam_sq=[0.01, 0.03, 0.1, 0.3]
     )
+    # Peak held for half the run, then a cosine tail: the big-blur phase made longer.
+    GRIDS[_t].update(
+        adamw_hold=[1e-4, 3e-4, 1e-3, 3e-3], blur_adam_hold=[0.003, 0.01, 0.03, 0.1]
+    )
 SEEDS = [1, 2, 3]
 HIGHER_IS_BETTER = {"chargpt": False}
 
