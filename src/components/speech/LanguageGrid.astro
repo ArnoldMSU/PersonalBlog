@@ -1,6 +1,7 @@
 ---
 /** A few clips in other languages, each with a row of play buttons (original and codecs). */
-interface Item { label: string; src: string }
+import { rate, sizeText } from '../../lib/bitrate';
+interface Item { label: string; src: string; kbps?: number | null }
 interface Lang { language: string; source: string; items: Item[] }
 interface Props { langs: Lang[]; note?: string }
 const { langs, note } = Astro.props;
@@ -11,7 +12,7 @@ const { langs, note } = Astro.props;
       <p class="mono who">{l.language}</p>
       <ul>
         {l.items.map((it) => (
-          <li><button type="button" class="play" data-src={it.src} aria-label={`Play ${it.label}, ${l.language}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg></button><span class="lab">{it.label}</span><span class="bar"><span class="fill" /></span></li>
+          <li><button type="button" class="play" data-src={it.src} aria-label={`Play ${it.label}, ${l.language}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg></button><span class="lab">{it.label}<span class="sz">{sizeText(rate(it.src, it.kbps ?? null))}</span></span><span class="bar"><span class="fill" /></span></li>
         ))}
       </ul>
     </div>
@@ -33,7 +34,8 @@ const { langs, note } = Astro.props;
   .play svg { width: 14px; height: 14px; fill: #fff; }
   .i-pause, li.on .i-play { display: none; }
   li.on .i-pause { display: inline; }
-  .lab { font: 400 12px var(--mono); color: var(--ink); }
+  .lab { font: 400 12px var(--mono); color: var(--ink); display: flex; flex-direction: column; line-height: 1.3; }
+  .sz { font-size: 10px; color: var(--ink-2); }
   .bar { position: absolute; left: 16px; right: 16px; bottom: 3px; height: 2px; }
   .fill { display: block; height: 100%; width: 0; background: var(--ink); }
   .src { grid-column: 1 / -1; margin: 0; font-size: 11px; color: var(--ink-2); }

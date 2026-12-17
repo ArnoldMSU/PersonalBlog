@@ -451,13 +451,19 @@ def languages():
                 "language": s["lang"],
                 "source": s["source"],
                 "items": [
-                    {"label": "original", "src": save(f"{name}-orig", x)},
+                    {
+                        "label": "original, 128 kbps",
+                        "kbps": None,
+                        "src": save(f"{name}-orig", x),
+                    },
                     {
                         "label": "16 kbps",
+                        "kbps": 16,
                         "src": save(f"{name}-mdct", transform(16)(x, SR).audio),
                     },
                     {
                         "label": "2.4 kbps",
+                        "kbps": 2.4,
                         "src": save(f"{name}-vocoder", vocoder(x, SR).audio),
                     },
                 ],

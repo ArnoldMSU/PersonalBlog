@@ -2502,15 +2502,18 @@
    "source": "Multilingual LibriSpeech german dev, row 32",
    "items": [
     {
-     "label": "original",
+     "label": "original, 128 kbps",
+     "kbps": null,
      "src": "/audio/speech-compression/de-orig.wav"
     },
     {
      "label": "16 kbps",
+     "kbps": 16,
      "src": "/audio/speech-compression/de-mdct.wav"
     },
     {
      "label": "2.4 kbps",
+     "kbps": 2.4,
      "src": "/audio/speech-compression/de-vocoder.wav"
     }
    ]
@@ -2520,15 +2523,18 @@
    "source": "Multilingual LibriSpeech spanish dev, row 48",
    "items": [
     {
-     "label": "original",
+     "label": "original, 128 kbps",
+     "kbps": null,
      "src": "/audio/speech-compression/es-orig.wav"
     },
     {
      "label": "16 kbps",
+     "kbps": 16,
      "src": "/audio/speech-compression/es-mdct.wav"
     },
     {
      "label": "2.4 kbps",
+     "kbps": 2.4,
      "src": "/audio/speech-compression/es-vocoder.wav"
     }
    ]
@@ -2538,15 +2544,18 @@
    "source": "Multilingual LibriSpeech italian dev, row 28",
    "items": [
     {
-     "label": "original",
+     "label": "original, 128 kbps",
+     "kbps": null,
      "src": "/audio/speech-compression/it-orig.wav"
     },
     {
      "label": "16 kbps",
+     "kbps": 16,
      "src": "/audio/speech-compression/it-mdct.wav"
     },
     {
      "label": "2.4 kbps",
+     "kbps": 2.4,
      "src": "/audio/speech-compression/it-vocoder.wav"
     }
    ]

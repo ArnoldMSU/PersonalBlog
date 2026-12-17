@@ -19,6 +19,10 @@ import audio from './data/audio.json';
 import coders from './data/coders.json';
 import frames from './data/frames.json';
 import spec from './data/spectrogram.json';
+import { rate, kbpsText, sizeText } from '../../../lib/bitrate';
+
+export const kb = (src, k) => kbpsText(rate(src, k));
+export const sz = (src, k) => sizeText(rate(src, k));
 
 export const table = [...audio.table, ...coders.table].sort((a, b) => b.kbps - a.kbps);
 export const spectra = coders.dct_lpc.spectra;
@@ -41,7 +45,7 @@ export const spectra = coders.dct_lpc.spectra;
   ]}
 />
 
-The table lists every codec in this part, each at the lowest bitrate where it still sounds good. Quality is measured with PESQ (1 to 4.5)[^pesq] and STOI (0 to 1)[^stoi] on four English sentences from LibriTTS-R[^libritts], at 8 kHz.
+The table lists every codec in this part, each at the lowest bitrate where it still sounds good. Quality is measured with PESQ (1 to 4.5)[^pesq] and STOI (0 to 1)[^stoi] on four English sentences from LibriTTS-R[^libritts], at 8 kHz. The reference is the uncompressed signal: 8000 samples per second at 16 bits each, 128 kbps, so a 6-second clip takes 96 KB. Every player below shows its bitrate, how many times smaller it is than that, and the size of the clip.
 
 <CodecTable rows={table} caption="Tap a column name for what it measures, tap again to sort." />
 
@@ -234,9 +238,9 @@ The gain is the factor $L/N$, a bound on the step between neighbouring samples o
 | 5 · 4 · 4 · 2 | 26.5 kbps | 3.42 | 3.36 |
 | 5 · 5 · 4 · 3 | 31.6 kbps | 3.80 | 3.71 |
 
-<Audio src={coders.wavelet.audio[0].src} label="Original" />
-<Audio src={coders.wavelet.audio[1].src} label="Wavelet + adaptive quantizer" meta="26 kbps" />
-<Audio src={coders.wavelet.audio[2].src} label="Wavelet + adaptive quantizer" meta="32 kbps" />
+<Audio src={coders.wavelet.audio[0].src} label="Original" meta={kb(coders.wavelet.audio[0].src)} note={sz(coders.wavelet.audio[0].src)} />
+<Audio src={coders.wavelet.audio[1].src} label="Wavelet + adaptive quantizer" meta={kb(coders.wavelet.audio[1].src, 26.5)} note={sz(coders.wavelet.audio[1].src, 26.5)} />
+<Audio src={coders.wavelet.audio[2].src} label="Wavelet + adaptive quantizer" meta={kb(coders.wavelet.audio[2].src, 31.6)} note={sz(coders.wavelet.audio[2].src, 31.6)} />
 
 ## Transform coders: send the frequencies
 
@@ -320,9 +324,9 @@ With the same number of bits in every bin, $\sigma_k$ is constant and the noise 
 | PESQ | 2.98 | 3.33 | 3.58 | 3.76 |
 | STOI | 0.918 | 0.939 | 0.953 | 0.964 |
 
-<Audio src={coders.dct_lpc.audio[0].src} label="Original" />
-<Audio src={coders.dct_lpc.audio[1].src} label="DCT-domain LPC" meta="20 kbps" />
-<Audio src={coders.dct_lpc.audio[2].src} label="DCT-domain LPC" meta="24 kbps" />
+<Audio src={coders.dct_lpc.audio[0].src} label="Original" meta={kb(coders.dct_lpc.audio[0].src)} note={sz(coders.dct_lpc.audio[0].src)} />
+<Audio src={coders.dct_lpc.audio[1].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[1].src, 20)} note={sz(coders.dct_lpc.audio[1].src, 20)} />
+<Audio src={coders.dct_lpc.audio[2].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[2].src, 24)} note={sz(coders.dct_lpc.audio[2].src, 24)} />
 
 At equal bitrate the band-energy MDCT coder is still a little better (PESQ 3.51 against 3.33 at 16 kbps): a 10th-order envelope cannot follow the harmonics, so the flat remainder $U_k$ is not quite flat. That gap is what a decoder network can close, and it is why this representation, a cheap envelope plus a flat remainder in the DCT domain, is the input of the neural codec in the next part.
 
@@ -395,7 +399,7 @@ The filter carries the words and the source carries the voice. Fig. 16 keeps the
 <GistSketch kind="transform" slot="visual" />
 </Gist>
 
-Telephone speech stops at 4 kHz. Calls and voice messages today use 16 kHz, which keeps the band up to 8 kHz. The table measures the coders of this post at 16 kHz with the wideband mode of PESQ[^pesqwb], whose scale ends at 4.64; its numbers are not comparable with the narrowband ones above. Frames are still 20 ms, now 320 samples, and the wavelet tree has a fourth level for the 4–8 kHz band.
+Telephone speech stops at 4 kHz. Calls and voice messages today use 16 kHz, which keeps the band up to 8 kHz and doubles the uncompressed rate to 256 kbps. The table measures the coders of this post at 16 kHz with the wideband mode of PESQ[^pesqwb], whose scale ends at 4.64; its numbers are not comparable with the narrowband ones above. Frames are still 20 ms, now 320 samples, and the wavelet tree has a fourth level for the 4–8 kHz band.
 
 | Codec | kbps | PESQ-WB | STOI |
 |---|---:|---:|---:|
@@ -404,11 +408,11 @@ Telephone speech stops at 4 kHz. Calls and voice messages today use 16 kHz, whic
 | Wavelet + adaptive quantizer | 52.2 | 3.60 | 0.990 |
 | MDCT transform coder | 32.1 | 3.60 | 0.986 |
 
-<Audio src={wb.audio[0].src} label={wb.audio[0].label} />
-<Audio src={wb.audio[1].src} label={wb.audio[1].label} meta={wb.audio[1].meta} />
-<Audio src={wb.audio[5].src} label={wb.audio[5].label} meta={wb.audio[5].meta} />
-<Audio src={wb.audio[4].src} label={wb.audio[4].label} meta={wb.audio[4].meta} />
-<Audio src={wb.audio[3].src} label={wb.audio[3].label} meta={wb.audio[3].meta} />
+<Audio src={wb.audio[0].src} label={wb.audio[0].label} meta={kb(wb.audio[0].src)} note={sz(wb.audio[0].src)} />
+<Audio src={wb.audio[1].src} label="Same clip at 8 kHz, telephone band" meta={kb(wb.audio[1].src, 128)} note={sz(wb.audio[1].src, 128)} />
+<Audio src={wb.audio[5].src} label={wb.audio[5].label} meta={kb(wb.audio[5].src, 32.1)} note={sz(wb.audio[5].src, 32.1)} />
+<Audio src={wb.audio[4].src} label={wb.audio[4].label} meta={kb(wb.audio[4].src, 52.2)} note={sz(wb.audio[4].src, 52.2)} />
+<Audio src={wb.audio[3].src} label={wb.audio[3].label} meta={kb(wb.audio[3].src, 64)} note={sz(wb.audio[3].src, 64)} />
 
 The second clip is the original cut to the telephone band, so you can hear what the upper band adds. The DCT-domain LPC coder is missing from the table: at 16 kHz and 24–32 kbps it stays below 2.1, far behind the MDCT coder at the same rate. Even at 200 kbps, with 7 bits in every bin, it reaches only 3.4, so the limit is in how the coder uses the envelope and not in the bit budget. Finding it is part of the next part's work.
 

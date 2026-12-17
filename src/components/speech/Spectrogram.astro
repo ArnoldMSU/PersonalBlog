@@ -9,6 +9,7 @@ interface Props {
   grid: string;
   caption?: string;
 }
+import { rateText } from '../../lib/bitrate';
 const { data, grid, caption } = Astro.props;
 const overlay = { seconds: data.seconds, fmax: data.fmax, hop: data.hop, f0: data.f0, formants: data.formants };
 ---
@@ -16,6 +17,7 @@ const overlay = { seconds: data.seconds, fmax: data.fmax, hop: data.hop, f0: dat
   <div class="card white">
     <div class="top">
       <button type="button" class="pl" data-src={data.audio} aria-label="Play the sentence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg></button>
+      <span class="mono rt">original · {rateText(data.audio)}</span>
       <div class="lg mono"><span><i class="d" /> formants F₁ F₂ F₃ (LPC poles)</span><span><i class="ln" /> pitch F₀, 0–400 Hz</span></div>
     </div>
     <div class="plot" data-sgplot={JSON.stringify(overlay)} data-grid={grid} role="img" aria-label="Spectrogram of a spoken sentence"></div>
@@ -71,6 +73,7 @@ const overlay = { seconds: data.seconds, fmax: data.fmax, hop: data.hop, f0: dat
   .top { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
   .pl { all: unset; cursor: pointer; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
   .pl svg { width: 20px; height: 20px; fill: #fff; }
+  .rt { font-size: 11px; color: var(--ink); }
   .lg { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11px; color: var(--ink-2); }
   .lg span { display: inline-flex; align-items: center; gap: 6px; }
   .d { width: 7px; height: 7px; border-radius: 50%; background: #fff; border: 1.5px solid #1d1d1f; display: inline-block; }

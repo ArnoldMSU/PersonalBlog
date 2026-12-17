@@ -7,7 +7,18 @@
 interface Plot { kind: 'wave' | 'bars' | 'curve'; v: number[]; steps?: boolean }
 interface StageData { sym: string; label: string; note?: string; plot: Plot; src?: string }
 interface Props { family: string; data: { codec: string; kbps: number; pesq: number; stoi: number; stages: StageData[] }; caption?: string }
+import { rate, kbpsText, sizeText } from '../../lib/bitrate';
+// Bitrate and clip size for the input (uncompressed PCM) and the decoded output.
 const { family, data, caption } = Astro.props;
+const last = data.stages.length - 1;
+const size = (s: StageData, i: number) => {
+  if (!s.src || (i !== 0 && i !== last)) return null;
+  const r = rate(s.src, i === 0 ? null : data.kbps);
+  return [kbpsText(r), `${Math.round(r.kb)} KB`];
+};
+// A note that only repeats the bitrate is dropped: the size line says it.
+const noteOf = (s: StageData) => (s.note && !/^[\d.]+ kbps$/.test(s.note) ? s.note : null);
+const out = rate(data.stages[0].src!, data.kbps);
 const W = 120, H = 44;
 function path(p: Plot) {
   const n = p.v.length;
@@ -23,7 +34,7 @@ function path(p: Plot) {
   <div class="panel dots white ladder">
     <div class="head">
       <span class="mono fam">{family}</span>
-      <span class="chips"><span class="chip">{data.kbps >= 10 ? data.kbps.toFixed(0) : data.kbps.toFixed(1)} kbps</span><span class="chip">PESQ {data.pesq.toFixed(1)}</span></span>
+      <span class="chips"><span class="chip">{kbpsText(out)}</span><span class="chip">{sizeText(out).split(' · ')[0]}</span><span class="chip">PESQ {data.pesq.toFixed(1)}</span></span>
     </div>
     <ol class="stages">
       {data.stages.map((s, i) => (
@@ -33,7 +44,8 @@ function path(p: Plot) {
             <span class="sym serif">{s.sym}</span>
             <span class="mono lab">{s.label}</span>
             <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class:list={['plot', s.plot.kind]} aria-hidden="true"><path d={path(s.plot)} /></svg>
-            {s.note && <span class="mono note">{s.note}</span>}
+            {noteOf(s) && <span class="mono note">{noteOf(s)}</span>}
+            {size(s, i) && <span class="mono size">{size(s, i)!.map((t) => <span>{t}</span>)}</span>}
             {s.src && (
               <div class="prow">
                 <button type="button" class="play" data-src={s.src} aria-label={`Play: ${s.label}`}>
@@ -68,6 +80,7 @@ function path(p: Plot) {
   .sym { font-size: 20px; line-height: 1.1; color: var(--ink); white-space: nowrap; }
   .lab { font-size: 11px; color: var(--ink); line-height: 1.3; }
   .note { font-size: 10px; color: var(--ink-2); line-height: 1.35; }
+  .size { font-size: 10px; color: var(--ink); line-height: 1.35; display: flex; flex-wrap: wrap; column-gap: 6px; }
   .plot { width: 100%; height: 40px; margin: 4px 0; overflow: visible; }
   .plot path { fill: none; stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
   .plot.bars path { stroke-width: 2; stroke-linecap: butt; }
@@ -88,8 +101,8 @@ function path(p: Plot) {
     .st { flex-direction: column; }
     .arr { flex: 0 0 16px; width: 1px; height: 16px; align-self: flex-start; margin: 0 0 0 28px; }
     .arr::after { right: auto; top: auto; left: -3px; bottom: -1px; border: 3.5px solid transparent; border-top: 5px solid var(--ink); border-bottom: 0; }
-    .card { display: grid; grid-template-columns: 1fr 120px 32px; grid-template-areas: 'sym plot play' 'lab plot play' 'note plot play'; column-gap: 12px; row-gap: 2px; align-items: center; padding: 12px 14px; }
-    .sym { grid-area: sym; } .lab { grid-area: lab; } .note { grid-area: note; }
+    .card { display: grid; grid-template-columns: 1fr 120px 32px; grid-template-areas: 'sym plot play' 'lab plot play' 'note plot play' 'size plot play'; column-gap: 12px; row-gap: 2px; align-items: center; padding: 12px 14px; }
+    .sym { grid-area: sym; } .lab { grid-area: lab; } .note { grid-area: note; } .size { grid-area: size; }
     .plot { grid-area: plot; margin: 0; }
     .prow { grid-area: play; margin: 0; align-self: center; flex-direction: column; gap: 4px; }
     .bar { flex: none; width: 32px; }
