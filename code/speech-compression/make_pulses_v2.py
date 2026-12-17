@@ -5,7 +5,8 @@ PESQ on held-out speakers.
                      and the decoder expands the pulse spectrum back (|V|^(1/0.7))
     domain="folded"  pulses on the N folded positions of the MDCT frame (DCT-IV basis)
                      instead of its 2N samples: fewer position bits, more pulses
-    bark = 1         at 16 kHz only: the search weight follows the critical-band density
+    bark = 0.5       at 16 kHz only: the search weight follows the critical-band density
+                     (dz/df)^0.5 (1 was too strong: -0.35 PESQ-WB at 16 kbps)
 
 Everything else is as in make_grid.pulses (pitch train, 3-bit amplitudes, perceptual
 weight E^-0.5). Compared at 16, 12 and 8 kbps, at 8 and 16 kHz, with the old pulse coder
@@ -31,7 +32,7 @@ from make_wideband import NAMES
 from codecflow import master, postprocess
 
 V2 = {"nb": {"alpha": 0.7, "domain": "folded"},
-      "wb": {"alpha": 0.7, "domain": "folded", "bark": 1.0}}
+      "wb": {"alpha": 0.7, "domain": "folded", "bark": 0.5}}
 
 
 def pulses_v2(tag, kbps):
