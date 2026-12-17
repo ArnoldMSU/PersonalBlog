@@ -10,6 +10,7 @@ pipelines, tables) to src/content/writing/speech-compression/data/coders.json.
 import json
 
 import numpy as np
+import torch
 import pywt
 from scipy.interpolate import make_smoothing_spline
 from scipy.signal import welch
@@ -22,7 +23,7 @@ from codecflow import (
     LogUniform,
     Wavelet,
 )
-from make_assets import DATA, SR, load, quality, r, save, voiced_window
+from make_assets import DATA, SR, load, numpy, quality, r, save, voiced_window
 
 NAMES = ["en-male", "en-female", "en-male-2", "en-female-2"]
 LAR10 = LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2])  # 41 bits for 10 reflection coefficients
@@ -89,8 +90,8 @@ def wavelet_section():
     w0 = voiced_window(x)
     codec = wavelet_codec((5, 4, 3, 2))  # 24 kbps
     res = codec(x, SR)
-    y = res.audio[: len(x)]
-    bands = res.streams["bands"]
+    y = numpy(res.audio)[: len(x)]
+    bands = [numpy(b) for b in res.streams["bands"]]
     names = ["0–0.5 kHz", "0.5–1 kHz", "1–2 kHz", "2–4 kHz"]
     bits = codec.stages[1].bits
     stages = [
@@ -147,7 +148,7 @@ def wavelet_section():
                 {
                     "label": f"{kb} kbps, adaptive bits",
                     "kbps": kb,
-                    "src": save(f"wax-adapt-{kb}", c(x, SR).audio[: len(x)]),
+                    "src": save(f"wax-adapt-{kb}", numpy(c(x, SR).audio)[: len(x)]),
                 }
                 for kb, c in adaptive.items()
             ],
@@ -165,17 +166,17 @@ def dct_lpc_section():
     w0 = voiced_window(x)
     codec = dct_lpc_codec(16)
     res = codec(x, SR)
-    y = res.audio[: len(x)]
+    y = numpy(res.audio)[: len(x)]
     st = codec.stages[0]
     f = (w0 + 120) // 160 + 1
-    k = res.streams["k"][f]
-    g = float(np.ravel(res.streams["g"])[f])
-    E = st.envelope(k)
-    win, C = st.mdct()
-    xp = np.pad(x, (160, 160 * len(res.streams["g"]) - len(x)))
+    k = numpy(res.streams["k"])[f]
+    g = float(np.ravel(numpy(res.streams["g"]))[f])
+    E = numpy(st.envelope(k))
+    win, C = map(numpy, st.mdct())
+    xp = np.pad(x, (160, 160 * len(numpy(res.streams["g"])) - len(x)))
     X = C @ (win * xp[f * 160 : f * 160 + 320])
     U = X / E / g
-    bits = st.alloc(E, st.budget(SR))
+    bits = numpy(st.alloc(torch.tensor(E), st.budget(SR)))
     top = np.abs(X).max()
     db = lambda v, ref: r(
         np.clip(20 * np.log10(np.abs(v) / ref + 1e-9) + 60, 0, 60) / 60, 3
@@ -245,7 +246,7 @@ def dct_lpc_section():
             {
                 "label": "24 kbps",
                 "kbps": 24,
-                "src": save("dctlpc-24", best(x, SR).audio[: len(x)]),
+                "src": save("dctlpc-24", numpy(best(x, SR).audio)[: len(x)]),
             },
             {
                 "label": "16 kbps",
@@ -261,8 +262,8 @@ def main():
         "wavelet": wavelet_section(),
         "dct_lpc": dct_lpc_section(),
     }
-    wav = mean_quality(lambda s: wavelet_codec(kbps=24)(s, SR).audio)
-    dct = mean_quality(lambda s: dct_lpc_codec(16)(s, SR).audio)
+    wav = mean_quality(lambda s: numpy(wavelet_codec(kbps=24)(s, SR).audio))
+    dct = mean_quality(lambda s: numpy(dct_lpc_codec(16)(s, SR).audio))
     out["table"] = [  # rows for the league table at the top of the post
         {
             "codec": "Wavelet, adaptive bits",

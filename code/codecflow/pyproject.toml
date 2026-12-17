@@ -3,7 +3,7 @@ name = "codecflow"
 version = "0.1.0"
 description = "Small framework for composing speech codecs as readable pipelines of stages"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.26", "scipy>=1.11"]
+dependencies = ["torch>=2.2"]
 
 [project.optional-dependencies]
 audio = ["soundfile>=0.12"]

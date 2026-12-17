@@ -12,11 +12,12 @@ import base64
 import json
 
 import numpy as np
+import torch
 import pywt
 import soundfile as sf
 from scipy.signal import resample, stft
 
-from make_assets import DATA, ROOT, SR, load, r, voiced_window, transform
+from make_assets import DATA, ROOT, SR, load, numpy, r, transform, voiced_window
 from make_coders import dct_lpc_codec
 
 SPEC = ROOT / "public" / "data" / "speech-compression"
@@ -44,12 +45,7 @@ def spec_grid(x, rate, fmax, cols, rows, floor=60.0, hop_ms=10):
     # resample to the grid by block averaging
     fi = np.linspace(0, S.shape[0], rows + 1).astype(int)
     ti = np.linspace(0, S.shape[1], cols + 1).astype(int)
-    G = np.array(
-        [
-            [cell(S, fi, ti, a, b) for b in range(cols)]
-            for a in range(rows)
-        ]
-    )
+    G = np.array([[cell(S, fi, ti, a, b) for b in range(cols)] for a in range(rows)])
     v = (255 * G).astype(np.uint8)
     return {
         "cols": cols,
@@ -191,8 +187,8 @@ def transform_frames():
     mdct = transform(16)
     res = mdct(x, SR)
     st = mdct.stages[0]
-    win, C = st.mdct_mats()
-    count = len(res.streams["band_db"])
+    win, C = map(numpy, st.mdct_mats())
+    count = len(numpy(res.streams["band_db"]))
     xp = np.pad(x, (N, N * count - len(x)))
     frames = [(w0 + 120) // N + 1]
     hi = [
@@ -205,10 +201,10 @@ def transform_frames():
     mrows = []
     for f in frames:
         X = C @ (win * xp[f * N : f * N + 2 * N])
-        q = res.streams["shape"][f]
-        e_db = res.streams["band_db"][f]
+        q = numpy(res.streams["shape"])[f]
+        e_db = numpy(res.streams["band_db"])[f]
         widths = np.diff(st.edges)
-        bits = st.alloc(e_db, widths, st.budget(SR))
+        bits = numpy(st.alloc(torch.tensor(e_db), st.budget(SR)))
         level = np.repeat(e_db, widths)
         err = np.where(np.repeat(bits, widths) == 0, X, X - q)
         mrows.append(
@@ -226,15 +222,15 @@ def transform_frames():
     codec = dct_lpc_codec(16)
     res = codec(x, SR)
     st = codec.stages[0]
-    win, C = st.mdct()
+    win, C = map(numpy, st.mdct())
     drows = []
     for f in frames:
         X = C @ (win * xp[f * N : f * N + 2 * N])
-        k = res.streams["k"][f]
-        g = float(np.ravel(res.streams["g"])[f])
-        E = st.envelope(k)
-        bits = st.alloc(E, st.budget(SR))
-        Xq = g * E * res.streams["u"][f]
+        k = numpy(res.streams["k"])[f]
+        g = float(np.ravel(numpy(res.streams["g"]))[f])
+        E = numpy(st.envelope(k))
+        bits = numpy(st.alloc(torch.tensor(E), st.budget(SR)))
+        Xq = g * E * numpy(res.streams["u"])[f]
         err = np.where(bits == 0, X, X - Xq)
         drows.append(
             {

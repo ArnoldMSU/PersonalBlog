@@ -27,6 +27,26 @@ export const sz = (src, k) => sizeText(rate(src, k));
 
 export const table = [...audio.table, ...coders.table].sort((a, b) => b.kbps - a.kbps);
 export const spectra = coders.dct_lpc.spectra;
+export const f2 = (v) => (v == null ? '–' : v.toFixed(2));
+export const RateGrid = ({ grid, heads }) => (
+  <table>
+    <thead><tr><th>Bitrate</th>{heads.map((h) => <th>{h}</th>)}</tr></thead>
+    <tbody>
+      {grid.points.map((p) => {
+        const cells = grid.rows.map((r) => r.cells[p]?.pesq);
+        const best = Math.max(...cells.filter((v) => v != null));
+        return (
+          <tr>
+            <td style="white-space:nowrap">{p} kbps</td>
+            {cells.map((v) => <td>{v === best ? <strong>{f2(v)}</strong> : f2(v)}</td>)}
+          </tr>
+        );
+      })}
+    </tbody>
+  </table>
+);
+export const dct = ladder.nb.rows[3].cells;
+export const mdct = ladder.nb.rows[2].cells;
 
 <p class="lead">A second of telephone speech is 64,000 bits. Speech codecs send the same second in 2,000 to 30,000 bits. This write-up builds them one stage at a time in a small Python framework, so you can hear what each stage does to the sound.</p>
 
@@ -52,12 +72,7 @@ The table lists every codec in this part, each at the lowest bitrate where it st
 
 The second table gives PESQ for the coders that can run at any bitrate, on the same four rates, highest first. ADPCM has one rate, 32 kbps. The hybrid coder moves in steps of 8 kbps (one bit per residual sample), so it appears only above.
 
-| Bitrate | ADPCM | Wavelet, adaptive bits | MDCT | DCT-domain LPC |
-|---|---|---|---|---|
-| 32 kbps | 3.23 | 3.83 | **4.27** | 4.04 |
-| 24 kbps | – | 3.28 | **3.99** | 3.76 |
-| 16 kbps | – | 2.49 | **3.51** | 3.33 |
-| 12 kbps | – | 2.12 | **3.14** | 2.98 |
+<RateGrid grid={ladder.nb} heads={['ADPCM', 'Wavelet, adaptive bits', 'MDCT', 'DCT-domain LPC']} />
 
 ## Every codec is a chain of stages
 
@@ -68,11 +83,11 @@ The second table gives PESQ for the coders that can run at any bitrate, on the s
 <GistSketch kind="chain" slot="visual" />
 </Gist>
 
-All codecs in this post are written in one framework, `codecflow`, of about a thousand lines. A codec is a chain of stages joined with `>>`. Each stage has an encoder half (`analyze`) and a decoder half (`synthesize`), and the stages share named streams such as `frames`, `k` or `residual`. A stage that puts something on the wire declares it as a `Param` with a quantizer; these params together are the bitstream. The decoder sees only the dequantized params and runs the stages right to left, so it cannot cheat by reading the input.
+All codecs in this post are written in one small PyTorch framework, `codecflow`. It runs on the GPU when there is one and on the CPU otherwise. A codec is a chain of stages joined with `>>`. Each stage has an encoder half (`analyze`) and a decoder half (`synthesize`), and the stages share named streams such as `frames`, `k` or `residual`. A stage that puts something on the wire declares it as a `Param` with a quantizer; these params together are the bitstream. The decoder sees only the dequantized params and runs the stages right to left, so it cannot cheat by reading the input.
 
 Running a codec returns the decoded audio and a table of bits per stream. Every bitrate in this post is counted from that table. Here is a complete stage, 8-bit PCM:
 
-<RepoCode path="code/codecflow/codecflow/stages.py" lines="232-246" title="A whole stage: PCM" />
+<RepoCode path="code/codecflow/codecflow/stages.py" lines="277-291" title="A whole stage: PCM" />
 
 Swapping one stage makes a new codec. `vocoder.replace(Excitation, Excitation("noise"))` turns the vocoder of the last section into a whisper.
 
@@ -183,7 +198,7 @@ The first is prediction. The next sample is close to the last one, so the coder 
 
 <CodecPipeline family="Waveform coder · ADPCM" data={audio.pipelines.waveform} caption="Fig. 5 — ADPCM. Press play on a stage to hear the signal at that point." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="50-52" title="ADPCM in the framework" />
+<RepoCode path="code/speech-compression/make_assets.py" lines="51-53" title="ADPCM in the framework" />
 
 ### Adaptive quantization on wavelet bands
 
@@ -217,7 +232,7 @@ Fig. 7 shows the three on a band, and Fig. 8 lets you hear every band on its own
 
 <CodecPipeline family="Wavelet + adaptive quantizer" data={coders.wavelet.pipeline} caption="Fig. 8 — Four octave bands with 5, 4, 3 and 2 bits per sample, 24 kbps. Each band plays alone." />
 
-<RepoCode path="code/speech-compression/make_coders.py" lines="37-56" title="The wavelet codec: fixed or adaptive bits" />
+<RepoCode path="code/speech-compression/make_coders.py" lines="38-57" title="The wavelet codec: fixed or adaptive bits" />
 
 Fig. 8 fixes the bits of each band by hand. A frame where the voice is in the top band is then coded as badly as one where it is in the low band. The encoder already sends the RMS $\sigma_j$ of every band in every frame, so the decoder can work out the bits itself. Inside a fixed budget of $B$ bits per frame, each band gets
 
@@ -227,20 +242,25 @@ $$
 
 where $n_j$ is the number of samples of band $j$ in the frame and the threshold $\theta$ is found by bisection. This is reverse water-filling, the rule we derive for the transform coder below: one extra bit halves the step, so each bit goes where $\sigma_j$ is largest, and a band below the water level gets no bits and is replaced by noise at its RMS. The bitrate stays exactly fixed, and the allocation itself is free.
 
-| Bitrate | Same bits in every band | Adaptive bits |
-|---|---|---|
-| 33 kbps | 3.55 (4 bits) | 3.88 |
-| 25 kbps | 2.86 (3 bits) | 3.38 |
-| 17 kbps | 2.15 (2 bits) | 2.57 |
+<table>
+  <thead><tr><th>Bitrate</th><th>Same bits in every band</th><th>Adaptive bits</th></tr></thead>
+  <tbody>
+    {ladder.wavelet.uniform.map((u) => (
+      <tr><td style="white-space:nowrap">{u.uniform.kbps} kbps</td><td style="white-space:nowrap">{f2(u.uniform.pesq)} ({u.bits} bits)</td><td>{f2(u.adaptive.pesq)}</td></tr>
+    ))}
+  </tbody>
+</table>
 
 At every rate the adaptive split wins by 0.3 to 0.5 PESQ. Against the bits we picked by hand for this test set it is a tie, without any tuning:
 
-| Bitrate | Hand-picked bits | PESQ, hand-picked | PESQ, delta on low band | PESQ, adaptive |
-|---|---|---|---|---|
-| 32 kbps | 6 · 5 · 4 · 3 | 3.90 | 3.90 | 3.83 |
-| 24 kbps | 5 · 4 · 3 · 2 | 3.27 | 3.26 | 3.28 |
-| 16 kbps | 4 · 3 · 2 · 1 | 2.59 | 2.55 | 2.49 |
-| 12 kbps | 3 · 2 · 1 · 1 | 2.11 | 2.02 | 2.12 |
+<table>
+  <thead><tr><th>Bitrate</th><th>Hand-picked bits</th><th>PESQ, hand-picked</th><th>PESQ, delta on low band</th><th>PESQ, adaptive</th></tr></thead>
+  <tbody>
+    {ladder.wavelet.rows.map((r) => (
+      <tr><td style="white-space:nowrap">{r.kbps} kbps</td><td style="white-space:nowrap">{r.bits.join("·")}</td><td>{f2(r.fixed.pesq)}</td><td>{f2(r.delta.pesq)}</td><td>{f2(r.adaptive.pesq)}</td></tr>
+    ))}
+  </tbody>
+</table>
 
 <Audio src={coders.wavelet.audio[0].src} label="Original" meta={kb(coders.wavelet.audio[0].src)} note={sz(coders.wavelet.audio[0].src)} />
 <Audio src={coders.wavelet.audio[1].src} label="Adaptive bits" meta={kb(coders.wavelet.audio[1].src, 32)} note={sz(coders.wavelet.audio[1].src, 32)} />
@@ -291,7 +311,7 @@ The gain is the factor $L/N$, a bound on the step between neighbouring samples o
 <Gist>
 - The MDCT is an orthogonal transform of overlapping 20 ms frames; most of the energy sits in a few coefficients.
 - The coder sends band energies and gives bits by reverse water-filling; bands with no bits are filled with noise.
-- Result: 16 kbps at PESQ 3.51.
+- Result: 16 kbps at PESQ 3.50.
 <GistSketch kind="transform" slot="visual" />
 </Gist>
 
@@ -321,7 +341,7 @@ where $D_k$ is the distortion of coefficient $k$. The noise is white at level $\
 
 <CodecPipeline family="Transform coder · MDCT" data={audio.pipelines.transform} caption="Fig. 10 — The MDCT coder at 16 kbps. The quantized stage plays without noise fill, so you can hear the holes it covers." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="55-62" title="The MDCT codec" />
+<RepoCode path="code/speech-compression/make_assets.py" lines="56-63" title="The MDCT codec" />
 
 ### The vocal tract in the DCT domain
 
@@ -329,7 +349,7 @@ where $D_k$ is the distortion of coefficient $k$. The noise is white at level $\
 - Replace the 19 band energies by the LPC envelope $E_k$: 41 bits instead of 95.
 - Divide each coefficient by $E_k$; the remainder is roughly flat, so one quantizer fits every bin.
 - The decoder knows $E_k$, so the bit allocation is free, and one slope $\gamma$ sets the shape of the noise.
-- Result: 16 kbps at PESQ 3.33 (24 kbps: 3.76), and the input of our neural codec.
+- Result: 16 kbps at PESQ 3.33 (24 kbps: 3.77), and the input of our neural codec.
 </Gist>
 
 The band energies above are a rough envelope that costs 95 bits per frame. The LPC filter is a better one and costs 41. Our DCT-domain LPC coder puts the two together: divide each MDCT frame by the LPC envelope sampled at the bin frequencies, and code what is left. TCX in AMR-WB+ does the same[^tcx].
@@ -356,7 +376,7 @@ Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 
 
 <CodecPipeline family="Transform coder · DCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 12 — The LPC envelope applied in the MDCT domain, 16 kbps. Bits per bin follow the envelope and are not sent." />
 
-<RepoCode path="code/codecflow/codecflow/stages.py" lines="757-777" title="DCTLPC decoder: X = g · E · U, then the inverse MDCT" />
+<RepoCode path="code/codecflow/codecflow/stages.py" lines="720-734" title="DCTLPC decoder: X = g · E · U, then the inverse MDCT" />
 
 <Plot
   caption="Fig. 13 — Long-term spectrum of the speech and of the coding noise (input minus output) at 16 kbps, in dB below the speech peak, smoothed over frequency. Below 1 kHz the noise is about 16 dB under the speech, and about 10 dB at 1–2 kHz. Above 3 kHz most bins get no bits and are filled with noise, so the two curves meet."
@@ -369,18 +389,20 @@ Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 
   }}
 />
 
-| Bitrate | PESQ, MDCT | PESQ, DCT-domain LPC | STOI, DCT-domain LPC |
-|---|---|---|---|
-| 32 kbps | 4.27 | 4.04 | 0.979 |
-| 24 kbps | 3.99 | 3.76 | 0.964 |
-| 16 kbps | 3.51 | 3.33 | 0.939 |
-| 12 kbps | 3.14 | 2.98 | 0.918 |
+<table>
+  <thead><tr><th>Bitrate</th><th>PESQ, MDCT</th><th>PESQ, DCT-domain LPC</th><th>STOI, DCT-domain LPC</th></tr></thead>
+  <tbody>
+    {ladder.nb.points.map((p) => (
+      <tr><td style="white-space:nowrap">{p} kbps</td><td>{f2(mdct[p].pesq)}</td><td>{f2(dct[p].pesq)}</td><td>{dct[p].stoi.toFixed(3)}</td></tr>
+    ))}
+  </tbody>
+</table>
 
 <Audio src={coders.dct_lpc.audio[0].src} label="Original" meta={kb(coders.dct_lpc.audio[0].src)} note={sz(coders.dct_lpc.audio[0].src)} />
 <Audio src={coders.dct_lpc.audio[1].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[1].src, 24)} note={sz(coders.dct_lpc.audio[1].src, 24)} />
 <Audio src={coders.dct_lpc.audio[2].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[2].src, 16)} note={sz(coders.dct_lpc.audio[2].src, 16)} />
 
-At every bitrate the band-energy MDCT coder is still a little better, by 0.15 to 0.25 PESQ: a 10th-order envelope cannot follow the harmonics, so the flat remainder $U_k$ is not quite flat. That gap is what a decoder network can close, and it is why this representation, a cheap envelope plus a flat remainder in the DCT domain, is the input of the neural codec in the next part.
+At every bitrate the band-energy MDCT coder is still a little better, by 0.14 to 0.23 PESQ: a 10th-order envelope cannot follow the harmonics, so the flat remainder $U_k$ is not quite flat. That gap is what a decoder network can close, and it is why this representation, a cheap envelope plus a flat remainder in the DCT domain, is the input of the neural codec in the next part.
 
 ## Hybrid coders: the vocal tract plus a coded source
 
@@ -411,7 +433,7 @@ Comparing with the source–filter recursion, the residual is the source times t
 
 <CodecPipeline family="Hybrid coder · LPC + coded residual" data={audio.pipelines.hybrid} caption="Fig. 14 — LPC with a closed-loop coded residual, 20.5 kbps." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="65-82" title="The hybrid codec" />
+<RepoCode path="code/speech-compression/make_assets.py" lines="66-83" title="The hybrid codec" />
 
 ## Parametric coders: send a description
 
@@ -426,7 +448,7 @@ A vocoder keeps the filter and throws the residual away. Per 22.5 ms frame it se
 
 <CodecPipeline family="Parametric coder · LPC vocoder" data={audio.pipelines.parametric} caption="Fig. 15 — The LPC vocoder at 2.4 kbps." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="88-96" title="The vocoder" />
+<RepoCode path="code/speech-compression/make_assets.py" lines="89-97" title="The vocoder" />
 
 Every word survives, but the voice sounds buzzy, because a real source is never only pulses or only noise. This is the floor for a hand-made source. CELP gets a better one from a codebook, and the neural codec from a network.
 
@@ -453,12 +475,7 @@ The filter carries the words and the source carries the voice. Fig. 16 keeps the
 
 Telephone speech stops at 4 kHz. Calls and voice messages today use 16 kHz, which keeps the band up to 8 kHz and doubles the uncompressed rate to 256 kbps. The table measures the tunable coders of this post at 16 kHz on four rates, highest first, with the wideband mode of PESQ[^pesqwb], whose scale ends at 4.64; its numbers are not comparable with the narrowband ones above. Frames are still 20 ms, now 320 samples, and the wavelet tree has a fourth level for the 4–8 kHz band.
 
-| Bitrate | ADPCM | Wavelet, adaptive bits | MDCT | DCT-domain LPC, 16 band gains |
-|---|---|---|---|---|
-| 64 kbps | 3.29 | 3.98 | **4.35** | 3.80 |
-| 48 kbps | – | 3.50 | **4.02** | 3.70 |
-| 32 kbps | – | 2.72 | **3.60** | 3.44 |
-| 24 kbps | – | 2.24 | **3.36** | 3.18 |
+<RateGrid grid={ladder.wb} heads={['ADPCM', 'Wavelet, adaptive bits', 'MDCT', 'DCT-domain LPC, 16 band gains']} />
 
 μ-law PCM at 128 kbps gives 3.70. The clips below run from the highest bitrate to the lowest; each coder plays at the lowest rate on the grid where it still sounds good.
 

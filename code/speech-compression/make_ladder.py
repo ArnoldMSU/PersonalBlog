@@ -11,7 +11,7 @@ a clip is not counted. Writes src/content/writing/speech-compression/data/ladder
 import json
 
 import numpy as np
-from make_assets import DATA, SR, load, quality, transform
+from make_assets import DATA, SR, load, numpy, quality, transform
 from make_coders import NAMES, dct_lpc_codec
 from make_coders import wavelet_codec as wavelet
 from make_wideband import WB, dct_lpc_wb, mdct_wb, quality_wb
@@ -35,10 +35,13 @@ def mean_q(codec, rate=SR, hop=160):
     for n in NAMES:
         x = load(n, rate)
         out = codec(x, rate)
-        y = out.audio[: len(x)]
+        y = numpy(out.audio)[: len(x)]
         rows.append(quality(x, y) if rate == SR else quality_wb(x, y))
         kb = steady_kbps(out, rate, hop)
-    q = {k: round(float(np.mean([r[k] for r in rows])), 3) for k in rows[0]}
+    q = {
+        k: round(float(np.mean([r[k] for r in rows])), 2 if k == "pesq" else 3)
+        for k in rows[0]
+    }
     return {"kbps": round(kb, 1), **q}
 
 

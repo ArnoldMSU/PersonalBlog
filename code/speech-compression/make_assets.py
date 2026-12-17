@@ -12,6 +12,7 @@ import pathlib
 
 import numpy as np
 import soundfile as sf
+import torch
 from pesq import pesq
 from pystoi import stoi
 from scipy.fft import dct
@@ -47,9 +48,7 @@ SR = 8000  # narrowband: the telephone world of the first section
 lar = LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2])  # 41 bits for 10 reflection coefficients
 
 mulaw = (Frames(180) >> PCM(MuLaw(8))).named("μ-law PCM (G.711)")
-adpcm = (
-    Frames(180) >> ADPCM(4)
-).named("ADPCM (IMA)")
+adpcm = (Frames(180) >> ADPCM(4)).named("ADPCM (IMA)")
 
 
 def transform(kbps, noise_fill=True) -> Codec:
@@ -108,6 +107,12 @@ TABLE = [  # (codec, family)
 
 
 # ---------------------------------------------------------------------------- helpers
+def numpy(v) -> np.ndarray:
+    """A codec tensor (on any device) or array-like as a NumPy array, for files, plots
+    and the PESQ/STOI tools."""
+    return v.detach().cpu().numpy() if torch.is_tensor(v) else np.asarray(v)
+
+
 def load(name, rate=SR):
     x, sr = sf.read(CLIPS / f"{name}.wav")
     x = resample_poly(x, rate, sr) if sr != rate else x
@@ -116,17 +121,18 @@ def load(name, rate=SR):
 
 def save(name, x, rate=SR):
     AUDIO.mkdir(parents=True, exist_ok=True)
+    x = numpy(x)
     x = 0.9 * x / (np.abs(x).max() + 1e-9)
     sf.write(AUDIO / f"{name}.wav", x, rate, subtype="PCM_16")
     return f"/audio/speech-compression/{name}.wav"
 
 
 def r(v, d=1):
-    return [round(float(a), d) for a in v]
+    return [round(float(a), d) for a in numpy(v)]
 
 
 def quality(x, y, rate=SR):
-    y = y[: len(x)]
+    x, y = numpy(x), numpy(y)[: len(x)]
     return {
         "stoi": round(float(stoi(x, y, rate)), 3),
         "pesq": round(float(pesq(rate, x, y, "nb")), 2),
@@ -142,7 +148,7 @@ def league_table():
         for n in names:
             x = load(n)
             out = codec(x, SR)
-            for k, v in quality(x, out.audio).items():
+            for k, v in quality(x, numpy(out.audio)).items():
                 q[k].append(v)
         rows.append(
             {
@@ -186,7 +192,7 @@ def pipelines():
 
     # waveform: ADPCM --------------------------------------------------------------
     res = adpcm(x, SR)
-    y = res.audio[: len(x)]
+    y = numpy(res.audio)[: len(x)]
     d = x - np.r_[0, y[:-1]]  # IMA predicts the next sample as the last decoded one
     out["waveform"] = {
         "codec": adpcm.name,
@@ -225,15 +231,15 @@ def pipelines():
     # transform: MDCT ---------------------------------------------------------------
     codec = transform(16)
     res = codec(x, SR)
-    y = res.audio[: len(x)]
-    bare = transform(16, noise_fill=False)(x, SR).audio[: len(x)]
+    y = numpy(res.audio)[: len(x)]
+    bare = numpy(transform(16, noise_fill=False)(x, SR).audio)[: len(x)]
     st = codec.stages[0]
     frame = (w0 + 120) // 160 + 1
-    X = np.abs(res.streams["shape"][frame])
-    win_, C = st.mdct_mats()
-    xp = np.pad(x, (160, 160 * (len(res.streams["band_db"])) - len(x)))
+    X = np.abs(numpy(res.streams["shape"])[frame])
+    win_, C = map(numpy, st.mdct_mats())
+    xp = np.pad(x, (160, 160 * (len(numpy(res.streams["band_db"]))) - len(x)))
     Xtrue = np.abs(C @ (win_ * xp[frame * 160 : frame * 160 + 320]))
-    bits = st.alloc(res.streams["band_db"][frame], np.diff(st.edges), st.budget(SR))
+    bits = numpy(st.alloc(res.streams["band_db"][frame], st.budget(SR)))
     db = lambda v: r(
         np.clip(20 * np.log10(v / (Xtrue.max() + 1e-12) + 1e-9) + 60, 0, 60) / 60, 3
     )
@@ -285,9 +291,9 @@ def pipelines():
     wire, enc = hybrid.encode(x, SR)
     y = hybrid.decode(wire, SR, len(x))
     res_ = hybrid(x, SR)
-    e = enc["residual"].reshape(-1)[: len(x)]
-    eq = enc["_exc"].reshape(-1)[: len(x)]
-    k = enc["k"][(w0 + 120) // 180]
+    e = numpy(enc["residual"]).reshape(-1)[: len(x)]
+    eq = numpy(enc["_exc"]).reshape(-1)[: len(x)]
+    k = numpy(enc["k"])[(w0 + 120) // 180]
     env = envelope(k)
     out["hybrid"] = {
         "codec": hybrid.name,
@@ -333,10 +339,10 @@ def pipelines():
     # parametric: LPC vocoder ---------------------------------------------------------
     wire, enc = vocoder.encode(x, SR)
     dec = vocoder.decode_streams(wire, SR, len(x))
-    y = dec["signal"][: len(x)]
-    ex = dec["excitation"].reshape(-1)[: len(x)]
+    y = numpy(dec["signal"])[: len(x)]
+    ex = numpy(dec["excitation"]).reshape(-1)[: len(x)]
     res_ = vocoder(x, SR)
-    k = enc["k"][(w0 + 120) // 180]
+    k = numpy(enc["k"])[(w0 + 120) // 180]
     out["parametric"] = {
         "codec": vocoder.name,
         "kbps": round(res_.kbps, 1),
@@ -376,7 +382,7 @@ def pipelines():
 def envelope(k, n=64):
     """|1/A(e^jω)| in dB from reflection coefficients, scaled to [0, 1] for a
     sparkline."""
-    a = dsp.k_to_a(k)
+    a = numpy(dsp.k_to_a(k))
     h = 1 / np.abs(np.fft.rfft(np.r_[1, -a], 2 * n))[:n]
     h = 20 * np.log10(h + 1e-9)
     return r(np.clip((h - h.max() + 40) / 40, 0, 1), 3)
@@ -403,7 +409,7 @@ def source_swap():
     x = load("en-female")
     n = len(x)
     wire, enc = vocoder.encode(x, SR)
-    resid = enc["residual"].reshape(-1)[:n]
+    resid = numpy(enc["residual"]).reshape(-1)[:n]
     sources = [
         ("residual", "Real source", "the residual e[n] itself", resid),
         ("pulses", "Pulses or noise", "the vocoder's guess, 0 extra bits", None),
@@ -421,7 +427,7 @@ def source_swap():
         else:
             codec = vocoder.replace(Excitation, Excitation(source=src))
         dec = codec.decode_streams(wire, SR, n)
-        e, y = dec["excitation"].reshape(-1)[:n], dec["signal"][:n]
+        e, y = numpy(dec["excitation"]).reshape(-1)[:n], numpy(dec["signal"])[:n]
         items.append(
             {
                 "id": key,
@@ -459,12 +465,12 @@ def languages():
                     {
                         "label": "16 kbps",
                         "kbps": 16,
-                        "src": save(f"{name}-mdct", transform(16)(x, SR).audio),
+                        "src": save(f"{name}-mdct", numpy(transform(16)(x, SR).audio)),
                     },
                     {
                         "label": "2.4 kbps",
                         "kbps": 2.4,
-                        "src": save(f"{name}-vocoder", vocoder(x, SR).audio),
+                        "src": save(f"{name}-vocoder", numpy(vocoder(x, SR).audio)),
                     },
                 ],
             }
@@ -501,7 +507,7 @@ def frame_views():
         f = f / (np.abs(f).max() + 1e-9)
         spec = 20 * np.log10(np.abs(np.fft.rfft(f * w)) + 1e-6)
         pre = np.r_[f[0], f[1:] - 0.9 * f[:-1]]
-        a, _, err = dsp.levinson(dsp.autocorr(pre * w, 18), 18)
+        a, _, err = map(numpy, dsp.levinson(dsp.autocorr(pre * w, 18), 18))
         # the envelope on an 8x finer grid, so its formant peaks draw as smooth curves
         fe = np.fft.rfftfreq(8 * n, 1 / rate)
 
@@ -555,7 +561,7 @@ def spectrogram():
     for i, (k, v, s) in enumerate(zip(out.streams["k"], f0, out.streams["voicing"])):
         if v <= 0 or s < 0.6:
             continue
-        roots = np.roots(np.r_[1, -dsp.k_to_a(k)])
+        roots = np.roots(np.r_[1, -numpy(dsp.k_to_a(k))])
         roots = roots[np.imag(roots) > 0]
         fr = np.angle(roots) * rate / (2 * np.pi)
         bw = -rate / np.pi * np.log(np.abs(roots))

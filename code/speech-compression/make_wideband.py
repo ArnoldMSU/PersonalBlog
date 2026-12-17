@@ -24,7 +24,7 @@ from codecflow import (
     MuLaw,
 )
 from codecflow.stages import DCTLPC
-from make_assets import DATA, load, save
+from make_assets import DATA, load, numpy, save
 from make_coders import wavelet_codec
 
 WB = 16000
@@ -85,7 +85,7 @@ def main():
     src = save("wb-nb", narrow, WB)
     audio.append({"label": "Same clip at 8 kHz", "meta": "telephone band", "src": src})
     for slug, codec, family, kbps in CODECS:
-        q = [quality_wb(c, codec(c, WB).audio) for c in clips.values()]
+        q = [quality_wb(c, numpy(codec(c, WB).audio)) for c in clips.values()]
         row = {
             "codec": codec.name,
             "family": family,
@@ -94,7 +94,7 @@ def main():
             "stoi": round(float(np.mean([v["stoi"] for v in q])), 3),
         }
         rows.append(row)
-        y = codec(x, WB).audio[: len(x)]
+        y = numpy(codec(x, WB).audio)[: len(x)]
         src = save(f"wb-{slug}", y, WB)
         audio.append({"label": codec.name, "meta": f"{row['kbps']:g} kbps", "src": src})
         print(slug, row, flush=True)

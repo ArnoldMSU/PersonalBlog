@@ -12,13 +12,28 @@ params alone and runs the stages' `synthesize` right to left.
 
 Each stage declares named inputs and outputs and the bit size of every stream it sends;
 the decoder is built from the encoder.
+
+Everything is PyTorch: streams are float64 tensors on `device()`, the GPU when there is
+one, else the CPU. A codec takes a tensor, a NumPy array or a list, and returns a tensor.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-import numpy as np
+import torch
+
+DTYPE = torch.float64
+
+
+def device() -> torch.device:
+    """The GPU when one is available, else the CPU."""
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def tensor(x, dtype=DTYPE) -> torch.Tensor:
+    """Any array-like as a tensor of `dtype` on `device()`."""
+    return torch.as_tensor(x, dtype=dtype, device=device())
 
 
 class Quantizer:
@@ -26,10 +41,10 @@ class Quantizer:
 
     bits: int = 0
 
-    def encode(self, v: np.ndarray) -> np.ndarray:
+    def encode(self, v: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
 
-    def decode(self, idx: np.ndarray) -> np.ndarray:
+    def decode(self, idx: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
 
 
@@ -88,7 +103,7 @@ class Stage:
 
 @dataclass
 class Result:
-    audio: np.ndarray
+    audio: torch.Tensor
     rate: int
     bits: dict[str, int]  # bits per frame for every param
     frames: int
@@ -138,23 +153,21 @@ class Codec:
         return [p for s in self.stages for p in s.params()]
 
     # -- the two halves ------------------------------------------------------------------
-    def encode(self, x: np.ndarray, rate: int) -> tuple[dict[str, np.ndarray], Context]:
-        ctx = Context(rate, signal=np.asarray(x, dtype=np.float64))
+    def encode(self, x, rate: int) -> tuple[dict[str, torch.Tensor], Context]:
+        ctx = Context(rate, signal=tensor(x))
         for stage in self.stages:
             stage.analyze(ctx)
         wire = {}
         for p in self.params():
-            v = np.asarray(ctx[p.name], dtype=np.float64)
+            v = tensor(ctx[p.name])
             wire[p.name] = p.quant.encode(v) if p.quant else v
         return wire, ctx
 
-    def decode(
-        self, wire: dict[str, np.ndarray], rate: int, n_samples: int
-    ) -> np.ndarray:
+    def decode(self, wire: dict[str, torch.Tensor], rate: int, n_samples: int):
         return self.decode_streams(wire, rate, n_samples)["signal"]
 
     def decode_streams(
-        self, wire: dict[str, np.ndarray], rate: int, n_samples: int
+        self, wire: dict[str, torch.Tensor], rate: int, n_samples: int
     ) -> Context:
         """Like decode, but returns every decoder-side stream (excitation, frames)."""
         ctx = Context(rate, n_samples=n_samples)
@@ -164,16 +177,14 @@ class Codec:
             stage.synthesize(ctx)
         return ctx
 
-    def __call__(self, x: np.ndarray, rate: int) -> Result:
+    def __call__(self, x, rate: int) -> Result:
         wire, streams = self.encode(x, rate)
         y = self.decode(wire, rate, len(x))
         frames = len(next(iter(wire.values()))) if wire else 0
         bits = {}
         for p in self.params():
             q = p.quant
-            per = (
-                np.asarray(streams[p.name]).reshape(frames, -1).shape[1] if frames else 0
-            )
+            per = tensor(streams[p.name]).reshape(frames, -1).shape[1] if frames else 0
             stage = next(
                 s
                 for s in self.stages

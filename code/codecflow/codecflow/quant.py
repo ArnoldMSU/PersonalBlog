@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import numpy as np
+import math
 
-from .core import Quantizer
+import torch
+
+from .core import DTYPE, Quantizer, tensor
 
 
 class Uniform(Quantizer):
@@ -20,11 +22,11 @@ class Uniform(Quantizer):
         return (self.hi - self.lo) / 2**self.bits
 
     def encode(self, v):
-        idx = np.floor((np.asarray(v) - self.lo) / self.step)
-        return np.clip(idx, 0, 2**self.bits - 1).astype(np.int64)
+        idx = torch.floor((tensor(v) - self.lo) / self.step)
+        return idx.clamp(0, 2**self.bits - 1).long()
 
     def decode(self, idx):
-        return self.lo + (np.asarray(idx) + 0.5) * self.step
+        return self.lo + (tensor(idx) + 0.5) * self.step
 
     def __repr__(self):
         return f"Uniform({self.bits} bit, [{self.lo:g}, {self.hi:g}])"
@@ -39,14 +41,14 @@ class MuLaw(Quantizer):
         self.bits, self.mu, self.__u = bits, mu, Uniform(bits)
 
     def encode(self, v):
-        v = np.clip(v, -1, 1)
+        v = tensor(v).clamp(-1, 1)
         return self.__u.encode(
-            np.sign(v) * np.log1p(self.mu * np.abs(v)) / np.log1p(self.mu)
+            torch.sign(v) * torch.log1p(self.mu * v.abs()) / math.log1p(self.mu)
         )
 
     def decode(self, idx):
         y = self.__u.decode(idx)
-        return np.sign(y) * np.expm1(np.abs(y) * np.log1p(self.mu)) / self.mu
+        return torch.sign(y) * torch.expm1(y.abs() * math.log1p(self.mu)) / self.mu
 
     def __repr__(self):
         return f"MuLaw({self.bits} bit, μ={self.mu:g})"
@@ -60,22 +62,22 @@ class LogUniform(Quantizer):
     def __init__(self, bits: int, lo: float, hi: float, zero: bool = False):
         self.bits, self.lo, self.hi, self.zero = bits, lo, hi, zero
         n = 2**bits - (1 if zero else 0)
-        self.__levels = np.geomspace(lo, hi, n)
+        self.__log = torch.linspace(math.log(lo), math.log(hi), n, dtype=DTYPE)
 
     def encode(self, v):
-        v = np.asarray(v, dtype=np.float64)
-        idx = np.abs(
-            np.log(np.maximum(v, 1e-12))[..., None] - np.log(self.__levels)
-        ).argmin(-1)
+        v = tensor(v)
+        log = self.__log.to(v.device)
+        idx = (torch.log(v.clamp_min(1e-12))[..., None] - log).abs().argmin(-1)
         if self.zero:
-            idx = np.where(v > 0, idx + 1, 0)
-        return idx.astype(np.int64)
+            idx = torch.where(v > 0, idx + 1, 0)
+        return idx.long()
 
     def decode(self, idx):
-        idx = np.asarray(idx)
+        idx = tensor(idx, torch.long)
+        levels = torch.exp(self.__log.to(idx.device))
         if self.zero:
-            return np.where(idx > 0, self.__levels[np.maximum(idx - 1, 0)], 0.0)
-        return self.__levels[idx]
+            return torch.where(idx > 0, levels[(idx - 1).clamp_min(0)], 0.0)
+        return levels[idx]
 
     def __repr__(self):
         off = ", 0=off" if self.zero else ""
@@ -100,25 +102,22 @@ class LAR(Quantizer):
         return sum(self.bit_list[:dim])
 
     def encode(self, k):
-        k = np.clip(np.asarray(k), -0.9999, 0.9999)
-        g = np.log((1 + k) / (1 - k))
-        return np.stack(
-            [
-                q.encode(g[:, i]) if q else np.zeros(len(g), np.int64)
-                for i, q in enumerate(self.__q)
-            ],
-            1,
-        )
+        k = tensor(k).clamp(-0.9999, 0.9999)
+        g = torch.log((1 + k) / (1 - k))
+        cols = [
+            q.encode(g[:, i]) if q else torch.zeros(len(g), dtype=torch.long)
+            for i, q in enumerate(self.__q)
+        ]
+        return torch.stack([c.to(g.device) for c in cols], 1)
 
     def decode(self, idx):
-        g = np.stack(
-            [
-                q.decode(idx[:, i]) if q else np.zeros(len(idx))
-                for i, q in enumerate(self.__q)
-            ],
-            1,
-        )
-        return np.tanh(g / 2)  # inverse of the LAR map
+        idx = tensor(idx, torch.long)
+        cols = [
+            q.decode(idx[:, i]) if q else torch.zeros(len(idx), dtype=DTYPE)
+            for i, q in enumerate(self.__q)
+        ]
+        g = torch.stack([c.to(idx.device) for c in cols], 1)
+        return torch.tanh(g / 2)  # inverse of the LAR map
 
     def __repr__(self):
         return f"LAR({'+'.join(map(str, self.bit_list))} = {sum(self.bit_list)} bit)"

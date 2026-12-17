@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import numpy as np
-from scipy.signal import lfilter, lfiltic, medfilt
+import math
+
+import torch
+import torch.nn.functional as F
 
 from . import dsp
-from .core import Context, Param, Quantizer, Stage
+from .core import DTYPE, Context, Param, Quantizer, Stage, device, tensor
 
 
 # --------------------------------------------------------------------------------------
@@ -19,8 +21,51 @@ GAUSS_STEP = {1: 1.596, 2: 0.996, 3: 0.586, 4: 0.335, 5: 0.188, 6: 0.104, 7: 0.0
 def _midrise(u, bits, step):
     """b-bit midrise quantizer: indices 0..2^b-1, levels (i - 2^(b-1) + ½)·step."""
     top = 2 ** (bits - 1)
-    i = np.clip(np.floor(u / step), -top, top - 1)
+    i = torch.floor(u / step).clamp(-top, top - 1)
     return (i + 0.5) * step
+
+
+def _dot(a: list[float], b: list[float]) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _randn(gen: torch.Generator, *shape) -> torch.Tensor:
+    """Gaussian noise from a seeded CPU generator, so every device gets the same draw."""
+    return torch.randn(*shape, generator=gen, dtype=DTYPE).to(device())
+
+
+def _mdct_mats(N: int):
+    """Sine window and the MDCT matrix C (N x 2N), orthogonal with 50 % overlap."""
+    n = torch.arange(2 * N, dtype=DTYPE, device=device())
+    k = torch.arange(N, dtype=DTYPE, device=device())
+    win = torch.sin(math.pi * (n + 0.5) / (2 * N))
+    C = math.sqrt(2 / N) * torch.cos(
+        math.pi / N * (n[None] + 0.5 + N / 2) * (k[:, None] + 0.5)
+    )
+    return win, C
+
+
+def _overlap_add(frames: torch.Tensor, hop: int) -> torch.Tensor:
+    """Sum of frames of length 2·hop placed every hop samples."""
+    count, size = frames.shape
+    y = frames.new_zeros((count + 1) * hop)
+    for i in range(count):
+        y[i * hop : i * hop + size] += frames[i]
+    return y
+
+
+def _bisect(level, cost, budget, max_bits, iters=40):
+    """Water level θ for bits = clip(round(level − θ), 0, max_bits) so that the cost of
+    the bits fits the budget; works on a batch of rows at once. Returns the bits.
+    """
+    lo = level.min(-1).values - max_bits - 1
+    hi = level.max(-1).values + 1
+    for _ in range(iters):
+        th = (lo + hi) / 2
+        b = torch.round(level - th[..., None]).clamp(0, max_bits)
+        over = cost(b) > budget
+        lo, hi = torch.where(over, th, lo), torch.where(over, hi, th)
+    return torch.round(level - hi[..., None]).clamp(0, max_bits).long()
 
 
 # --------------------------------------------------------------------------------------
@@ -35,10 +80,10 @@ class PreEmphasis(Stage):
         self.alpha = alpha
 
     def analyze(self, ctx: Context):
-        ctx["signal"] = lfilter([1, -self.alpha], [1], ctx["signal"])
+        ctx["signal"] = dsp.fir([1, -self.alpha], ctx["signal"])
 
     def synthesize(self, ctx: Context):
-        ctx["signal"] = lfilter([1], [1, -self.alpha], ctx["signal"])
+        ctx["signal"] = dsp.all_pole([self.alpha], ctx["signal"])
 
 
 class Frames(Stage):
@@ -51,11 +96,11 @@ class Frames(Stage):
 
     def analyze(self, ctx: Context):
         x, n = ctx["signal"], self.size
-        count = int(np.ceil(len(x) / n))
+        count = math.ceil(len(x) / n)
         pad = (self.window - n) // 2
-        xp = np.pad(x, (pad, count * n - len(x) + self.window))
-        ctx["frames"] = np.pad(x, (0, count * n - len(x))).reshape(count, n)
-        ctx["windows"] = np.stack([xp[i * n : i * n + self.window] for i in range(count)])
+        xp = F.pad(x, (pad, count * n - len(x) + self.window))
+        ctx["frames"] = F.pad(x, (0, count * n - len(x))).reshape(count, n)
+        ctx["windows"] = xp.unfold(0, self.window, n)[:count]
 
     def synthesize(self, ctx: Context):
         ctx["signal"] = ctx["frames"].reshape(-1)[: ctx["n_samples"]]
@@ -79,34 +124,33 @@ class LPC(Stage):
 
     def coeffs(self, k):
         """Predictor a_k from reflection coefficients, bandwidth-expanded: a_k γ^k."""
-        return dsp.k_to_a(k) * self.gamma ** np.arange(1, len(k) + 1)
+        gamma = self.gamma ** torch.arange(1, k.shape[-1] + 1, device=k.device)
+        return dsp.k_to_a(k) * gamma
 
     def analyze(self, ctx: Context):
-        w = np.hamming(ctx["windows"].shape[1])
-        ks, res, zi = [], [], np.zeros(self.order)
-        for frame, win in zip(ctx["frames"], ctx["windows"]):
-            r = dsp.autocorr(win * w, self.order)
-            r *= np.exp(
-                -0.5 * (2 * np.pi * 60 / ctx.rate * np.arange(self.order + 1)) ** 2
-            )  # lag window
-            a, k, _ = dsp.levinson(r, self.order)
-            a = self.coeffs(k)
-            e, zi = lfilter(np.r_[1, -a], [1], frame, zi=zi)  # residual = A(z) s
-            ks.append(k), res.append(e)
-        ctx["k"], ctx["residual"] = np.array(ks), np.array(res)
+        w = dsp.hamming(ctx["windows"].shape[1])
+        # all frames at once: autocorrelation, lag window, Levinson
+        r = dsp.autocorr(ctx["windows"] * w, self.order)
+        r = r * dsp.gaussian_lag_window(self.order, ctx.rate)
+        _, k, _ = dsp.levinson(r, self.order)
+        a = self.coeffs(k)
+        frames, res = ctx["frames"], []
+        past = frames.new_zeros(self.order)  # inputs before the frame
+        for f in range(len(frames)):
+            # residual e = A(z) s, with the previous frame's samples as history
+            ones = torch.ones(1, dtype=DTYPE, device=a.device)
+            res.append(dsp.fir(torch.cat([ones, -a[f]]), frames[f], past))
+            past = torch.cat([past, frames[f]])[-self.order :]
+        ctx["k"], ctx["residual"] = k, torch.stack(res)
         ctx["lpc"] = self
 
     def synthesize(self, ctx: Context):
-        out, past = [], np.zeros(self.order)  # last outputs, newest first
+        out, past = [], [0.0] * self.order  # last outputs, newest first
         for k, e in zip(ctx["k"], ctx["excitation"]):
-            a = self.coeffs(k)
-            den = np.r_[1, -a]
-            y, _ = lfilter(
-                [1], den, e, zi=lfiltic([1], den, past)
-            )  # state from past outputs
-            past = np.r_[y[::-1], past][: self.order]
+            y = dsp.all_pole(self.coeffs(k), e, past)
+            past = (y.flip(0).tolist() + past)[: self.order]
             out.append(y)
-        ctx["frames"] = np.array(out)
+        ctx["frames"] = torch.stack(out)
 
 
 class Pitch(Stage):
@@ -126,8 +170,8 @@ class Pitch(Stage):
     def analyze(self, ctx: Context):
         low = dsp.lowpass(ctx["signal"], ctx.rate, 900)
         n, w = ctx["frames"].shape[1], ctx["windows"].shape[1]
-        lowp = np.pad(low, ((w - n) // 2, len(ctx["frames"]) * n + w))
-        energy = np.sqrt((ctx["windows"] ** 2).mean(1))
+        lowp = F.pad(low, ((w - n) // 2, len(ctx["frames"]) * n + w))
+        energy = (ctx["windows"] ** 2).mean(1).sqrt()
         floor = 0.02 * energy.max()
         f0, strength = [], []
         for i in range(len(ctx["frames"])):
@@ -136,10 +180,10 @@ class Pitch(Stage):
             )
             voiced = s > self.threshold and energy[i] > floor
             f0.append(f if voiced else 0.0), strength.append(s)
-        f0 = np.array(f0)
-        smooth = medfilt(f0, 3)  # removes isolated octave jumps
-        ctx["f0"] = np.where(f0 > 0, np.where(smooth > 0, smooth, f0), 0.0)
-        ctx["voicing"] = np.array(strength)
+        f0 = tensor(f0)
+        smooth = dsp.median3(f0)  # removes isolated octave jumps
+        ctx["f0"] = torch.where(f0 > 0, torch.where(smooth > 0, smooth, f0), 0.0)
+        ctx["voicing"] = tensor(strength)
 
 
 class Gain(Stage):
@@ -152,7 +196,7 @@ class Gain(Stage):
         return [Param("gain", self.quant)]
 
     def analyze(self, ctx: Context):
-        ctx["gain"] = np.sqrt((ctx["residual"] ** 2).mean(1)) + 1e-6
+        ctx["gain"] = (ctx["residual"] ** 2).mean(1).sqrt() + 1e-6
 
 
 class Excitation(Stage):
@@ -169,29 +213,30 @@ class Excitation(Stage):
         self,
         kind: str = "auto",
         f0: float = 110.0,
-        source: np.ndarray | None = None,
+        source: torch.Tensor | None = None,
         seed: int = 0,
     ):
         self.kind = kind
         self.f0 = f0
         self.seed = seed
-        self.__source = source
+        self.__source = None if source is None else tensor(source)
 
     def synthesize(self, ctx: Context):
-        rng = np.random.default_rng(self.seed)
-        gains, n = ctx["gain"], None
+        gen = torch.Generator().manual_seed(self.seed)
+        gains = ctx["gain"]
         count = len(gains)
-        n = int(np.ceil(ctx["n_samples"] / count))
-        pitch = ctx.get("f0", np.zeros(count))
+        n = math.ceil(ctx["n_samples"] / count)
+        pitch = ctx.get("f0", torch.zeros(count)).tolist()
         out, phase = [], 0.0
         for i in range(count):
             if self.__source is not None:
-                seg = np.resize(self.__source[i * n : (i + 1) * n], n)
-                a, _, _ = dsp.levinson(dsp.autocorr(seg * np.hanning(n), 16), 16)
-                e = lfilter(
-                    np.r_[1, -a], [1], seg
-                )  # whiten: keep the source's pitch, drop its timbre
-                e = e / (np.sqrt((e**2).mean()) + 1e-9)
+                seg = self.__source[i * n : (i + 1) * n]
+                seg = seg.repeat(math.ceil(n / max(1, len(seg))))[:n]
+                a, _, _ = dsp.levinson(dsp.autocorr(seg * dsp.hann(n), 16), 16)
+                # whiten: keep the source's pitch, drop its timbre
+                ones = torch.ones(1, dtype=DTYPE, device=a.device)
+                e = dsp.fir(torch.cat([ones, -a]), seg)
+                e = e / ((e**2).mean().sqrt() + 1e-9)
             else:
                 f = (
                     self.f0
@@ -200,15 +245,15 @@ class Excitation(Stage):
                 )
                 if f > 0:
                     period = ctx.rate / f
-                    e = np.zeros(n)
+                    e = torch.zeros(n, dtype=DTYPE, device=device())
                     while phase < n:
-                        e[int(phase)] = np.sqrt(period)  # unit average power
+                        e[int(phase)] = math.sqrt(period)  # unit average power
                         phase += period
                     phase -= n
                 else:
-                    e = rng.standard_normal(n)
+                    e = _randn(gen, n)
             out.append(gains[i] * e)
-        ctx["excitation"] = np.array(out)
+        ctx["excitation"] = torch.stack(out)
 
 
 class Sync(Stage):
@@ -223,7 +268,7 @@ class Sync(Stage):
         return [Param("sync", None, bits_per_frame=self.bits)]
 
     def analyze(self, ctx: Context):
-        ctx["sync"] = np.zeros(len(ctx["frames"]))
+        ctx["sync"] = torch.zeros(len(ctx["frames"]), dtype=DTYPE, device=device())
 
 
 # --------------------------------------------------------------------------------------
@@ -252,7 +297,7 @@ class ADPCM(Stage):
     per sample at 8 kHz = 32 kbps.
     """
 
-    STEPS = np.round(7 * 1.1 ** np.arange(89)).astype(int)
+    STEPS = [round(7 * 1.1**i) for i in range(89)]
     INDEX = [-1, -1, -1, -1, 2, 4, 6, 8]
 
     def __init__(self, bits: int = 4):
@@ -271,7 +316,7 @@ class ADPCM(Stage):
         out_codes, out = [], []
         n = len(x) if x is not None else len(codes)
         for i in range(n):
-            step = int(cls.STEPS[idx])
+            step = cls.STEPS[idx]
             if x is not None:
                 d = int(x[i]) - pred
                 c = 8 if d < 0 else 0
@@ -286,76 +331,16 @@ class ADPCM(Stage):
             pred = max(-32768, min(32767, pred))
             idx = max(0, min(88, idx + cls.INDEX[q]))
             out_codes.append(c), out.append(pred)
-        return np.array(out_codes), np.array(out) / 32768.0
+        return tensor(out_codes), tensor(out) / 32768.0
 
     def analyze(self, ctx: Context):
-        x = np.round(np.clip(ctx["frames"].reshape(-1), -1, 1) * 32767)
-        codes, _ = self.__run(x=x)
+        x = torch.round(ctx["frames"].reshape(-1).clamp(-1, 1) * 32767)
+        codes, _ = self.__run(x=x.long().tolist())
         ctx["codes"] = codes.reshape(ctx["frames"].shape)
 
     def synthesize(self, ctx: Context):
-        _, y = self.__run(codes=ctx["codes"].reshape(-1))
+        _, y = self.__run(codes=ctx["codes"].reshape(-1).long().tolist())
         ctx["frames"] = y.reshape(ctx["codes"].shape)
-
-
-class NoiseShapedPCM(Stage):
-    """Adaptive PCM with noise shaping (sigma-delta style error feedback).
-
-    Per frame: scale σ = RMS (sent), samples quantized with b bits. The encoder feeds the
-    past output errors r = ŷ − x back through the frame's LPC filter, so that
-        R(z) = Q(z) / A(z/γ):
-    the quantization noise takes the shape of the speech envelope and hides under the
-    formants. The filter lives only in the encoder, so shaping costs no bits. γ = 0 is
-    plain PCM.
-    """
-
-    def __init__(
-        self,
-        bits: int = 4,
-        frame: int = 160,
-        order: int = 10,
-        gamma: float = 0.9,
-        scale_quant: Quantizer | None = None,
-    ):
-        self.bits = bits
-        self.frame = frame
-        self.order = order
-        self.gamma = gamma
-        self.scale_quant = scale_quant
-
-    def params(self):
-        return [Param("scale", self.scale_quant), Param("pcm", None)]
-
-    def wire_bits(self, name, streams):
-        return self.scale_quant.bits if name == "scale" else self.bits * self.frame
-
-    def analyze(self, ctx: Context):
-        x, N, b = ctx["signal"], self.frame, self.bits
-        x = np.pad(x, (0, -len(x) % N))
-        step, top = GAUSS_STEP[b], 2 ** (b - 1)
-        r = np.zeros(self.order)  # past output errors, newest first
-        scales, out = [], []
-        for f in range(len(x) // N):
-            seg = x[f * N : (f + 1) * N]
-            ctxw = x[max(0, f * N - N // 2) : (f + 1) * N + N // 2]
-            ac = dsp.autocorr(ctxw * np.hanning(len(ctxw)), self.order)
-            ac[0] = ac[0] * 1.0001 + 1e-12
-            a, _, _ = dsp.levinson(ac, self.order)
-            a = a * self.gamma ** np.arange(1, self.order + 1)
-            s = self.scale_quant.decode(
-                self.scale_quant.encode(np.array([np.sqrt(np.mean(seg**2)) + 1e-9]))
-            )[0]
-            y = np.zeros(N)
-            for n in range(N):
-                v = seg[n] + np.dot(a, r)
-                y[n] = (np.clip(np.floor(v / s / step), -top, top - 1) + 0.5) * step * s
-                r = np.r_[y[n] - seg[n], r[:-1]]
-            scales.append(s), out.append(y / s)
-        ctx["scale"], ctx["pcm"] = np.array(scales), np.array(out)
-
-    def synthesize(self, ctx: Context):
-        y = (ctx["pcm"] * np.ravel(ctx["scale"])[:, None]).reshape(-1)
-        ctx["signal"] = y[: ctx["n_samples"]]
 
 
 # --------------------------------------------------------------------------------------
@@ -377,7 +362,7 @@ class ResidualCoder(Stage):
     LAG_MIN, LAG_BITS, BETAS = (
         20,
         7,
-        np.linspace(0.0, 0.95, 8),
+        [0.95 * i / 7 for i in range(8)],
     )  # β < 1 keeps the loop stable
 
     def __init__(
@@ -393,8 +378,8 @@ class ResidualCoder(Stage):
         self.subframes = subframes
         self.gain_quant = gain_quant
         self.ltp = ltp
-        pos = np.array(self.LEVELS[bits])
-        self.__levels = np.r_[-pos[::-1], pos]
+        pos = self.LEVELS[bits]
+        self.__levels = [-v for v in pos[::-1]] + pos
 
     def params(self):
         ps = [Param("codes", None), Param("sub_gain", self.gain_quant)]
@@ -414,101 +399,98 @@ class ResidualCoder(Stage):
     def __qg(self, g):
         if self.gain_quant is None:
             return g
-        return float(self.gain_quant.decode(self.gain_quant.encode(np.array([g])))[0])
+        return float(self.gain_quant.decode(self.gain_quant.encode([g]))[0])
 
     def __pitch(self, target, past, m):
         """Best (lag, beta) so that beta * past_excitation[n - lag] matches target."""
-        if not self.ltp or not past.any():
+        if not self.ltp or not any(past):
             return 0, 0.0
         best = (0, 0.0, 0.0)
         L = len(past)
         for T in range(self.LAG_MIN, self.LAG_MIN + 2**self.LAG_BITS):
             if T > L:
                 break
-            v = np.array([past[L - T + (i % T)] for i in range(m)])  # repeat if T < m
-            den = v @ v
+            v = [past[L - T + (i % T)] for i in range(m)]  # repeat if T < m
+            den = sum(u * u for u in v)
             if den <= 0:
                 continue
-            c = target @ v
+            c = sum(t * u for t, u in zip(target, v))
             score = c * c / den if c > 0 else 0.0
             if score > best[2]:
                 best = (T, c / den, score)
         T, beta, _ = best
-        bi = int(np.argmin(np.abs(self.BETAS - beta)))
-        return T, float(self.BETAS[bi])
+        bi = min(range(len(self.BETAS)), key=lambda i: abs(self.BETAS[i] - beta))
+        return T, self.BETAS[bi]
 
     def analyze(self, ctx: Context):
-        frames = ctx["frames"]
-        n = frames.shape[1]
+        # the loop runs on Python floats: one sample at a time, closed over the decoder
+        frames = ctx["frames"].tolist()
+        n = len(frames[0])
         m = n // self.subframes
-        k = self.lpc_quant.decode(
-            self.lpc_quant.encode(ctx["k"])
-        )  # what the decoder will have
-        order = k.shape[1]
-        hist = np.zeros(order)  # decoded output, newest first
-        past = np.zeros(self.LAG_MIN + 2**self.LAG_BITS + m)  # decoded excitation
+        # what the decoder will have
+        k = self.lpc_quant.decode(self.lpc_quant.encode(ctx["k"]))
+        A = ctx["lpc"].coeffs(k).tolist()
+        order = len(A[0])
+        hist = [0.0] * order  # decoded output, newest first
+        past = [0.0] * (self.LAG_MIN + 2**self.LAG_BITS + m)  # decoded excitation
         out = {"codes": [], "sub_gain": [], "lag": [], "beta": [], "_exc": []}
-        lpc = ctx["lpc"]
-        for f, kk in zip(frames, k):
-            a = lpc.coeffs(kk)
+        levels = self.__levels
+        for f, a in zip(frames, A):
             row = {key: [] for key in out}
             for s in range(self.subframes):
                 seg = f[s * m : (s + 1) * m]
-                h, target = hist.copy(), []
+                h, target = list(hist), []
                 for x in seg:  # open-loop residual from the decoded past
-                    target.append(x - a @ h)
-                    h = np.r_[x, h[:-1]]
-                target = np.array(target)
+                    target.append(x - _dot(a, h))
+                    h = [x] + h[:-1]
                 T, beta = self.__pitch(target, past, m)
                 best = None
                 # analysis by synthesis over (pitch copy on/off) x a few gains; the
-                # decoded
-                # error decides. A gain too small for the subframe would let the loop
-                # drift.
+                # decoded error decides. A gain too small for the subframe would let the
+                # loop drift.
                 for T_, b_ in ((T, beta), (0, 0.0)) if T else ((0, 0.0),):
-                    v = (
-                        np.array([past[len(past) - T_ + (i % T_)] for i in range(m)])
-                        if T_
-                        else np.zeros(m)
-                    )
-                    g0 = np.sqrt(np.mean((target - b_ * v) ** 2)) + 1e-6
+                    L = len(past)
+                    v = [past[L - T_ + (i % T_)] for i in range(m)] if T_ else [0.0] * m
+                    g0 = math.sqrt(sum((t - b_ * u) ** 2 for t, u in zip(target, v)) / m)
                     for mult in (0.25, 0.4, 0.6, 0.85, 1.2, 1.7, 2.4, 3.4, 4.8, 6.8, 9.6):
-                        g = self.__qg(g0 * mult)
-                        h, ex, cs, err = hist.copy(), list(past), [], 0.0
+                        g = self.__qg((g0 + 1e-6) * mult)
+                        h, ex, cs, err = list(hist), list(past), [], 0.0
                         for x in seg:
                             p_ltp = b_ * ex[-T_] if T_ else 0.0
-                            pred = a @ h + p_ltp
-                            c = int(np.argmin(np.abs(self.__levels - (x - pred) / g)))
-                            e = p_ltp + g * self.__levels[c]
-                            h = np.r_[a @ h + e, h[:-1]]
+                            lp = _dot(a, h)
+                            u = (x - lp - p_ltp) / g
+                            c = min(range(len(levels)), key=lambda i: abs(levels[i] - u))
+                            e = p_ltp + g * levels[c]
+                            h = [lp + e] + h[:-1]
                             ex.append(e), cs.append(c)
                             err += (x - h[0]) ** 2
                         if best is None or err < best[0]:
                             best = (err, g, h, ex, cs, T_, b_)
                 _, g, hist, ex, cs, T, beta = best
                 row["_exc"] += ex[len(past) :]
-                past = np.array(ex[-len(past) :])
+                past = ex[-len(past) :]
                 row["codes"] += cs
                 row["sub_gain"].append(g), row["lag"].append(T), row["beta"].append(beta)
             for key in out:
                 out[key].append(row[key])
         for key in out:
-            ctx[key] = np.array(out[key], dtype=float)
+            ctx[key] = tensor(out[key])
         ctx["k"] = k
 
     def synthesize(self, ctx: Context):
         codes, gains = ctx["codes"], ctx["sub_gain"]
-        lags = ctx.get("lag", np.zeros_like(gains))
-        betas = ctx.get("beta", np.zeros_like(gains))
+        lags = ctx.get("lag", torch.zeros_like(gains)).tolist()
+        betas = ctx.get("beta", torch.zeros_like(gains)).tolist()
         m = codes.shape[1] // self.subframes
-        ex = list(np.zeros(self.LAG_MIN + 2**self.LAG_BITS + m))
+        ex = [0.0] * (self.LAG_MIN + 2**self.LAG_BITS + m)
         start = len(ex)
-        for c_row, g_row, t_row, b_row in zip(codes, gains, lags, betas):
+        rows = zip(codes.long().tolist(), gains.tolist(), lags, betas)
+        for c_row, g_row, t_row, b_row in rows:
             for s in range(self.subframes):
                 T, beta, g = int(t_row[s]), b_row[s], g_row[s]
                 for c in c_row[s * m : (s + 1) * m]:
-                    ex.append((beta * ex[-T] if T else 0.0) + g * self.__levels[int(c)])
-        ctx["excitation"] = np.array(ex[start:]).reshape(codes.shape)
+                    ex.append((beta * ex[-T] if T else 0.0) + g * self.__levels[c])
+        ctx["excitation"] = tensor(ex[start:]).reshape(codes.shape)
 
 
 # --------------------------------------------------------------------------------------
@@ -574,77 +556,57 @@ class MDCTCoder(Stage):
         return int(self.kbps * 1000 * self.hop / rate) - 5 * (len(self.edges) - 1)
 
     def mdct_mats(self):
-        N = self.hop
-        n, k = np.arange(2 * N), np.arange(N)
-        win = np.sin(np.pi * (n + 0.5) / (2 * N))
-        C = np.sqrt(2 / N) * np.cos(
-            np.pi / N * (n[None, :] + 0.5 + N / 2) * (k[:, None] + 0.5)
-        )
-        return win, C
+        return _mdct_mats(self.hop)
 
-    def alloc(self, e_db, widths, budget):
-        lo, hi = -200.0, 60.0
-        for _ in range(40):
-            th = (lo + hi) / 2
-            b = np.clip(np.floor((e_db - th) / 6.02 + 0.5), 0, self.max_bits)
-            if (b * widths).sum() > budget:
-                lo = th
-            else:
-                hi = th
-        return np.clip(np.floor((e_db - hi) / 6.02 + 0.5), 0, self.max_bits).astype(int)
+    def alloc(self, e_db, budget):
+        """Bits per band for one frame or a batch: ½·log2 of energy over θ."""
+        widths = tensor(self.edges).diff()
+        level = e_db / 6.02 + 0.5
+
+        def cost(b):
+            return (b * widths).sum(-1)
+
+        # floor(x + ½) and round(x) differ only at exact halves
+        return _bisect(level - 0.5, cost, budget, self.max_bits)
+
+    def __bands(self, X):
+        """RMS of every band of every frame: (frames, bands)."""
+        return torch.stack(
+            [X[:, a:b].pow(2).mean(1).sqrt() for a, b in zip(self.edges, self.edges[1:])],
+            1,
+        )
 
     def analyze(self, ctx: Context):
         x, N = ctx["signal"], self.hop
         win, C = self.mdct_mats()
-        count = int(np.ceil(len(x) / N)) + 1
-        xp = np.pad(x, (N, count * N - len(x)))
-        budget = self.budget(ctx.rate)
-        widths = np.diff(self.edges)
-        dbs, shapes = [], []
-        for i in range(count):
-            X = C @ (win * xp[i * N : i * N + 2 * N])
-            e = np.array(
-                [
-                    np.sqrt(np.mean(X[a:b] ** 2)) + 1e-9
-                    for a, b in zip(self.edges[:-1], self.edges[1:])
-                ]
+        count = math.ceil(len(x) / N) + 1
+        xp = F.pad(x, (N, count * N - len(x)))
+        X = (xp.unfold(0, 2 * N, N)[:count] * win) @ C.T  # all frames at once
+        e_db = torch.round(20 * torch.log10(self.__bands(X) + 1e-9) / 1.5) * 1.5
+        bits = self.alloc(e_db, self.budget(ctx.rate))
+        q = torch.zeros_like(X)
+        for j, (a, b) in enumerate(zip(self.edges, self.edges[1:])):
+            bj = bits[:, j : j + 1].to(DTYPE)
+            g = 10 ** (e_db[:, j : j + 1] / 20)
+            step = 2 * 3.0 / 2**bj  # uniform on ±3 band RMS
+            top = 2 ** (bj - 1)
+            v = torch.maximum(
+                torch.minimum(torch.round(X[:, a:b] / g / step), top - 1), -top
             )
-            e_db = np.round(20 * np.log10(e) / 1.5) * 1.5
-            bits = self.alloc(e_db, widths, budget)
-            q = np.zeros(N)
-            for j, (a, b) in enumerate(zip(self.edges[:-1], self.edges[1:])):
-                if bits[j] == 0:
-                    continue
-                g = 10 ** (e_db[j] / 20)
-                step = 2 * 3.0 / 2 ** bits[j]  # uniform on ±3 band RMS
-                q[a:b] = (
-                    np.clip(
-                        np.round(X[a:b] / g / step),
-                        -(2 ** (bits[j] - 1)),
-                        2 ** (bits[j] - 1) - 1,
-                    )
-                    * step
-                    * g
-                )
-            dbs.append(e_db), shapes.append(q)
-        ctx["band_db"], ctx["shape"] = np.array(dbs), np.array(shapes)
+            q[:, a:b] = torch.where(bj > 0, v * step * g, 0.0)
+        ctx["band_db"], ctx["shape"] = e_db, q
 
     def synthesize(self, ctx: Context):
         N = self.hop
         win, C = self.mdct_mats()
-        rng = np.random.default_rng(self.seed)
-        widths = np.diff(self.edges)
-        budget = self.budget(ctx.rate)
-        count = len(ctx["band_db"])
-        y = np.zeros((count + 1) * N)
-        for i, (e_db, q) in enumerate(zip(ctx["band_db"], ctx["shape"])):
-            bits = self.alloc(e_db, widths, budget)
-            X = q.copy()
-            for j, (a, b) in enumerate(zip(self.edges[:-1], self.edges[1:])):
-                if bits[j] == 0 and self.noise_fill:  # noise filling
-                    X[a:b] = rng.standard_normal(b - a) * 10 ** (e_db[j] / 20) * 0.7
-            y[i * N : i * N + 2 * N] += win * (C.T @ X)
-        ctx["signal"] = y[N : N + ctx["n_samples"]]
+        gen = torch.Generator().manual_seed(self.seed)
+        e_db, X = ctx["band_db"], ctx["shape"].clone()
+        bits = self.alloc(e_db, self.budget(ctx.rate))
+        if self.noise_fill:  # bands with no bits get noise at their energy
+            for j, (a, b) in enumerate(zip(self.edges, self.edges[1:])):
+                noise = _randn(gen, len(X), b - a) * 10 ** (e_db[:, j : j + 1] / 20) * 0.7
+                X[:, a:b] = torch.where(bits[:, j : j + 1] == 0, noise, X[:, a:b])
+        ctx["signal"] = _overlap_add(win * (X @ C), N)[N : N + ctx["n_samples"]]
 
 
 class DCTLPC(Stage):
@@ -702,92 +664,74 @@ class DCTLPC(Stage):
         return int(self.kbps * 1000 * self.hop / rate) - side
 
     def mdct(self):
-        N = self.hop
-        n, k = np.arange(2 * N), np.arange(N)
-        win = np.sin(np.pi * (n + 0.5) / (2 * N))
-        C = np.sqrt(2 / N) * np.cos(
-            np.pi / N * (n[None, :] + 0.5 + N / 2) * (k[:, None] + 0.5)
-        )
-        return win, C
+        return _mdct_mats(self.hop)
 
     def envelope(self, k):
-        """E_k = 1/|A(e^{jω_k})| at ω_k = π(k+½)/N."""
-        a = dsp.k_to_a(k)
-        w = np.pi * (np.arange(self.hop) + 0.5) / self.hop
-        A = 1 - np.exp(-1j * np.outer(w, np.arange(1, len(a) + 1))) @ a
-        return 1 / np.abs(A)
+        """E_k = 1/|A(e^{jω_k})| at ω_k = π(k+½)/N, for one frame or a batch."""
+        a = dsp.k_to_a(tensor(k))
+        w = math.pi * (torch.arange(self.hop, dtype=DTYPE, device=a.device) + 0.5)
+        lags = torch.arange(1, a.shape[-1] + 1, dtype=DTYPE, device=a.device)
+        phase = torch.outer(w / self.hop, lags)
+        re = 1 - a @ torch.cos(phase).T
+        im = a @ torch.sin(phase).T
+        return 1 / torch.sqrt(re**2 + im**2)
 
     def band_of(self):
         """Band index of every bin."""
-        return np.minimum(np.arange(self.hop) * self.bands // self.hop, self.bands - 1)
+        bins = torch.arange(self.hop, device=device())
+        return (bins * self.bands // self.hop).clamp(max=self.bands - 1)
 
     def alloc(self, E, budget):
         """Water-filling on shape·log2 E: bits_k = round(shape·log2 E_k − θ), θ fits the
         budget.
         """
-        level = self.shape * np.log2(E)
-        lo, hi = level.min() - self.max_bits - 1, level.max() + 1
-        for _ in range(40):
-            th = (lo + hi) / 2
-            b = np.clip(np.round(level - th), 0, self.max_bits)
-            lo, hi = (th, hi) if b.sum() > budget else (lo, th)
-        return np.clip(np.round(level - hi), 0, self.max_bits).astype(int)
+        level = self.shape * torch.log2(E)
+        return _bisect(level, lambda b: b.sum(-1), budget, self.max_bits)
+
+    def __gains(self, U):
+        """RMS of U in every band: (frames, bands)."""
+        band = self.band_of()
+        return torch.stack(
+            [U[:, band == j].pow(2).mean(1).sqrt() for j in range(self.bands)], 1
+        )
 
     def analyze(self, ctx: Context):
         x, N = ctx["signal"], self.hop
         win, C = self.mdct()
-        count = int(np.ceil(len(x) / N)) + 1
-        xp = np.pad(x, (N, count * N - len(x)))
-        budget = self.budget(ctx.rate)
-        ks, gs, us, envs = [], [], [], []
-        for i in range(count):
-            seg = win * xp[i * N : i * N + 2 * N]
-            r = dsp.autocorr(seg, self.order)
-            r[0] = r[0] * 1.0001 + 1e-9
-            r *= np.exp(
-                -0.5 * (2 * np.pi * 60 / ctx.rate * np.arange(self.order + 1)) ** 2
-            )
-            _, k, _ = dsp.levinson(r, self.order)
-            # quantize now, so the encoder works with the decoder's envelope
-            k = self.lpc_quant.decode(self.lpc_quant.encode(k[None]))[0]
-            E = self.envelope(k)
-            X = C @ seg
-            U = X / E
-            band = self.band_of()
-            g = np.array([np.sqrt(np.mean(U[band == j] ** 2)) for j in range(self.bands)])
-            g = self.gain_quant.decode(self.gain_quant.encode(g + 1e-9))
-            G = g[band]  # gain of each bin
-            bits = self.alloc(E * G / g.mean(), budget)
-            q = np.zeros(N)
-            for b in range(1, self.max_bits + 1):
-                m = bits == b
-                q[m] = _midrise(U[m] / G[m], b, GAUSS_STEP[b])
-            ks.append(k), gs.append(g), us.append(q), envs.append(E)
-        ctx["k"], ctx["g"], ctx["u"] = np.array(ks), np.array(gs), np.array(us)
-        ctx["envelope"] = np.array(envs)
+        count = math.ceil(len(x) / N) + 1
+        xp = F.pad(x, (N, count * N - len(x)))
+        seg = xp.unfold(0, 2 * N, N)[:count] * win  # all frames at once
+        r = dsp.autocorr(seg, self.order)
+        r[:, 0] = r[:, 0] * 1.0001 + 1e-9
+        r = r * dsp.gaussian_lag_window(self.order, ctx.rate)
+        _, k, _ = dsp.levinson(r, self.order)
+        # quantize now, so the encoder works with the decoder's envelope
+        k = self.lpc_quant.decode(self.lpc_quant.encode(k))
+        E = self.envelope(k)
+        U = (seg @ C.T) / E
+        g = self.gain_quant.decode(self.gain_quant.encode(self.__gains(U) + 1e-9))
+        G = g[:, self.band_of()]  # gain of every bin
+        bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(ctx.rate))
+        q = torch.zeros_like(U)
+        for b in range(1, self.max_bits + 1):
+            q = torch.where(bits == b, _midrise(U / G, b, GAUSS_STEP[b]), q)
+        ctx["k"], ctx["g"], ctx["u"], ctx["envelope"] = k, g, q, E
 
     def synthesize(self, ctx: Context):
         N = self.hop
         win, C = self.mdct()
-        rng = np.random.default_rng(self.seed)
-        budget = self.budget(ctx.rate)
+        gen = torch.Generator().manual_seed(self.seed)
         count = len(ctx["g"])
-        y = np.zeros((count + 1) * N)
-        gains = np.reshape(ctx["g"], (count, self.bands))
-        rows = zip(ctx["k"], gains, ctx["u"])
-        for i, (k, g, q) in enumerate(rows):
-            E = self.envelope(k)
-            G = g[self.band_of()]
-            bits = self.alloc(E * G / g.mean(), budget)
-            U = q.copy()
-            hole = bits == 0
-            m = int(hole.sum())
-            noise = rng.standard_normal(m)
-            U[hole] = self.noise_fill * noise
-            frame = win * (C.T @ (G * E * U))
-            y[i * N : i * N + 2 * N] += frame
-        n = ctx["n_samples"]
-        ctx["signal"] = y[N : N + n]
+        g = ctx["g"].reshape(count, self.bands)
+        E = self.envelope(ctx["k"])
+        G = g[:, self.band_of()]
+        w = E * G / g.mean(1, keepdim=True)
+        bits = self.alloc(w, self.budget(ctx.rate))
+        # bins with no bits: noise at the envelope level
+        noise = self.noise_fill * _randn(gen, count, N)
+        U = torch.where(bits == 0, noise, ctx["u"])
+        frames = win * ((G * E * U) @ C)
+        ctx["signal"] = _overlap_add(frames, N)[N : N + ctx["n_samples"]]
 
 
 # --------------------------------------------------------------------------------------
@@ -796,28 +740,66 @@ class DCTLPC(Stage):
 class Wavelet(Stage):
     """Splits the signal into octave bands with a `levels`-deep wavelet tree (db5 by
     default): at 8 kHz and 3 levels, 0–0.5, 0.5–1, 1–2 and 2–4 kHz. Writes `bands`, low
-    band first.
+    band first. Periodic extension, so a band half as wide has exactly half the samples.
     """
+
+    # Daubechies low-pass analysis filters; the other three follow from it
+    TAPS = {
+        "db5": [
+            0.0033357252854737712, -0.012580751999081999, -0.006241490212798274,
+            0.07757149384004572, -0.032244869584638375, -0.24229488706638203,
+            0.13842814590132074, 0.7243085284377729, 0.6038292697971896,
+            0.16010239797419293,
+        ],
+    }  # fmt: skip
 
     def __init__(self, wavelet: str = "db5", levels: int = 3):
         self.wavelet = wavelet
         self.levels = levels
 
-    def analyze(self, ctx: Context):
-        import pywt
+    def filters(self):
+        """Analysis low/high and synthesis low/high filters (quadrature mirror)."""
+        lo = tensor(self.TAPS[self.wavelet])
+        sign = (-1.0) ** torch.arange(1, len(lo) + 1, device=lo.device)
+        hi = sign * lo.flip(0)
+        return lo, hi, lo.flip(0), hi.flip(0)
 
+    @staticmethod
+    def __circ(h, x):
+        """Circular convolution y_n = Σ_j h_j x_{(n−j) mod N}."""
+        xp = torch.cat([x[len(x) - (len(h) - 1) :], x])
+        return F.conv1d(xp[None, None], h.flip(0)[None, None])[0, 0]
+
+    def __split(self, x):
+        lo, hi, _, _ = self.filters()
+        off = len(lo) // 2
+        a = torch.roll(self.__circ(lo, x), -off)[::2]
+        d = torch.roll(self.__circ(hi, x), -off)[::2]
+        return a, d
+
+    def __merge(self, a, d):
+        _, _, rlo, rhi = self.filters()
+        up_a, up_d = a.new_zeros(2 * len(a)), d.new_zeros(2 * len(d))
+        up_a[::2], up_d[::2] = a, d
+        v = self.__circ(rlo, up_a) + self.__circ(rhi, up_d)
+        return torch.roll(v, -(len(rlo) // 2 - 1))
+
+    def analyze(self, ctx: Context):
         x = ctx["signal"]
         step = 2**self.levels * 160
-        x = np.pad(x, (0, -len(x) % step))
-        ctx["bands"] = pywt.wavedec(
-            x, self.wavelet, level=self.levels, mode="periodization"
-        )
+        x = F.pad(x, (0, -len(x) % step))
+        details = []
+        for _ in range(self.levels):
+            x, d = self.__split(x)
+            details.append(d)
+        ctx["bands"] = [x] + details[::-1]
 
     def synthesize(self, ctx: Context):
-        import pywt
-
-        y = pywt.waverec(ctx["bands"], self.wavelet, mode="periodization")
-        ctx["signal"] = y[: ctx["n_samples"]]
+        bands = ctx["bands"]
+        x = bands[0]
+        for d in bands[1:]:
+            x = self.__merge(x, d)
+        ctx["signal"] = x[: ctx["n_samples"]]
 
 
 class AdaptiveDelta(Stage):
@@ -853,7 +835,7 @@ class AdaptiveDelta(Stage):
         self.budget = budget
         self.frame = frame
         self.modes = tuple(modes)
-        self.weights = np.array(weights, float)
+        self.weights = list(map(float, weights))
         self.max_bits = max_bits
         self.scale_quant = scale_quant
         self.shaping, self.seed = (
@@ -871,18 +853,17 @@ class AdaptiveDelta(Stage):
     def wire_bits(self, name, streams):
         if name == "scales":
             return self.scale_quant.bits * len(self.modes)
-        return self.budget if self.budget else int(np.dot(self.bits, self.__sizes()))
+        return self.budget if self.budget else int(_dot(self.bits, self.__sizes()))
 
     def __alloc(self, scales):
+        """Bits per band for every frame: (frames, bands). Fixed, or water-filling on
+        log2 σ inside the budget."""
+        scales = tensor(scales)
         if not self.budget:
-            return np.array(self.bits)
-        sizes, level = np.array(self.__sizes()), np.log2(scales + 1e-12) + self.weights
-        lo, hi = level.min() - self.max_bits - 1, level.max() + 1
-        for _ in range(40):
-            th = (lo + hi) / 2
-            b = np.clip(np.round(level - th), 0, self.max_bits)
-            lo, hi = (th, hi) if (b * sizes).sum() > self.budget else (lo, th)
-        return np.clip(np.round(level - hi), 0, self.max_bits).astype(int)
+            return tensor(self.bits, torch.long).expand(*scales.shape)
+        sizes = tensor(self.__sizes())
+        level = torch.log2(scales + 1e-12) + tensor(self.weights)
+        return _bisect(level, lambda b: (b * sizes).sum(-1), self.budget, self.max_bits)
 
     @staticmethod
     def __quantize(xt, b, mode, h, prev=0.0):
@@ -891,57 +872,66 @@ class AdaptiveDelta(Stage):
         """
         top = 2 ** (b - 1)
         step = 1 / (top - 0.5) if mode == "delta" else GAUSS_STEP[b]
-        out, err = np.zeros_like(xt), np.zeros(len(h) if h else 0)
-        for n in range(len(xt)):
+        if mode != "delta" and not h:  # no feedback: all samples at once
+            return _midrise(xt, b, step)
+        out, err = [], [0.0] * (len(h) if h else 0)
+        for x in xt.tolist():
             base = prev if mode == "delta" else 0.0
-            v = xt[n] - base - (np.dot(h, err) if h else 0.0)
-            d = (np.clip(np.floor(v / step), -top, top - 1) + 0.5) * step
+            v = x - base - (_dot(h, err) if h else 0.0)
+            d = (min(max(math.floor(v / step), -top), top - 1) + 0.5) * step
             if h:
-                err = np.r_[d - v, err[:-1]]
-            out[n] = prev = base + d
-        return out
+                err = [d - v] + err[:-1]
+            prev = base + d
+            out.append(prev)
+        return tensor(out)
 
     def analyze(self, ctx: Context):
-        bands, sizes = ctx["bands"], self.__sizes()
-        frames = len(bands[-1]) // sizes[-1]
-        scales, codes = np.zeros((frames, len(bands))), []
-        last = np.zeros(len(bands))  # decoder's last value per band (delta mode)
-        q = self.scale_quant
+        sizes, q = self.__sizes(), self.scale_quant
+        frames = len(ctx["bands"][-1]) // sizes[-1]
+        # every band as (frames, samples per frame)
+        chunks = [b[: frames * m].reshape(frames, m) for b, m in zip(ctx["bands"], sizes)]
+        cols = []
+        for c, mode in zip(chunks, self.modes):
+            if mode == "delta":
+                # largest step, including the one from the previous frame's last sample
+                prev = F.pad(c[:-1, -1], (1, 0))
+                sigma = torch.cat([prev[:, None], c], 1).diff(dim=1).abs().amax(1) + 1e-9
+                idx = q.encode(sigma)
+                idx = (idx + (q.decode(idx) < sigma).long()).clamp(max=2**q.bits - 1)
+                cols.append(q.decode(idx))  # rounded up: the loop never overloads
+            else:
+                sigma = c.pow(2).mean(1).sqrt() + 1e-9
+                cols.append(q.decode(q.encode(sigma)))
+        scales = torch.stack(cols, 1)
+        alloc = self.__alloc(scales).tolist()
+        last = [0.0] * len(chunks)  # decoder's last value per band (delta mode)
+        rows = []
         for f in range(frames):
-            chunks = [b[f * m : (f + 1) * m] for b, m in zip(bands, sizes)]
-            for j, (c, mode) in enumerate(zip(chunks, self.modes)):
-                if mode == "delta":
-                    prev = bands[j][f * len(c) - 1] if f else 0.0
-                    sigma = np.abs(np.diff(np.r_[prev, c])).max() + 1e-9
-                    idx = q.encode(sigma)
-                    idx = min(idx + (q.decode(idx) < sigma), 2**q.bits - 1)
-                    scales[f, j] = q.decode(idx)
-                else:
-                    sigma = np.sqrt(np.mean(c**2)) + 1e-9
-                    scales[f, j] = q.decode(q.encode(sigma))
-            alloc, row = self.__alloc(scales[f]), []
+            row = []
             for j, (c, mode) in enumerate(zip(chunks, self.modes)):
                 h = None if self.shaping is None else self.shaping[j]
-                if not alloc[j]:
-                    row.append(np.zeros_like(c))
+                if not alloc[f][j]:
+                    row.append(torch.zeros_like(c[f]))
                     continue
-                s = scales[f, j]
-                out = self.__quantize(c / s, alloc[j], mode, h, last[j] / s)
-                last[j] = out[-1] * s
+                s = float(scales[f, j])
+                out = self.__quantize(c[f] / s, alloc[f][j], mode, h, last[j] / s)
+                last[j] = float(out[-1]) * s
                 row.append(out)
-            codes.append(np.concatenate(row))
-        ctx["scales"], ctx["codes"] = scales, np.array(codes)
+            rows.append(torch.cat(row))
+        ctx["scales"], ctx["codes"] = scales, torch.stack(rows)
 
     def synthesize(self, ctx: Context):
-        rng = np.random.default_rng(self.seed)
+        gen = torch.Generator().manual_seed(self.seed)
         sizes = self.__sizes()
-        cuts = np.cumsum([0] + sizes)
-        bands = [[] for _ in sizes]
-        for s, row in zip(ctx["scales"], ctx["codes"]):
-            alloc = self.__alloc(s)
-            for j, (a, b) in enumerate(zip(cuts[:-1], cuts[1:])):
-                if alloc[j] == 0 and self.modes[j] == "pcm":
-                    bands[j].append(rng.standard_normal(b - a) * s[j])
-                else:
-                    bands[j].append(row[a:b] * s[j])
-        ctx["bands"] = [np.concatenate(b) for b in bands]
+        scales, codes = ctx["scales"], ctx["codes"]
+        alloc = self.__alloc(scales)
+        bands, start = [], 0
+        for j, m in enumerate(sizes):
+            s = scales[:, j : j + 1]
+            band = codes[:, start : start + m] * s
+            if self.modes[j] == "pcm":  # no bits: noise at the band's RMS
+                noise = _randn(gen, len(codes), m) * s
+                band = torch.where(alloc[:, j : j + 1] == 0, noise, band)
+            bands.append(band.reshape(-1))
+            start += m
+        ctx["bands"] = bands

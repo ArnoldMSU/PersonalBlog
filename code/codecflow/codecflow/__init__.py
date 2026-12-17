@@ -17,7 +17,6 @@ from .stages import (
     DCTLPC,
     Wavelet,
     AdaptiveDelta,
-    NoiseShapedPCM,
 )
 
 __all__ = [
@@ -45,5 +44,4 @@ __all__ = [
     "DCTLPC",
     "Wavelet",
     "AdaptiveDelta",
-    "NoiseShapedPCM",
 ]
