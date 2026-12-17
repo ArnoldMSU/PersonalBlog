@@ -15,6 +15,7 @@
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --serif: Newsreader, Georgia, serif;
   --pad: 40px;
+  --accent: #E8682A;
 }
 @media (max-width: 900px) { :root { --pad: 20px; } }
 

@@ -8,11 +8,15 @@
  */
 
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
-export interface Series { x: number[]; y: (number | null)[]; style?: LineStyle; width?: number; opacity?: number; legend?: string; fill?: boolean }
-export interface Pt { x: number; y: number; r?: number; opacity?: number; hollow?: boolean }
-export interface Label { x: number; y: number; text: string; sub?: string; kind?: 'note' | 'tag'; prefer?: 'right' | 'left' | 'above' | 'below'; /** drop on narrow screens when the plot is too crowded */ phone?: boolean }
+export interface Series { x: number[]; y: (number | null)[]; style?: LineStyle; width?: number; opacity?: number; legend?: string; fill?: boolean; /** the point of the chart: orange, 3.5 px. Use on one series at most. */ accent?: boolean; /** light grey context line (spectrum, reference curves) */ soft?: boolean }
+export interface Pt { x: number; y: number; r?: number; opacity?: number; hollow?: boolean; /** orange dot with a white ring */ accent?: boolean }
+export interface Label { x: number; y: number; text: string; accent?: boolean; sub?: string; kind?: 'note' | 'tag'; prefer?: 'right' | 'left' | 'above' | 'below'; /** drop on narrow screens when the plot is too crowded */ phone?: boolean }
+/** Vertical capsule bar from 0 to y (DCT coefficients, spectra as lines). */
+export interface Bar { x: number; y: number; accent?: boolean }
+/** Measurement bracket between x1 and x2 at height y, e.g. one pitch period "T₀ = 7.2 ms". Drawn in orange. */
+export interface Span { x1: number; x2: number; y: number; text: string }
 export interface Arrow { x: number; y: number; dx: number; dy: number; opacity?: number }
-export interface Axis { label?: string; ticks?: number[]; tickFormat?: (v: number) => string; line?: boolean }
+export interface Axis { label?: string; ticks?: number[]; tickFormat?: (v: number) => string; line?: boolean; /** labels at the two ends of the axis only (the site style), e.g. ['0 ms', '32 ms'] */ ends?: [string, string] }
 export interface PlotSpec {
   x: [number, number];
   y: [number, number];
@@ -22,16 +26,27 @@ export interface PlotSpec {
   series?: Series[];
   points?: Pt[];
   arrows?: Arrow[];
+  bars?: Bar[];
+  /** bar width in px (default 3) */
+  barWidth?: number;
+  spans?: Span[];
   labels?: Label[];
   xAxis?: Axis;
   yAxis?: Axis;
-  /** Draw the site's dot grid behind the plot. */
+  /** Draw a dot grid behind the plot. Off by default: the site's charts have no grid. */
   dots?: boolean;
+  /** One dashed reference line, e.g. { y: 0 }. */
+  ref?: { x?: number; y?: number };
+  /** Hover readout (the design's "hover to read"): a dashed line and an ink pill with the value of series[i]. */
+  readout?: { series: number; x: (v: number) => string; y: (v: number) => string } | { series: number; xUnit?: string; yUnit?: string; xDigits?: number; yDigits?: number };
+  padLeft?: number;
+  padRight?: number;
   ariaLabel?: string;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
-const INK = '#1d1d1f', INK2 = '#6e6e73', LINE = '#d2d2d7';
+const INK = '#1d1d1f', INK2 = '#6e6e73', LINE = '#d2d2d7', AXIS = '#a1a1a6', SOFT = '#b8b8bd';
+export const ACCENT = '#E8682A';
 const dash: Record<LineStyle, string> = { solid: '', dashed: '6 5', dotted: '1.5 4' };
 
 function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element) {
@@ -54,10 +69,11 @@ function segHit(x1: number, y1: number, x2: number, y2: number, o: Box) {
 }
 
 export function render(host: HTMLElement, spec: PlotSpec) {
-  const W = Math.max(240, host.clientWidth);
+  const W = Math.max(1, host.clientWidth); // never wider than the box: a minimum width pushes figures into the notes column
   const phone = W < 520;
   const H = Math.round(host.clientHeight || W / ((phone ? spec.aspectPhone : spec.aspect) ?? (phone ? 1.1 : 2)));
-  const pad = { l: spec.yAxis ? 44 : 12, r: 12, t: 14, b: spec.xAxis ? 40 : 12 };
+  const yEnds = !!spec.yAxis?.ends && !spec.yAxis?.ticks;
+  const pad = { l: spec.yAxis ? 44 : spec.padLeft ?? 0, r: spec.padRight ?? 0, t: 12, b: spec.xAxis ? (spec.xAxis.ends && !spec.xAxis.label ? 28 : 40) : 4 };
   const X = (v: number) => pad.l + ((v - spec.x[0]) / (spec.x[1] - spec.x[0])) * (W - pad.l - pad.r);
   const Y = (v: number) => H - pad.b - ((v - spec.y[0]) / (spec.y[1] - spec.y[0])) * (H - pad.t - pad.b);
   const inY = (v: number) => v >= spec.y[0] && v <= spec.y[1];
@@ -74,16 +90,17 @@ export function render(host: HTMLElement, spec: PlotSpec) {
 
   // obstacles for label placement: sampled curve points and point markers
   const obstacles: Box[] = [];
-  const font = phone ? 14 : 13;
+  const font = phone ? 13 : 12;
 
   // axes
   const axisText = (x: number, y: number, t: string, anchor: string) => {
-    const e = el('text', { x, y, 'text-anchor': anchor, fill: INK2, 'font-family': 'JetBrains Mono, ui-monospace, monospace', 'font-size': 11 }, svg);
+    const e = el('text', { x, y, 'text-anchor': anchor, fill: AXIS, 'font-family': 'Inter, system-ui, sans-serif', 'font-size': 11 }, svg);
     e.textContent = t;
   };
   if (spec.xAxis) {
     const y0 = H - pad.b;
-    if (spec.xAxis.line !== false) el('line', { x1: pad.l, x2: W - pad.r, y1: y0, y2: y0, stroke: LINE }, svg);
+    if (spec.xAxis.line === true) el('line', { x1: pad.l, x2: W - pad.r, y1: y0, y2: y0, stroke: LINE }, svg);
+    if (spec.xAxis.ends) { axisText(pad.l, y0 + 18, spec.xAxis.ends[0], 'start'); axisText(W - pad.r, y0 + 18, spec.xAxis.ends[1], 'end'); }
     for (const t of spec.xAxis.ticks ?? []) {
       el('line', { x1: X(t), x2: X(t), y1: y0, y2: y0 + 4, stroke: LINE }, svg);
       axisText(X(t), y0 + 17, spec.xAxis.tickFormat?.(t) ?? String(t), 'middle');
@@ -91,12 +108,19 @@ export function render(host: HTMLElement, spec: PlotSpec) {
     if (spec.xAxis.label) axisText(W - pad.r, y0 + 34, spec.xAxis.label, 'end');
   }
   if (spec.yAxis) {
-    if (spec.yAxis.line !== false) el('line', { x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b, stroke: LINE }, svg);
+    if (spec.yAxis.line === true) el('line', { x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b, stroke: LINE }, svg);
+    if (spec.yAxis.ends) { axisText(pad.l - 40, H - pad.b + 4, spec.yAxis.ends[0], 'start'); axisText(pad.l - 40, pad.t + 4, spec.yAxis.ends[1], 'start'); }
     for (const t of spec.yAxis.ticks ?? []) {
       el('line', { x1: pad.l - 4, x2: pad.l, y1: Y(t), y2: Y(t), stroke: LINE }, svg);
       axisText(pad.l - 8, Y(t) + 4, spec.yAxis.tickFormat?.(t) ?? String(t), 'end');
     }
     if (spec.yAxis.label) axisText(pad.l + 6, pad.t + 4, spec.yAxis.label, 'start');
+  }
+
+  if (spec.ref) {
+    const r = spec.ref, a = { stroke: LINE, 'stroke-dasharray': '3 4', 'stroke-width': 1 };
+    if (r.y != null) el('line', { x1: pad.l, x2: W - pad.r, y1: Y(r.y), y2: Y(r.y), ...a }, svg);
+    if (r.x != null) el('line', { x1: X(r.x), x2: X(r.x), y1: pad.t, y2: H - pad.b, ...a }, svg);
   }
 
   // curves
@@ -120,10 +144,31 @@ export function render(host: HTMLElement, spec: PlotSpec) {
       pen = true; lx = px; ly = py;
     });
     el('path', {
-      d, fill: s.fill ? INK : 'none', 'fill-opacity': s.fill ? 0.06 : 0, stroke: INK, 'stroke-opacity': s.opacity ?? 1,
-      'stroke-width': s.width ?? (s.style && s.style !== 'solid' ? 1.6 : 2.2), 'stroke-dasharray': dash[s.style ?? 'solid'],
+      d, fill: s.fill ? INK : 'none', 'fill-opacity': s.fill ? 0.06 : 0, stroke: s.accent ? ACCENT : s.soft ? SOFT : INK, 'stroke-opacity': s.opacity ?? 1,
+      'stroke-width': s.width ?? (s.accent ? 3.5 : s.soft ? 1.25 : s.style && s.style !== 'solid' ? 1.5 : 2), 'stroke-dasharray': dash[s.style ?? 'solid'],
       'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
     }, curves);
+  }
+
+  if (spec.bars?.length) {
+    const g = el('g', { 'stroke-linecap': 'round' }, curves);
+    const bw = spec.barWidth ?? 3, y0 = Y(Math.max(spec.y[0], Math.min(spec.y[1], 0)));
+    for (const b of spec.bars) {
+      const x = X(b.x), y = Y(b.y);
+      el('line', { x1: x, x2: x, y1: y0, y2: Math.abs(y - y0) < 1 ? y0 + 0.5 : y, stroke: b.accent ? ACCENT : INK, 'stroke-width': bw }, g);
+      obstacles.push({ x: x - bw / 2, y: Math.min(y, y0), w: bw, h: Math.abs(y - y0) });
+    }
+  }
+
+  for (const sp of spec.spans ?? []) {
+    const x1 = X(sp.x1), x2 = X(sp.x2), y = Y(sp.y);
+    const g = el('g', { stroke: ACCENT, 'stroke-width': 1.2 }, svg);
+    el('line', { x1, x2, y1: y, y2: y }, g);
+    el('line', { x1, x2: x1, y1: y - 5, y2: y + 5 }, g);
+    el('line', { x1: x2, x2, y1: y - 5, y2: y + 5 }, g);
+    const t = el('text', { x: x2 + 8, y: y + 4, fill: ACCENT, 'font-family': 'JetBrains Mono, ui-monospace, monospace', 'font-size': 11 }, svg);
+    t.textContent = sp.text;
+    obstacles.push({ x: x1, y: y - 6, w: x2 - x1 + 8 + t.getComputedTextLength(), h: 12 });
   }
 
   for (const a of spec.arrows ?? []) {
@@ -136,7 +181,8 @@ export function render(host: HTMLElement, spec: PlotSpec) {
 
   for (const p of spec.points ?? []) {
     const cx = X(p.x), cy = Y(p.y), r = p.r ?? 4;
-    el('circle', { cx, cy, r, fill: p.hollow ? '#fff' : INK, 'fill-opacity': p.hollow ? 1 : p.opacity ?? 1, stroke: INK, 'stroke-width': p.hollow ? 1.6 : 0 }, svg);
+    if (p.accent) el('circle', { cx, cy, r: r + 0.5, fill: ACCENT, stroke: '#fff', 'stroke-width': 2 }, svg);
+    else el('circle', { cx, cy, r, fill: p.hollow ? '#fff' : INK, 'fill-opacity': p.hollow ? 1 : p.opacity ?? 1, stroke: INK, 'stroke-width': p.hollow ? 1.6 : 0 }, svg);
     obstacles.push({ x: cx - r - 2, y: cy - r - 2, w: 2 * r + 4, h: 2 * r + 4 });
   }
 
@@ -149,7 +195,7 @@ export function render(host: HTMLElement, spec: PlotSpec) {
     if (phone && l.phone === false) continue;
     const ax = Math.min(Math.max(X(l.x), bounds.x), bounds.x + bounds.w), ay = Math.min(Math.max(Y(l.y), bounds.y), bounds.y + bounds.h);
     const g = el('g', {}, lg);
-    const t = el('text', { 'font-family': l.kind === 'tag' ? 'JetBrains Mono, ui-monospace, monospace' : 'Inter, system-ui, sans-serif', 'font-size': l.kind === 'tag' ? font - 2 : font, 'font-weight': l.kind === 'tag' ? 400 : 500, fill: INK }, g);
+    const t = el('text', { 'font-family': l.kind === 'tag' ? 'JetBrains Mono, ui-monospace, monospace' : 'Inter, system-ui, sans-serif', 'font-size': l.kind === 'tag' ? font - 2 : font, 'font-weight': l.kind === 'tag' ? 400 : 500, fill: l.accent ? ACCENT : INK }, g);
     t.textContent = l.text;
     let s: SVGTextElement | null = null;
     if (l.sub) { s = el('text', { 'font-family': 'JetBrains Mono, ui-monospace, monospace', 'font-size': font - 3, fill: INK2 }, g); s.textContent = l.sub; }
@@ -162,16 +208,21 @@ export function render(host: HTMLElement, spec: PlotSpec) {
         { x: ax + r, y: ay - h / 2, w, h }, { x: ax - r - w, y: ay - h / 2, w, h },
         { x: ax - w / 2, y: ay - r - h, w, h }, { x: ax - w / 2, y: ay + r, w, h },
       ];
+      // above/below but flush with the point instead of centred, for points near the plot edges
+      const flush: Box[] = [
+        { x: ax - w + 6, y: ay + r, w, h }, { x: ax - 6, y: ay + r, w, h },
+        { x: ax - w + 6, y: ay - r - h, w, h }, { x: ax - 6, y: ay - r - h, w, h },
+      ];
       const diag: Box[] = [
         { x: ax + r * 0.7, y: ay - r * 0.7 - h, w, h }, { x: ax + r * 0.7, y: ay + r * 0.7, w, h },
         { x: ax - r * 0.7 - w, y: ay - r * 0.7 - h, w, h }, { x: ax - r * 0.7 - w, y: ay + r * 0.7, w, h },
       ];
-      for (const [k, b] of [...order.map((i) => cands[i]), ...diag].entries()) {
+      for (const [k, b] of [...order.map((i) => cands[i]), ...flush, ...diag].entries()) {
         if (!inside(b)) continue;
         // overlaps with labels are forbidden in practice, curve hits are bad, and a far label
         // (long leader that may cross curves) costs more on small screens
         const lx = Math.max(b.x, Math.min(ax, b.x + b.w)), ly = Math.max(b.y, Math.min(ay, b.y + b.h));
-        const cross = r > 16 ? obstacles.filter((o) => segHit(ax, ay, lx, ly, o)).length * 0.5 : 0;
+        const cross = r > 16 ? obstacles.filter((o) => segHit(ax, ay, lx, ly, o)).length * 3 : 0;
         const cost = placed.filter((p) => hit(b, p)).length * 100 + obstacles.filter((o) => hit(b, o, 2)).length + cross + k * 0.01 + r * (phone ? 0.06 : 0.03);
         if (cost < bestCost) { bestCost = cost; best = b; }
       }
@@ -190,6 +241,28 @@ export function render(host: HTMLElement, spec: PlotSpec) {
     // white halo so text stays readable over the dot grid and dashed lines
     g.querySelectorAll('text').forEach((e) => { e.setAttribute('paint-order', 'stroke'); e.setAttribute('stroke', '#fff'); e.setAttribute('stroke-width', '4'); e.setAttribute('stroke-linejoin', 'round'); });
     placed.push(best);
+  }
+
+  const ro = spec.readout as { series: number; xUnit?: string; yUnit?: string; xDigits?: number; yDigits?: number } | undefined;
+  const rs = ro ? spec.series?.[ro.series] : undefined;
+  if (ro && rs) {
+    const hv = el('g', { 'pointer-events': 'none', opacity: 0 }, svg);
+    const ln = el('line', { y1: pad.t, y2: H - pad.b, stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 3' }, hv);
+    const pill = el('rect', { y: pad.t + 2, height: 24, rx: 12, fill: INK }, hv);
+    const tx = el('text', { y: pad.t + 18, fill: '#fff', 'font-family': 'JetBrains Mono, ui-monospace, monospace', 'font-size': 11 }, hv);
+    svg.addEventListener('pointermove', (e) => {
+      const r = svg.getBoundingClientRect(), mx = e.clientX - r.left;
+      if (mx < pad.l || mx > W - pad.r) { hv.setAttribute('opacity', '0'); return; }
+      const xv = spec.x[0] + ((mx - pad.l) / (W - pad.l - pad.r)) * (spec.x[1] - spec.x[0]);
+      let k = 0; for (let i = 1; i < rs.x.length; i++) if (Math.abs(rs.x[i] - xv) < Math.abs(rs.x[k] - xv)) k = i;
+      const X0 = X(rs.x[k]);
+      ln.setAttribute('x1', String(X0 + 0.5)); ln.setAttribute('x2', String(X0 + 0.5));
+      tx.textContent = `${rs.x[k].toFixed(ro.xDigits ?? 2)} ${ro.xUnit ?? ''}  ${(rs.y[k] ?? 0).toFixed(ro.yDigits ?? 0)} ${ro.yUnit ?? ''}`.trim();
+      const tw = tx.getComputedTextLength() + 16, bx = Math.min(X0 + 8, W - pad.r - tw);
+      pill.setAttribute('x', String(bx)); pill.setAttribute('width', String(tw)); tx.setAttribute('x', String(bx + 8));
+      hv.setAttribute('opacity', '1');
+    });
+    svg.addEventListener('pointerleave', () => hv.setAttribute('opacity', '0'));
   }
 }
 

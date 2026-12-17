@@ -1,0 +1,23 @@
+---
+/**
+ * A card holding several <Audio> rows, e.g. one sentence from the original down to the lowest bitrate.
+ *   <Clips label="One sentence, 256 kbps down to 2.4 kbps">
+ *     <Audio src={orig} label="Original, 16 kHz" note="the recording" meta="256 kbps" />
+ *     <Audio src={lpc} label="LPC vocoder, 2.4 kbps" note="54 bits every 22.5 ms" meta="2.4 kbps" accent />
+ *   </Clips>
+ */
+interface Props { label?: string; caption?: string }
+const { label, caption } = Astro.props;
+---
+<div class="rv clips acard">
+  {label && <span class="eyebrow lab">{label}</span>}
+  <div class="rows"><slot /></div>
+  {caption && <p class="cap">{caption}</p>}
+</div>
+<style>
+  .clips { padding: 24px 16px 16px; }
+  .lab { display: block; padding: 0 16px 12px; font-size: 11px; }
+  .rows { display: flex; flex-direction: column; }
+  .cap { padding: 0 16px; }
+  @media (max-width: 900px) { .clips { padding: 20px 8px 8px; } .lab { padding: 0 8px 8px; } .cap { padding: 0 8px; } }
+</style>

@@ -1,0 +1,24 @@
+---
+/** Card at the end of a series post pointing to the next part. <NextPart label="Next · Part 2" title="DCT, MDCT and wavelets" href="/writing/…/">Why transform coders…</NextPart> */
+interface Props { title: string; href?: string; label?: string }
+const { title, href, label = 'Next' } = Astro.props;
+const Tag = href ? 'a' : 'div';
+---
+<Tag class="rv next acard" href={href}>
+  <span class="tx">
+    <span class="eyebrow">{label}</span>
+    <span class="tt">{title}</span>
+    <span class="ds"><slot /></span>
+  </span>
+  <span class="ar" aria-hidden="true">→</span>
+</Tag>
+<style>
+  .next { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 32px; text-decoration: none !important; color: var(--ink); transition: transform .4s var(--ease); }
+  a.next:hover { transform: translateY(-3px); }
+  .tx { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .eyebrow { font-size: 11px; }
+  .tt { font-size: 26px; letter-spacing: -0.025em; }
+  .ds, .ds :global(p) { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+  .ar { font-size: 24px; }
+  @media (max-width: 900px) { .next { padding: 24px 20px; } .tt { font-size: 22px; } }
+</style>

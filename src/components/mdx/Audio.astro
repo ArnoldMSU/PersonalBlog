@@ -5,18 +5,20 @@
  *   import clip from './audio/opus-8k.wav';
  *   <Audio src={clip} label="Opus" meta="8 kbps" />
  * Put the best-sounding reference first (usually "Original"), then codecs from high to low bitrate.
+ * Group rows in one card with <Clips label="One sentence, 256 kbps down to 2.4 kbps">…</Clips>;
+ * mark the row this post is about with `accent` (orange).
  */
-interface Props { src: string; label: string; meta?: string; note?: string }
-const { src, label, meta, note } = Astro.props;
+interface Props { src: string; label: string; meta?: string; note?: string; accent?: boolean }
+const { src, label, meta, note, accent = false } = Astro.props;
 ---
-<div class="rv au" data-au>
+<div class:list={['rv', 'au', { accent }]} data-au>
   <button type="button" class="play" aria-label={`Play ${label}`}>
     <svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor" /></svg>
     <svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg>
   </button>
   <span class="txt"><span class="lab">{label}</span>{note && <span class="note">{note}</span>}</span>
-  {meta && <span class="chip xs meta">{meta}</span>}
-  <span class="track" aria-hidden="true"><span class="fill"></span></span>
+  {meta && <span class="meta">{meta}</span>}
+  <span class="track" aria-hidden="true"><span class="wave"></span><span class="fill"></span></span>
   <span class="mono time">0:00</span>
   <audio preload="metadata" src={src}></audio>
 </div>
@@ -40,7 +42,24 @@ const { src, label, meta, note } = Astro.props;
       fill.style.width = `${(100 * a.currentTime) / (a.duration || 1)}%`;
       time.textContent = fmt(a.paused && a.currentTime === 0 ? a.duration : a.currentTime);
     });
-    a.addEventListener('ended', () => { a.currentTime = 0; fill.style.width = '0'; });
+    a.addEventListener('ended', () => { a.currentTime = 0; fill.style.width = '0'; paint(0); });
+    // Waveform of the clip, drawn once it scrolls into view (desktop only; phones keep the thin bar).
+    const wave = row.querySelector<HTMLElement>('.wave')!;
+    const paint = (f: number) => wave.querySelectorAll('i').forEach((b, i, all) => b.classList.toggle('on', i / all.length < f));
+    a.addEventListener('timeupdate', () => paint(a.currentTime / (a.duration || 1)));
+    const draw = async () => {
+      try {
+        const buf = await (await fetch(a.currentSrc || a.src)).arrayBuffer();
+        const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+        const data = (await new Ctx().decodeAudioData(buf)).getChannelData(0);
+        const n = 64, step = Math.floor(data.length / n), peaks: number[] = [];
+        for (let i = 0; i < n; i++) { let m = 0; for (let j = i * step; j < (i + 1) * step; j += 4) m = Math.max(m, Math.abs(data[j])); peaks.push(m); }
+        const top = Math.max(...peaks) || 1;
+        wave.innerHTML = peaks.map((p) => `<i style="height:${Math.max(12, (p / top) * 100).toFixed(0)}%"></i>`).join('');
+        row.classList.add('has-wave');
+      } catch { /* keep the plain bar */ }
+    };
+    if (matchMedia('(min-width: 601px)').matches) new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { o.disconnect(); draw(); } }).observe(row);
     track.addEventListener('click', (e) => {
       const r = track.getBoundingClientRect();
       if (a.duration) a.currentTime = ((e.clientX - r.left) / r.width) * a.duration;
@@ -49,26 +68,41 @@ const { src, label, meta, note } = Astro.props;
   });
 </script>
 <style>
-  .au { display: flex; align-items: center; gap: 14px; padding: 10px 18px 10px 10px; border-radius: 999px; background: #fff; margin: 8px 0; }
+  .au { display: flex; align-items: center; gap: 16px; padding: 10px 20px 10px 10px; border-radius: 999px; background: #fff; margin: 8px 0; clear: both; }
   .au:first-of-type { margin-top: 32px; }
+  :global(.clips) .au { margin: 0; padding: 12px 16px; border-radius: 20px; background: transparent; }
+  .au.accent, :global(.clips) .au.accent { background: #fdf1ea; }
   .play { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--ink); color: #fff; display: grid; place-items: center; cursor: pointer; transition: transform .3s var(--ease); }
+  .accent .play { background: var(--accent); }
   .play:hover { transform: scale(1.06); }
   .play svg { width: 14px; height: 14px; }
   .i-pause, .au.playing .i-play { display: none; }
   .au.playing .i-pause { display: block; }
-  .txt { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .txt { flex: 0 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .lab { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .note { font-size: 13px; font-weight: 400; color: var(--ink-2); }
-  .meta { flex: 0 0 auto; }
+  .note { font: 400 11px/1.4 var(--mono); letter-spacing: .02em; color: var(--ink-2); }
+  .meta { order: 9; flex: 0 0 auto; padding: 6px 12px; border-radius: 999px; background: var(--bg); font-size: 13px; white-space: nowrap; }
+  .accent .meta { background: #fff; }
   .track { flex: 1 1 80px; height: 4px; border-radius: 2px; background: var(--chip); cursor: pointer; position: relative; overflow: hidden; }
+  .wave { display: none; }
+  .has-wave .track { height: 28px; background: none; overflow: visible; }
+  .has-wave .fill { display: none; }
+  .has-wave .wave { display: flex; align-items: center; gap: 2px; height: 100%; }
+  .wave :global(i) { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: #d2d2d7; }
+  .wave :global(i.on) { background: var(--ink); }
+  .accent .wave :global(i) { background: #f3c3a8; }
+  .accent .wave :global(i.on) { background: var(--accent); }
   .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink); }
+  .accent .fill { background: var(--accent); }
+  .accent .track { background: #f6d5c4; }
   .time { flex: 0 0 auto; font-size: 12px; color: var(--ink-2); min-width: 32px; text-align: right; }
   @media (max-width: 600px) {
-    .au { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: 'play txt meta' 'play track time'; align-items: center; column-gap: 12px; row-gap: 6px; border-radius: 24px; padding: 12px 16px 12px 12px; }
+    .au { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: 'play txt meta' 'play track time'; align-items: center; column-gap: 12px; row-gap: 8px; border-radius: 24px; padding: 12px 14px 12px 12px; }
+    :global(.clips) .au { padding: 12px 8px; }
     .play { grid-area: play; align-self: start; }
     .txt { grid-area: txt; }
     .lab { white-space: normal; font-size: 15px; line-height: 1.3; }
-    .meta { grid-area: meta; align-self: start; }
+    .meta { grid-area: meta; align-self: start; font-size: 12px; padding: 6px 10px; }
     .track { grid-area: track; }
     .time { grid-area: time; }
   }
