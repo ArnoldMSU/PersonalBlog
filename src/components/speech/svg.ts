@@ -31,8 +31,9 @@ export function text(parent: Element, x: number, y: number, s: string, a: Attrs 
 
 /** A fresh svg of the host's width and the given height. */
 export function canvas(host: HTMLElement, h: number, label = '') {
-  const w = Math.max(240, host.clientWidth);
+  // never wider than the box: a minimum here would push the figure out of the text column
   host.replaceChildren();
+  const w = Math.max(120, host.clientWidth || 240);
   const svg = el('svg', { width: w, height: h, viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': label }, host);
   svg.style.display = 'block';
   return { svg, w, h };

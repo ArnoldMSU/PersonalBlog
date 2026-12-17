@@ -72,6 +72,9 @@
 .prose .where dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: baseline; }
 .prose .where dt { color: var(--ink); font-size: 15px; text-align: right; }
 .prose .where dd { margin: 0; }
+/* a notation card stands right before its display formula: start it level with the formula,
+   not with the end of the paragraph above (measured: 8 px puts the label level with the top of the formula) */
+@media (min-width: 1000px) { .prose .mn.where { margin-top: 8px; } }
 @media (max-width: 999px) {
   .prose .sn, .prose .mn { float: none; width: auto; margin: 20px 0; padding: 16px 20px; border-radius: 20px; background: #fff; font-size: 15px; }
   .prose .sn { display: none; margin: 12px 0 4px; }
