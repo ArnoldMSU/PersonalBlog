@@ -1,8 +1,8 @@
 ---
 title: What surface does
 titleMuted: your optimizer descend?
-subtitle: Gradient descent follows the gradient flow of the loss. Momentum, SAM and Adam follow other vector fields. Which of them are gradient flows of another surface? For momentum it is a blurred copy of the loss.
-excerpt: Gradient descent follows the gradient flow of the loss. Other optimizers follow other vector fields, and we ask when such a field is the gradient flow of another surface. Small corrections, like SAM's, keep every minimum. Momentum averages the loss along its path, and this blur removes narrow local minima. Setting the blur directly gives a simple optimizer.
+subtitle: Gradient descent follows the gradient flow of the loss. Momentum, SAM and Adam follow other vector fields. Which of them are gradient fields of another function? For momentum it is the loss convolved with a smoothing kernel.
+excerpt: Gradient descent follows the gradient flow of the loss. Other optimizers follow other vector fields, and we ask when such a field is the gradient of another function. First-order corrections, like SAM's, keep every local minimum. Momentum averages the loss along its trajectory, and this smoothing removes narrow local minima. Setting the smoothing length directly gives a simple optimizer.
 category: research
 date: 2026-12-16
 cover: ./cover.svg
@@ -13,23 +13,23 @@ tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 
 import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, BenchFig, Glance } from '../../../components/optgeo';
 
-<p class="lead">Three ideas from other fields describe what momentum and Adam do to a loss. Momentum is a low-pass filter: an exponential average of gradients in time is the slope of the loss averaged along the path in space, so it descends a blurred loss in which narrow local minima are gone. Training is then coarse-to-fine, like an image pyramid in vision, because the blur shrinks as the iterate slows. And any step field splits, as a fluid flow does, into a gradient part and a rotational part: Adam descends a rotated quadratic plus a rotation that no potential explains. Setting the blur length directly gives a simple optimizer.</p>
+<p class="lead">Gradient descent follows the gradient flow of its loss. Heavy-ball momentum does not, but its velocity is exactly the gradient of the loss averaged along the trajectory, so it descends a smoothed loss from which narrow local minima are absent. The smoothing length shrinks as the iterate slows, which makes training a coarse-to-fine search. Adam's step field splits into the gradient of a quadratic and a rotational part. Choosing the smoothing length directly gives a simple optimizer.</p>
 
 <Overview
   learn={[
-    'Momentum is a low-pass filter: it descends the loss blurred along its path',
-    'The blur shrinks as the iterate slows, so training goes coarse to fine',
-    'Local corrections (small steps, SAM) never remove a local minimum; only a finite blur does',
-    'A step field splits into a gradient part and a rotational part (Helmholtz–Hodge); Adam has both',
+    'Momentum is a low-pass filter: its velocity is the gradient of the loss averaged along the trajectory',
+    'The smoothing length shrinks as the iterate slows, so training goes coarse to fine',
+    'First-order corrections (small steps, SAM) keep every strict local minimum; a smoothing of finite length can remove one',
+    'A vector field splits into a gradient part and a rotational part (Helmholtz–Hodge); Adam has both',
   ]}
   build={[
-    'A solver that rebuilds an optimizer\'s surface from its logged steps',
-    'An optimizer with a blur length set directly, per tensor',
+    'A solver that recovers the surface of an optimizer from its logged steps',
+    'An optimizer whose smoothing length is set directly, per tensor',
   ]}
   fresh={[
-    'Reading momentum\'s step as the exact gradient of the loss averaged along its path (Proposition 2)',
-    'One first-order surface that puts gradient descent, SAM and momentum side by side (Proposition 1, assembled from known expansions)',
-    'The least-squares surface applied to Adam: near a minimum the quadratic $\\tfrac12 x^\\top \\tfrac{PH+HP}{2} x$, exact only if $PH = HP$ (Proposition 4)',
+    'The viewpoint and the combination; each proposition is an elementary consequence of known facts',
+    'Momentum\'s velocity read as the exact gradient of a smoothed loss (Proposition 2)',
+    'Gradient descent, SAM and momentum compared on one first-order surface (Proposition 1), and the least-squares surface applied to Adam (Proposition 3)',
   ]}
 />
 
@@ -37,11 +37,13 @@ import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, Be
 
 <Gist>
 - A loss is a map $L:\mathbb{R}^d\to\mathbb{R}$, and its graph is a surface.
-- The gradient flow $\dot x = -\nabla L(x)$ follows the shadows of the normals of this surface.
-- Gradient descent is this flow in steps of size $h$.
+- The gradient flow $\dot x = -\nabla L(x)$ follows the horizontal projections of its normals.
+- Gradient descent is this flow discretized with step $h$.
 </Gist>
 
-The **gradient flow** of a loss $L$ is the equation $\dot x = -\nabla L(x)$, along which $L$ never increases. Gradient descent with step $h > 0$ is its Euler discretization:
+Along the **gradient flow** $\dot x = -\nabla L(x)$ the loss does not increase. Gradient descent is its Euler discretization:
+
+<Where items={{ 'h': 'step size, $h > 0$', 'x_k': 'iterate after $k$ steps' }} />
 
 $$
 x_{k+1} = x_k - h\,\nabla L(x_k).
@@ -53,53 +55,68 @@ $$
 n(x) = \frac{(-\nabla L(x),\ 1)}{\sqrt{1 + \lVert\nabla L(x)\rVert^2}} ,
 $$
 
-whose horizontal part points along $-\nabla L$. So gradient descent walks along the shadows of the normals of its surface (Fig. 2).
+whose horizontal part points along $-\nabla L$. Each step of gradient descent follows the horizontal projection of a normal (Fig. 1).
 
 <NormalsFig />
 
 ## Does every optimizer have a surface?
 
 <Gist>
-- Every optimizer has a step field: its average step at each point.
-- If the step field is a gradient field, the optimizer descends another surface.
-- For momentum this surface is the loss with its narrow local minima blurred away.
+- Every optimizer has a step field: its mean step at each point.
+- If it is a gradient field $\nabla\Phi$, the optimizer descends the surface $\Phi$ instead of $L$.
 </Gist>
 
-Run two optimizers on the same rippled loss (Fig. 1). Without momentum the iterate stops in the first narrow local minimum. With momentum it reaches the global minimum, and the surface rebuilt from its steps has no narrow local minima.
+Run gradient descent and heavy ball from the same point on a loss with many narrow local minima (Fig. 2). Gradient descent converges to the nearest local minimum. Heavy ball reaches the global minimum, and the surface recovered from its steps has no narrow local minima.
 
 <Hero />
 
+The **step field** of an optimizer is its mean step at $x$, divided by the learning rate:
+
+<Where items={{ '\\Delta x_k': '$x_{k+1} - x_k$', '\\eta': 'effective learning rate', '\\mathbb{E}': 'mean over starting points and steps $k$' }} />
+
+$$
+g(x) = -\frac{\mathbb E[\Delta x_k \mid x_k = x]}{\eta} .
+$$
+
+For gradient descent $g = \nabla L$.
+
 <InShort label="Questions">
-- Does every gradient method have a corresponding surface?
-- If it does, how does this surface differ from the original loss?
-- Can geometric intuition about this change improve learning?
+- Is the step field of every gradient method the gradient of some function $\Phi$?
+- If it is, how does $\Phi$ differ from the loss $L$?
+- Does knowing $\Phi$ help to design an optimizer?
 </InShort>
 
-The short answers: yes, exactly for some optimizers and in the least-squares sense for all. The **step field** $g(x)$ of an optimizer is its average step at $x$ divided by the learning rate (Definition 1). Gradient descent and SAM[^sam] descend local corrections of $L$, momentum a blur of $L$, and Adam a least-squares fit plus a rotational part. Knowing the surface tells us what to set: we build an optimizer whose blur length is a schedule.
-
-Known before: modified losses for small steps,[^igr] also with memory,[^cs] and a ball of fixed radius rolled over the loss.[^rbo] Other known results are cited where we use them, and each proposition below says what it borrows. Each is an elementary consequence of known facts, which is why we call them propositions. What we add is the viewpoint that joins them: momentum's step is exactly the gradient of a blurred loss (Proposition 2), one first-order surface for gradient descent, SAM and momentum (Proposition 1), and Adam's least-squares surface (Proposition 4). The code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry).
-
-## When is the surface actually smoothed?
+## Short answers, and what is new
 
 <Gist>
-- Small steps and SAM add a term that vanishes at every critical point, so every minimum stays.
-- To first order in $\ell$, momentum adds the same term as SAM.
-- A blur removes a local minimum only when $\ell$ reaches the width of its basin.
+- Small steps and SAM: $\Phi = L + \varphi$ to first order, and $\varphi$ keeps every strict local minimum.
+- Momentum: $\Phi = k_\ell * L$, the loss smoothed over a length $\ell$, if directions of travel are uniform.
+- Adam: in general no exact $\Phi$; a closest surface plus a rotational part.
+- Design: choose $\ell$ directly, as a schedule.
 </Gist>
 
-We first fix the objects.
+Much of this is known. Gradient descent with a finite step follows a modified loss, and so do methods with memory[^cs] and SAM[^sam] (cited with their formulas below). Minimizing a sequence of smoothed losses is graduated optimization, SGD noise acts as a convolution of the loss,[^kly] and smoothing at a fixed radius has been made into an optimizer.[^rbo] The split of a vector field into gradient and rotational parts is classical (Helmholtz–Hodge).
+
+Each result below is an elementary consequence of such facts, so we call it a proposition and cite what it uses. What is ours is the combination: momentum's velocity read as the exact gradient of a smoothed loss, one first-order surface for gradient descent, SAM and momentum, and the least-squares surface applied to Adam. The code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry).
+
+## When is the surface smoothed?
+
+<Gist>
+- Small steps and SAM add a term that vanishes at critical points, so every strict local minimum stays.
+- To first order, a short memory adds the same term as SAM.
+- A local minimum disappears only when $\ell$ is comparable to the width of its basin of attraction.
+</Gist>
 
 <InShort label="Notation and definitions">
-- **Landscape.** A map $L:\mathbb{R}^d\to\mathbb{R}$; its graph is the surface in $\mathbb{R}^{d+1}$. $L \in C^k$ means $k$ continuous derivatives. Throughout, $L \in C^2$, and $L$ and $\nabla L$ grow at most polynomially. $H = \nabla^2 L$ is the Hessian.
-- **Flow.** The solution $x(t) = \phi_t(x_0)$ of $\dot x = -\nabla L(x)$, $x(0) = x_0$; $\phi_t$ is the flow map. Along it $\tfrac{d}{dt}L(x(t)) = -\lVert\nabla L\rVert^2 \le 0$.
-- **Minima.** $x$ is a regular point if $\nabla L(x) \ne 0$. $x^\star$ is a critical point if $\nabla L(x^\star) = 0$, a local minimum if $L(x) \ge L(x^\star)$ near $x^\star$, strict if the inequality is strict for $x \ne x^\star$, and nondegenerate if $H(x^\star)$ is positive definite.
-- **Vector field.** A map $g:\Omega\to\mathbb{R}^d$ on an open $\Omega\subset\mathbb{R}^d$. It is a gradient (conservative) field if $g = \nabla\Phi$ for some $\Phi:\Omega\to\mathbb{R}$.
-- **Blur.** For a kernel $k \ge 0$ with $\int k = 1$, the convolution $(k * L)(x) = \int k(y)\,L(x - y)\,dy$ is a weighted average of $L$ around $x$.
+- **Loss.** A map $L:\mathbb{R}^d\to\mathbb{R}$ in $C^2$, with $L$ and $\nabla L$ of polynomial growth; $H = \nabla^2 L$.
+- **Critical point.** $\nabla L(x^\star) = 0$. A strict local minimum has $L(x) > L(x^\star)$ for $x \ne x^\star$ near $x^\star$; its basin of attraction is the set of points that the gradient flow brings to it.
+- **Gradient field.** A vector field $g = \nabla\Phi$ for some function $\Phi$; also called conservative.
+- **Smoothing (blur).** The convolution $(k * L)(x) = \int k(y)\,L(x - y)\,dy$ with $k \ge 0$, $\int k = 1$: a weighted average of $L$ around $x$.
 </InShort>
 
-We use two blurs of length $\ell > 0$. The one-sided blur averages $L$ behind a point that moves along a unit vector $u$, and the symmetric blur averages over all directions:
+We use two smoothings of length $\ell > 0$: a one-sided one, which averages $L$ behind a point moving along $u$, and its mean over all directions $u$:
 
-<Where items={{ '\\ell': 'blur length', '\\sigma_d': 'area of the unit sphere in $\\mathbb{R}^d$' }} />
+<Where items={{ '\\ell': 'smoothing length', 'u': 'unit vector', '\\sigma_d': 'area of the unit sphere in $\\mathbb{R}^d$' }} />
 
 $$
 \begin{aligned}
@@ -109,19 +126,19 @@ $$
 \end{aligned}
 $$
 
-In 1D, $k_\ell(y) = e^{-\lvert y\rvert/\ell}/(2\ell)$. We set $k_0 * L = L$. In words: $\kappa_\ell *_u L$ is the loss averaged over the path behind a point moving along $u$, with weights fading over a length $\ell$, and $k_\ell * L$ is that average taken over all directions of travel.
+In one dimension $k_\ell(y) = e^{-\lvert y\rvert/\ell}/(2\ell)$.
 
-The known surfaces are local corrections of $L$. Up to an error of order $h^3$ per step, gradient descent follows the gradient flow of $L + \tfrac h4\lVert\nabla L\rVert^2$,[^igr] and heavy ball has the same form with a larger coefficient.[^ghosh] SAM takes its gradient at $x + \rho\,\nabla L/\lVert\nabla L\rVert$, and its first-order loss is $L + \rho\lVert\nabla L\rVert$.[^samsde]
+The known modified losses are first-order corrections: $L + \tfrac h4\lVert\nabla L\rVert^2$ for gradient descent,[^igr] the same form with a larger coefficient for heavy ball,[^ghosh] and $L + \rho\lVert\nabla L\rVert$ for SAM.[^samsde] Proposition 1 asks whether such a correction can remove a local minimum, and compares it with a smoothing.
 
-<Where items={{ 'n': 'unit vector along $\\nabla L$', 'M_j': '$\\sup_x \\lVert\\nabla^j L(x)\\rVert$', '\\Delta L': 'Laplacian, the trace of $H$' }} />
+<Where items={{ 'n': '$\\nabla L(x)/\\lVert\\nabla L(x)\\rVert$', '\\rho': 'SAM radius: the gradient is taken at $x + \\rho n$', 'M_j': '$\\sup_x \\lVert\\nabla^j L(x)\\rVert$', '\\Delta L': 'Laplacian, the trace of $H$' }} />
 
-<Theorem kind="Proposition" n="1" title="First-order corrections keep every minimum; a blur moves them by curvature">
+<Theorem kind="Proposition" n="1" title="First-order corrections keep every strict local minimum">
 
-Let $L \in C^4$ with third and fourth derivatives bounded by $M_3$ and $M_4$.
+Let $L \in C^4$ with $M_3, M_4$ finite.
 
-1. Let $\varphi \ge 0$ be continuous with $\varphi(x) = 0$ wherever $\nabla L(x) = 0$, for example $\varphi = c\lVert\nabla L\rVert^2$ or $\varphi = \rho\lVert\nabla L\rVert$ with $c, \rho > 0$. Then every strict local minimum of $L$ is a strict local minimum of $L + \varphi$.
+1. Let $\varphi \ge 0$ be continuous with $\varphi(x) = 0$ wherever $\nabla L(x) = 0$, for example $c\lVert\nabla L\rVert^2$, $\rho\lVert\nabla L\rVert$ or $\ell\lVert\nabla L\rVert$. Then every strict local minimum of $L$ is a strict local minimum of $L + \varphi$.
 
-2. Let $\nabla L(x) \ne 0$ and $n = \nabla L(x)/\lVert\nabla L(x)\rVert$. SAM's gradient and the one-sided blur behind a point moving along $u = -n$ ($u$ held fixed) satisfy
+2. Where $\nabla L(x) \ne 0$, SAM's gradient and the one-sided smoothing along the fixed direction $u = -n$ satisfy
 
 $$
 \begin{aligned}
@@ -132,133 +149,119 @@ $$
 
 Since $H n = \nabla\lVert\nabla L\rVert$ at $x$, for $\rho = \ell$ both equal $\nabla\big(L + \ell\lVert\nabla L\rVert\big)(x)$ up to $O(\ell^2)$.
 
-3. The symmetric blur satisfies, for every $x$,
+3. The symmetric smoothing satisfies, for every $x$,
 
 $$
 \Big\lvert (k_\ell * L)(x) - L(x) - \frac{\ell^2}{d}\,\Delta L(x) \Big\rvert \le M_4\,\ell^4 .
 $$
 
 </Theorem>
-<Proof>
-1. At a strict local minimum $x^\star$, $\nabla L(x^\star) = 0$, so $\varphi(x^\star) = 0$, and for $x \ne x^\star$ near $x^\star$
 
-$$
-L(x) + \varphi(x) \ \ge\ L(x) \ >\ L(x^\star) = L(x^\star) + \varphi(x^\star).
-$$
-
-2. By Taylor's formula, $\nabla L(x + rn) = \nabla L(x) + r\,Hn + E(r)$ with $\lVert E(r)\rVert \le \tfrac12 M_3 r^2$. Take $r = \rho$ for SAM. For the blur, $x - ru = x + rn$, so its gradient is $\int_0^\infty \tfrac{e^{-r/\ell}}{\ell}\,\nabla L(x + rn)\,dr$. The density $e^{-r/\ell}/\ell$ has mean $\ell$ and second moment $2\ell^2$, which gives $\ell Hn$ and the bound $M_3\ell^2$. Where $\nabla L \ne 0$, $\nabla\lVert\nabla L\rVert = H\nabla L/\lVert\nabla L\rVert = Hn$.
-
-3. $(k_\ell * L)(x) = \mathbb{E}\,L(x - y)$ with $y = ru$, where $r$ has density $e^{-r/\ell}/\ell$ and $u$ is uniform on the unit sphere. Expand $L(x - y)$ to third order, with Lagrange remainder at most $M_4\lVert y\rVert^4/24$. Odd terms have zero mean by symmetry. Since $\mathbb{E}[yy^\top] = (2\ell^2/d)\,I$, the second-order term is $(\ell^2/d)\,\Delta L$, and $\mathbb{E}\lVert y\rVert^4 = 24\ell^4$.
-</Proof>
-
-<KeyIdea label="What it says">
-Local corrections reshape the basin of a local minimum and never remove it. To first order SAM and momentum descend the same surface. Only an average over a finite length, comparable to the width of the basin, removes the minimum.
-</KeyIdea>
+<InShort label="What it gives">
+- Small steps, SAM and a short memory reshape a basin of attraction but keep its minimum. For $\rho = \ell$, SAM and a short memory descend the same first-order surface.
+- A small symmetric smoothing raises $L$ in proportion to its curvature, like the heat equation run for time $\ell^2/d$, so narrow minima rise most.
+- For design: removing a local minimum takes $\ell$ comparable to the width of its basin, beyond these expansions. That is Proposition 2.
+</InShort>
 
 <Glance of="first-order" />
 
-Part 2 says that a short memory acts like SAM with $\rho = \ell$: both look a distance $\ell$ uphill. In physical terms, part 3 says that a small blur is a short run of the heat equation, of time $\ell^2/d$, which lifts each point by its curvature, so narrow local minima rise most. These expansions hold only while $\ell$ is small against the width of a basin; removing a local minimum takes the finite blur of Proposition 2. A caveat: $\rho\lVert\nabla L\rVert$ has a kink at critical points and can turn a saddle into a local minimum, as observed for SAM.[^samsaddle]
+<Proof>
+1. At a strict local minimum $\varphi(x^\star) = 0$, so $L(x) + \varphi(x) \ge L(x) > L(x^\star) = (L + \varphi)(x^\star)$ for $x \ne x^\star$ nearby.
 
-Where this comes from: part 2 for SAM is the finite-difference form of a penalty on the gradient norm[^zhao] and SAM's first-order loss of Compagnoni et al.; for momentum it agrees with the modified losses of Ghosh et al. and Cattaneo and Shigida once steps have fixed length. Part 3 is the expansion behind graduated optimization. Putting the three on one surface is ours.
+2. By Taylor's formula $\nabla L(x + rn) = \nabla L(x) + r\,Hn + E(r)$ with $\lVert E(r)\rVert \le \tfrac12 M_3 r^2$. SAM is $r = \rho$.[^samsde] The smoothing averages over $r$ with density $e^{-r/\ell}/\ell$, of mean $\ell$ and second moment $2\ell^2$. Finally $\nabla\lVert\nabla L\rVert = Hn$.
 
-## Momentum descends a blurred loss
+3. $(k_\ell * L)(x) = \mathbb{E}\,L(x - ru)$ with $r$ as above and $u$ uniform on the unit sphere. Expand to third order: odd terms have zero mean, $\mathbb{E}[r^2uu^\top] = (2\ell^2/d)\,I$ and $\mathbb{E}\,r^4 = 24\ell^4$.[^gh]
+</Proof>
+
+A caveat: $\rho\lVert\nabla L\rVert$ is not differentiable at critical points and can turn a saddle into a local minimum.[^samsaddle]
+
+## Momentum smooths the loss
 
 <Gist>
-- **Momentum is a low-pass filter: velocity = weighted average of past gradients.**
-- On a straight path this is the gradient of $L$ averaged over a length $\ell \approx s/(1-\beta)$.
-- Over all directions of travel, the steps are the gradient of one surface, $k_\ell * L$.
+- Heavy ball's velocity is a weighted mean of past gradients: a low-pass filter.
+- On a straight path it is the gradient of $L$ averaged over a length $\ell \approx s/(1-\beta)$; over all directions, of $k_\ell * L$.
 - $\ell$ shrinks as the iterate slows: coarse to fine.
 </Gist>
 
-<Where items={{ '\\beta': 'momentum', 'v_k': 'velocity', '\\eta': '$h/(1-\\beta)$', 's': 'length of one step' }} />
+Heavy ball starts from $v_0 = 0$ and iterates
 
-Heavy ball with step $h > 0$ and momentum $\beta \in [0, 1)$ starts from $v_0 = 0$ and iterates
+<Where items={{ '\\beta': 'momentum, $0 \\le \\beta < 1$', 'v_k': 'velocity', '\\eta': 'effective learning rate $h/(1-\\beta)$', 's': 'length of one step' }} />
 
 $$
 v_{k+1} = \beta v_k + \nabla L(x_k), \qquad x_{k+1} = x_k - h\,v_{k+1}.
 $$
 
-On a constant slope $a$ its step tends to $-\eta a$, with $\eta = h/(1-\beta)$ the effective learning rate.
+Proposition 2, the central result, identifies the function whose gradient the velocity is. The algorithm below is built on it.
 
-<Theorem kind="Proposition" n="2" title="Heavy ball descends a blurred loss">
+<Theorem kind="Proposition" n="2" title="Heavy ball descends a smoothed loss">
 
-1. In every run of heavy ball, $(1-\beta)\,v_{k+1} = \sum_{j=0}^{k} (1-\beta)\beta^{j}\,\nabla L(x_{k-j})$. If the iterates reached $x_k$ on a straight line with constant step, $x_{k-j} = x_k - j s\,u$ with $s \ge 0$ and $\lVert u\rVert = 1$, then
+1. In every run, $(1-\beta)\,v_{k+1} = \sum_{j=0}^{k} (1-\beta)\beta^{j}\,\nabla L(x_{k-j})$. If the last iterates lie on a line with constant step, $x_{k-j} = x_k - j s\,u$ with $s > 0$ and $\lVert u\rVert = 1$, then
 
 $$
 (1-\beta)\,v_{k+1} = \nabla \bar L_k(x_k), \qquad
-\bar L_k(x) = \sum_{j=0}^{k}(1-\beta)\beta^{j}\,L(x - j s\,u).
+\bar L_k(x) = \sum_{j=0}^{k}(1-\beta)\beta^{j}\,L(x - j s\,u) ,
 $$
 
-2. Assume that every trajectory passing $x$ feels the one-sided blur, $(1-\beta)v = \nabla(\kappa_\ell *_u L)(x)$, with one $\ell$ for all trajectories, and that its direction $u$ is uniform on the unit sphere. Then the step field is the gradient of one function:
+and the weight at distance $r = js$ behind $x_k$ is $(1-\beta)\,e^{-r/\ell}$ with $\ell = s/(-\ln\beta) \approx s/(1-\beta)$.
+
+2. Assume that every trajectory through $x$ has $(1-\beta)v = \nabla(\kappa_\ell *_u L)(x)$ with the same $\ell$, and that its direction $u$ is uniform on the unit sphere. Then the step field is a gradient field:
 
 $$
 g = \nabla (k_\ell * L) .
 $$
 
 </Theorem>
-<Proof>
-1. Unroll the recursion from $v_0 = 0$ by induction on $k$. On the straight path each term is $\nabla L$ at $x_k - jsu$, which is the gradient of $x \mapsto L(x - jsu)$ at $x_k$, and a finite sum of gradients is the gradient of the sum.
 
-2. For heavy ball $\Delta x_k = -\eta\,(1-\beta)\,v_{k+1}$, so $g(x) = \mathbb E[(1-\beta)v_{k+1} \mid x_k = x]$, which under the assumptions is $\nabla\,\mathbb E_u[\kappa_\ell *_u L](x)$. In polar coordinates $y = ru$ the volume element is $dy = r^{d-1}\,dr\,d\sigma(u)$, so
-
-$$
-\frac{1}{\sigma_d}\int_{S^{d-1}}\!\int_0^\infty \frac{e^{-r/\ell}}{\ell}\,L(x - ru)\,dr\,d\sigma(u)
-= \int_{\mathbb{R}^d} k_\ell(y)\,L(x - y)\,dy .
-$$
-
-The gradient passes under the integrals because $\nabla L$ grows at most polynomially.
-</Proof>
-
-<KeyIdea label="What it says">
-Momentum keeps the gradients it measured behind the iterate. A gradient at a shifted point is the gradient of the shifted loss, so their sum is the slope of the loss averaged over the last stretch of the path. A local minimum whose basin is shorter than that stretch does not stop the iterate.
-</KeyIdea>
+<InShort label="What it gives">
+- The velocity is the gradient of the loss averaged over the last stretch of the trajectory, of length $\ell$. A local minimum with a basin narrower than $\ell$ does not stop the iterate.
+- Momentum is a first-order low-pass filter on the gradient sequence. Because the iterate moves, a filter in time is a convolution in space, along the path.
+- For design: memory times step length, $\ell \approx s/(1-\beta)$, is the smallest scale of the loss that the optimizer resolves.
+</InShort>
 
 <Glance of="blur" />
 
-Part 1 is exact and is the whole mechanism. In signal-processing terms, momentum is a first-order low-pass filter on the gradient signal, and since the iterate moves, a filter in time is a blur in space, along the path. Physically, a heavy ball feels the slope averaged over the distance it covers within its memory of $1/(1-\beta)$ steps. Part 1 with a Riemann sum gives $\ell = s/(-\ln\beta) \approx s/(1-\beta)$. Part 2 is a model: directions are not balanced everywhere and the step length changes, so one $\ell$ stands for many.
+<Proof>
+1. Unroll the recursion from $v_0 = 0$, as in any textbook. On the line, $\nabla L(x_k - jsu)$ is the gradient of $x \mapsto L(x - jsu)$ at $x_k$, and $\beta^j = e^{-js/\ell}$.
 
-Where this comes from: part 1 is the textbook unrolling of the momentum average; reading it as a blur of finite length is our viewpoint. Kleinberg et al. prove a stochastic relative, SGD noise acting as a convolution of the loss.[^kly] Part 2 is the polar-coordinates identity for a radial kernel.
+2. Since $\Delta x_k = -\eta\,(1-\beta)\,v_{k+1}$, we have $g = \nabla\,\mathbb E_u[\kappa_\ell *_u L]$. In polar coordinates $y = ru$, $dy = r^{d-1}\,dr\,d\sigma(u)$, the mean over $u$ of $\kappa_\ell *_u L$ is $k_\ell * L$. The gradient passes under the integrals by polynomial growth.
+</Proof>
 
-This $\ell$ shrinks during a run, because the learning rate decays and the slope falls near a minimum. Early on only the wide basins are left, and the iterate enters one; then the surface sharpens towards $L$ and the iterate follows its minimum. This is graduated optimization,[^gh] the coarse-to-fine search of image pyramids and a relative of annealing, with a schedule that momentum sets itself.
+Part 1 is exact, and $\bar L_k$ is a Riemann sum of $\kappa_\ell *_u L$. Part 2 is a model: directions are not uniform and the step length varies, so one $\ell$ stands for many.
 
-Fig. 3 shows this on a 1D loss whose global minimum, at $x = -1.53$, has the widest basin. No fixed $\ell$ ends there, because a blur that removes the other local minima also moves the global one. Shrinking $\ell$ from 1.5 to 0 over 3,000 steps ends at $x = -1.53$; over 400 steps a medium local minimum reappears in time to capture the iterate.
+The length $\ell$ shrinks during a run, because the learning rate decays and gradients are small near a minimum. Early on, the smoothed surface has only wide basins, and the iterate enters one. Later the surface approaches $L$ and the iterate follows its minimum. This is graduated optimization,[^gh] the coarse-to-fine search that vision runs on image pyramids, with a schedule that momentum sets by itself.
+
+Fig. 3 shows it on a one-dimensional loss whose global minimum, at $x = -1.53$, has the widest basin. No fixed $\ell$ ends there, because a smoothing that removes the other local minima also displaces the global one. Shrinking $\ell$ from 1.5 to 0 over 3,000 steps ends at $x = -1.53$; over 400 steps a local minimum of medium width reappears in time to capture the iterate.
 
 <BlurLab />
 
-A narrow global minimum is averaged away like any other narrow local minimum: the blur keeps what is wide, not what is deep.
+The smoothing keeps wide minima, whatever their depth: a narrow global minimum is averaged away like any other.
 
-In 2D, on a tilted quadratic plus ripples, with 14 narrow local minima, the surface rebuilt from 30,000 heavy-ball runs and the loss blurred at the predicted $\ell = 0.4$ both keep the same three local minima (Fig. 4). The measured field has a rotational fraction of 8%, because directions are not balanced everywhere.
+In two dimensions we test part 2 on a tilted quadratic plus ripples, with 14 narrow local minima. The surface recovered from 30,000 heavy-ball runs and the loss smoothed at the predicted $\ell = 0.4$ keep the same three local minima (Fig. 4). The measured field has a rotational fraction (next section) of 8%, because directions are not uniform.
 
 <Recon2D
   panels={[
-    { key: 'hb', title: 'Measured: rebuilt from heavy-ball steps' },
-    { key: 'pred0.4', title: 'Predicted: L blurred with K, ℓ = 0.4' },
+    { key: 'hb', title: 'Measured: recovered from heavy-ball steps' },
+    { key: 'pred0.4', title: 'Predicted: k_ℓ * L with ℓ = 0.4' },
   ]}
   cols={2}
-  caption="Fig. 4 — Contours, with local minima as dots. Left: surface solved from 30,000 heavy-ball runs (β = 0.9). Right: the blurred loss of Proposition 2, where only ℓ is chosen."
+  caption="Fig. 4 — Contours, with local minima as dots. Left: surface solved from 30,000 heavy-ball runs (β = 0.9). Right: the smoothed loss of Proposition 2, where only ℓ is chosen."
 />
 
-## What does Adam's surface look like?
+## Adam's surface
 
 <Gist>
-- The surface of an optimizer is the function whose gradient fits its step field best.
-- The share the fit cannot explain is the rotational part, as vortices in a fluid. Zero rotational part means an exact surface.
-- Adam always has a least-squares surface. Near a minimum it is the quadratic with Hessian $(PH+HP)/2$, exact only if $PH = HP$.
+- The surface of an optimizer is the function whose gradient is closest to its step field.
+- The remainder is the rotational part. Its share of the field lies in $[0,1]$ and is zero exactly for a gradient field.
+- Near a minimum Adam's surface is the quadratic with Hessian $(PH+HP)/2$, and it is exact only if $PH = HP$.
 </Gist>
 
-A general definition must work for any optimizer. Think of a hiker who records only the slope under each step. If the slopes come from a real hill, adding them up recovers the heights, and a round trip returns to its starting height. If a round trip gains height, no hill fits exactly, and we take the hill that fits the slopes best.
+Not every step field is a gradient field, so the general definition takes the closest one.
 
-<Where items={{ '\\Delta x_k': '$x_{k+1} - x_k$', 'H^1(\\Omega)': 'functions square-integrable with their gradient', '\\lVert\\cdot\\rVert': 'for fields: the $L^2(\\Omega)$ norm' }} />
+<Where items={{ 'H^1(\\Omega)': 'functions square-integrable together with their gradient', '\\lVert\\cdot\\rVert': 'for fields: the $L^2(\\Omega)$ norm' }} />
 
-<Theorem kind="Definition" n="1" title="Step field, surface and rotational part">
+<Theorem kind="Definition" n="1" title="Surface and rotational part">
 
-Fix an optimizer with effective learning rate $\eta > 0$, a distribution of starting points and a range of step numbers $k$. The **step field** is the conditional mean
-
-$$
-g(x) = -\frac{\mathbb E[\Delta x_k \mid x_k = x]}{\eta} .
-$$
-
-Let $\Omega \subset \mathbb{R}^d$ be a bounded connected domain with Lipschitz boundary, and let $g \ne 0$ be square-integrable on $\Omega$. The **surface** of the optimizer is the least-squares fit
+Let $\Omega \subset \mathbb{R}^d$ be a bounded connected domain with Lipschitz boundary, and let the step field $g \ne 0$ be square-integrable on $\Omega$. The **surface** of the optimizer is
 
 $$
 \Phi^\star = \arg\min_{\Phi \in H^1(\Omega)} \int_\Omega \lVert \nabla\Phi - g \rVert^2 \,dx .
@@ -268,93 +271,66 @@ The **rotational part** is $r = g - \nabla\Phi^\star$, and the **rotational frac
 
 </Theorem>
 
-<Theorem kind="Proposition" n="3" title="The surface exists and is unique">
+By the Helmholtz–Hodge decomposition,[^hhd] $\Phi^\star$ exists and is unique up to a constant, $\lVert g\rVert^2 = \lVert\nabla\Phi^\star\rVert^2 + \lVert r\rVert^2$, and $r$ is orthogonal to all gradients: it has zero divergence in $\Omega$ and zero flux through $\partial\Omega$. Fluid mechanics splits a flow the same way, into a potential flow and vortices. We compute $\Phi^\star$ with the least-squares solver that vision uses to integrate surface normals.[^ni]
 
-Let $\Omega$ and $g$ be as in Definition 1.
+Adam multiplies each coordinate of the gradient by its own positive factor, so we model its step field as $g = P\,\nabla L$ with $P$ diagonal. Proposition 3 says when this is a gradient field and what its surface is near a minimum.
 
-1. $\Phi^\star$ exists and is unique up to an additive constant.
-2. $\lVert g\rVert^2 = \lVert\nabla\Phi^\star\rVert^2 + \lVert r\rVert^2$. So the rotational fraction lies in $[0, 1]$, and it is zero if and only if $g = \nabla\Phi$ for some $\Phi \in H^1(\Omega)$. In that case $\Phi^\star = \Phi$ up to a constant.
-3. If $g \in C^1(\bar\Omega)$ and $\Phi^\star \in C^2(\bar\Omega)$, then $\Phi^\star$ solves the Poisson problem
+<Where items={{ 'P': '$\\operatorname{diag}(p_1, \\dots, p_d)$, $p_i > 0$', 'S,\\ A': 'symmetric and antisymmetric parts of $PH$', '\\lVert\\cdot\\rVert_F': 'Frobenius norm' }} />
+
+<Theorem kind="Proposition" n="3" title="Adam's surface">
+
+Let $\Omega \subset \mathbb{R}^d$ be open and simply connected, $L \in C^2(\Omega)$, $p_1, \dots, p_d \in C^1(\Omega)$ positive, and $g = P\,\nabla L$.
+
+1. $g$ is a gradient field on $\Omega$ if and only if, for all $i \ne j$,
 
 $$
-\Delta\Phi^\star = \nabla\!\cdot g \ \text{ in } \Omega,
-\qquad \partial_\nu\Phi^\star = g\cdot\nu \ \text{ on } \partial\Omega,
+\partial_j\big(p_i\,\partial_i L\big) = \partial_i\big(p_j\,\partial_j L\big) \quad \text{in } \Omega .
 $$
 
-where $\nu$ is the outward unit normal. Equivalently, $r$ has zero divergence and no flux through the boundary.
+2. If $P$ is constant, $g$ is a gradient field if and only if $P\,H = H\,P$ in $\Omega$, that is, $(p_i - p_j)\,\partial_{ij}L = 0$ for all $i, j$.
+
+3. Let $L(x) = \tfrac12\, y^\top H y$ with $y = x - x^\star$, $H$ symmetric, $P$ constant, and $\Omega$ a ball centred at $x^\star$. Put $S = \tfrac12(PH + HP)$ and $A = \tfrac12(PH - HP)$. Then
+
+$$
+\Phi^\star(x) = \tfrac12\, y^\top S\, y + \text{const},
+\qquad r(x) = A\,y ,
+$$
+
+and the rotational fraction is $\lVert A\rVert_F / \lVert PH\rVert_F$. It is zero if and only if $PH = HP$.
 
 </Theorem>
-<Proof>
-1. By the Poincaré inequality on $\Omega$, the gradients of $H^1(\Omega)$ functions form a closed subspace $G$ of the square-integrable fields. The minimizer's gradient is the orthogonal projection of $g$ onto $G$, which exists and is unique. Two minimizers have the same gradient, and a function with zero gradient on a connected domain is constant.
 
-2. The projection is characterized by $\int_\Omega r\cdot\nabla\psi\,dx = 0$ for all $\psi \in H^1(\Omega)$. Take $\psi = \Phi^\star$: $r$ is orthogonal to $\nabla\Phi^\star$, and $g = \nabla\Phi^\star + r$, so the squared norms add. The rotational fraction is zero exactly when $r = 0$, and the projection of a gradient is itself.
-
-3. By the divergence theorem, for smooth $\psi$,
-
-$$
-\int_\Omega r\cdot\nabla\psi\,dx = -\int_\Omega (\nabla\!\cdot r)\,\psi\,dx + \int_{\partial\Omega} (r\cdot\nu)\,\psi\,dS .
-$$
-
-The left side is zero. Test functions that vanish near the boundary give $\nabla\!\cdot r = 0$, and then all $\psi$ give $r\cdot\nu = 0$.
-</Proof>
-
-In words: every step field splits uniquely into the gradient of a surface and a part that only circulates, as a fluid flow splits into a potential flow and vortices. This is the classical Helmholtz–Hodge decomposition,[^hhd] restated to fix the definitions. For gradient descent the surface is $L$ and the rotational part is zero.
+<InShort label="What it gives">
+- Adam has an exact surface only if its factors commute with the Hessian: the Hessian is diagonal in the coordinates of the weights, or the factors are equal.
+- Otherwise, near a minimum, it descends the quadratic with the symmetrized Hessian $(PH+HP)/2$ and also circulates around the minimum along $Ay$.
+- For design: measure the rotational fraction from logged steps before describing an adaptive method as descent on a modified loss.
+</InShort>
 
 <Glance of="split" />
 
-Computer vision solves the same problem when it rebuilds a shape from its surface normals,[^ni] and we use its sparse least-squares solver on the mean step in each grid cell:
+<Proof>
+Parts 1 and 2 are the Poincaré lemma:[^poincare] on a simply connected open set a $C^1$ field is a gradient if and only if its Jacobian is symmetric. Here the Jacobian has entries $\partial_j(p_i\,\partial_i L)$; for constant $P$ it is $PH$, and $(PH - HP)_{ij} = (p_i - p_j)\,H_{ij}$.
 
-<RepoCode path="code/optimizer-geometry/geometry.py" lines="194-199" title="geometry.py: surface from slopes" />
-
-Now Adam. It multiplies each coordinate of the gradient by its own positive factor, so we model its step field as $g = P\,\nabla L$ with a diagonal $P$.
-
-<Theorem kind="Proposition" n="4" title="Adam's surface">
-
-Let $\Omega \subset \mathbb{R}^d$ be open and simply connected, $L \in C^2(\Omega)$, and $p_1, \dots, p_d \in C^1(\Omega)$ positive. Let $P = \operatorname{diag}(p_1, \dots, p_d)$ and $g = P\,\nabla L$.
-
-1. $g$ is a gradient field on $\Omega$ if and only if, for all $i \ne j$ and all $x \in \Omega$,
-
-$$
-\partial_j\big(p_i\,\partial_i L\big) = \partial_i\big(p_j\,\partial_j L\big) .
-$$
-
-2. If $P$ is constant, $g$ is a gradient field if and only if $P\,H(x) = H(x)\,P$ for all $x \in \Omega$, that is, $(p_i - p_j)\,\partial_{ij}L = 0$ for all $i, j$. If moreover $p_i \ne p_j$ for all $i \ne j$, this holds if and only if $H$ is diagonal everywhere.
-
-3. Let $L(x) = \tfrac12 (x - x^\star)^\top H (x - x^\star)$ with $H$ symmetric, $P$ constant, and $\Omega$ a ball centred at $x^\star$. Write $S = \tfrac12(PH + HP)$ and $A = \tfrac12(PH - HP)$. Then the surface of Definition 1 is
-
-$$
-\Phi^\star(x) = \tfrac12 (x - x^\star)^\top S\, (x - x^\star) + \text{const},
-\qquad r(x) = A\,(x - x^\star),
-$$
-
-and the rotational fraction is $\lVert A(x - x^\star)\rVert / \lVert PH(x - x^\star)\rVert$ in $L^2(\Omega)$; it is zero if and only if $PH = HP$.
-
-</Theorem>
-<Proof open>
-The field $g$ is $C^1$. On a simply connected open set a $C^1$ field is a gradient if and only if its Jacobian is symmetric.[^poincare] The Jacobian of $g$ has entries $\partial_j g_i = \partial_j(p_i\,\partial_i L)$, which gives part 1. For constant $P$ the Jacobian is $PH$, and it is symmetric exactly when $PH = (PH)^\top = HP$. The entries of the difference are $(PH - HP)_{ij} = (p_i - p_j)\,H_{ij}$, which gives part 2.
-
-For part 3 put $y = x - x^\star$. Then $g = PHy = Sy + Ay$ and $Sy = \nabla\Phi^\star$. By the proof of Proposition 3, $\Phi^\star$ is the surface exactly when $r = Ay$ satisfies $\int_\Omega r\cdot\nabla\psi\,dx = 0$ for every $\psi \in H^1(\Omega)$. By the divergence theorem this integral is $-\int_\Omega (\nabla\!\cdot r)\,\psi\,dx + \int_{\partial\Omega}(r\cdot\nu)\,\psi\,dS$. Here $\nabla\!\cdot r = \operatorname{tr}A = 0$, and on the sphere $\nu$ is parallel to $y$, so $r\cdot\nu \propto y^\top A y = 0$ because $A$ is antisymmetric. Both terms vanish. The rotational part is zero exactly when $A = 0$.
+Part 3: $g = Sy + Ay$ is the classical split into strain and rotation,[^balduzzi] and $Sy$ is a gradient. The field $Ay$ has divergence $\operatorname{tr}A = 0$ and no flux through the sphere, since $y^\top A y = 0$. As $\int_\Omega yy^\top dx$ is a multiple of $I$, $\lVert My\rVert^2_{L^2(\Omega)}$ is the same multiple of $\lVert M\rVert_F^2$ for every matrix $M$.
 </Proof>
 
-In words: Adam always descends a surface in the least-squares sense of Definition 1. Near a minimum, where its factors have settled, that surface is again a quadratic, but with the symmetrized Hessian $(PH+HP)/2$ instead of $H$. The antisymmetric rest only circulates around the minimum. It vanishes, and the surface is exact, only when the Hessian's eigenvectors are the coordinate axes or the factors are equal.
+A caveat: $P\,\nabla L$ is the gradient of $L$ in the metric $P^{-1}$. The rotational part measures the departure from a gradient field in the Euclidean metric, in which we draw and smooth surfaces.
 
-Where this comes from: parts 1 and 2 are the Poincaré lemma. Part 3 is the classical split of a velocity gradient into strain and rotation, which game dynamics calls the potential and Hamiltonian parts;[^balduzzi] we check that on a ball it is exactly the least-squares surface. A caveat: $P\nabla L$ is the gradient of $L$ in the curved metric $P^{-1}$; the rotational part measures the departure from a gradient in the flat metric, where we draw and blur surfaces.
-
-On an ill-conditioned quadratic rotated by 20° (Fig. 5), Adam's rotational fraction is about a third, and its closest surface is a quadratic rotated toward the diagonal. Studies of Adam's implicit bias also find a geometry tied to the coordinates.[^cattaneo] [^adammanifold] [^adameos]
+On an ill-conditioned quadratic with axes rotated by 20° (Fig. 5), Adam's rotational fraction is about a third, and its surface is a quadratic rotated toward the diagonal. Studies of Adam's implicit bias also find a geometry tied to the coordinates.[^cattaneo]
 
 <AdamFig />
 
 ## Our blur algorithm
 
 <Gist>
-- Heavy ball sets $\ell$ only indirectly, through its speed.
-- A step of fixed length makes $\ell$ a schedule we choose.
-- One relative blur per tensor makes this work on transformers.
+- Heavy ball sets $\ell$ only indirectly, through its step length.
+- A step of prescribed length makes $\ell$ a schedule that we choose.
+- A length relative to the norm of each tensor makes this work on transformers.
 </Gist>
 
-Heavy ball's blur length $\ell \approx s/(1-\beta)$ follows the step length $s$, and $s$ follows the gradients. To control the blur we fix the step length instead:
+Heavy ball's $\ell \approx s/(1-\beta)$ follows the step length $s$, and $s$ follows the gradients. To control $\ell$ we prescribe the step length:
 
-<Where items={{ 'g_k': 'gradient at $x_k$, from a minibatch for a network', '\\ell_k': 'blur length chosen for step $k$' }} />
+<Where items={{ 'g_k': 'gradient at $x_k$, from a minibatch for a network', '\\ell_k': 'smoothing length chosen for step $k$' }} />
 
 $$
 \begin{aligned}
@@ -363,82 +339,87 @@ x_{k+1} &= x_k - \ell_k\,(1-\beta)\,\frac{v_{k+1}}{\lVert v_{k+1}\rVert} .
 \end{aligned}
 $$
 
-Every step has length $\ell_k(1-\beta)$, so the blur length is $\ell_k$. This is normalized SGD with momentum[^nsgdm] with its step size read as a blur length; LPF-SGD instead averages gradients at random points around $x$.[^lpf] For networks we apply it per tensor, in Adam's direction and relative to the size of the tensor, close to LAMB.[^lamb] The peak $\ell$ is held for half the run, then follows a cosine to zero. Fig. 6 puts the five optimizers side by side.
+Every step has length $\ell_k(1-\beta)$, so by Proposition 2 the smoothing length is $\ell_k$. This is normalized SGD with momentum,[^nsgdm] with its step size read as a smoothing length; LPF-SGD instead averages gradients at random points around $x$.[^lpf] We hold the peak $\ell$ for half of the run, then decrease it to zero along a cosine (Fig. 6).
 
 <StepsCard />
 
-On the loss of Fig. 3, from 401 starts, the blur schedule reaches the global minimum from 91% of starts, against 13% for gradient descent and 78% for SAM with momentum (Fig. 7). A constant $\ell$ reaches 55%, so normalized steps give about half of the gain and the shrinking schedule, coarse to fine, the rest.
+On the loss of Fig. 3, from 401 starting points, the blur schedule reaches the global minimum from 91% of them, against 13% for gradient descent and 78% for SAM with momentum (Fig. 7). A constant $\ell$ reaches 55%, so normalized steps give about half of the gain and the shrinking schedule gives the rest.
 
 <ScheduleFig />
 
-Why per tensor? A step shared by all weights shares its blur too, and in our runs it lost to AdamW on transformers. Split the weights into blocks $x = (x_1, \dots, x_B)$, one per tensor.
+For networks, a step shared by all weights lost to AdamW on transformers in our runs. Proposition 4 explains why and justifies a per-tensor rule. Split the weights into blocks $x = (x_1, \dots, x_B)$, one per tensor.
 
-<Theorem kind="Proposition" n="5" title="Blur per block">
+<Where items={{ 'x_b,\\ v_b': 'block $b$ of the weights and of the velocity', 'u_b': 'Adam direction $m_b/\\sqrt{s_b}$', 'm_b,\\ s_b': 'running means of $g_b$ and $g_b^2$' }} />
 
-1. The schedule $x \leftarrow x - \ell(1-\beta)\,v/\lVert v\rVert$ moves block $b$ by $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$ per step. While the direction $v/\lVert v\rVert$ is steady, the path is blurred over a length $\approx \ell$, and the part of it in block $b$ has length $\ell_b \approx \ell\,\lVert v_b\rVert/\lVert v\rVert$.
-2. The rule $x_b \leftarrow x_b - \ell(1-\beta)\lVert x_b\rVert\,u_b/\lVert u_b\rVert$, applied to each block with $\beta$ the momentum of $u_b$, gives every block the length $\ell_b \approx \ell\lVert x_b\rVert$, the same fraction $\ell$ of its own size, while $u_b/\lVert u_b\rVert$ is steady and $\lVert x_b\rVert$ changes little over the memory $1/(1-\beta)$.
-3. Let $u_b = m_b/\sqrt{s_b}$ be Adam's direction, with $m_b$, $s_b$ the running means of $g_b$ and $g_b^2$ (no $\epsilon$ and no weight decay). Rescale one block, $\tilde L(x) = L(x_1, \dots, c\,x_b, \dots, x_B)$ with $c > 0$, and start from $\tilde x_b = x_b/c$. Then the rule of part 2 on $\tilde L$, with the same $\ell$ schedule and $u_b \ne 0$, gives $\tilde x_{k,b} = x_{k,b}/c$ at every step $k$, and the other blocks are unchanged.
+<Theorem kind="Proposition" n="4" title="Relative smoothing per block">
+
+1. Let $\ell$ and the step direction be constant over the memory $1/(1-\beta)$. The shared rule $x \leftarrow x - \ell(1-\beta)\,v/\lVert v\rVert$ gives block $b$ the smoothing length $\ell_b \approx \ell\,\lVert v_b\rVert/\lVert v\rVert$. The relative rule $x_b \leftarrow x_b - \ell(1-\beta)\lVert x_b\rVert\,u_b/\lVert u_b\rVert$ gives $\ell_b \approx \ell\,\lVert x_b\rVert$, the same fraction of its norm for every block, while $\lVert x_b\rVert$ changes little.
+
+2. Take $u_b \ne 0$ without $\epsilon$ and weight decay. Rescale one block, $\tilde L(x) = L(x_1, \dots, c\,x_b, \dots, x_B)$ with $c > 0$, and start from $\tilde x_b = x_b/c$. Then the relative rule on $\tilde L$ with the same schedule gives $\tilde x_{k,b} = x_{k,b}/c$ for all $k$ and leaves the other blocks unchanged.
 
 </Theorem>
-<Proof>
-Part 1: the step of block $b$ is $\ell(1-\beta)\,v_b/\lVert v\rVert$, of length $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$. Proposition 2 turns a step of length $s$ along a steady direction into a blur of length $s/(-\ln\beta) \approx s/(1-\beta)$. Part 2 is the same computation with step length $\ell(1-\beta)\lVert x_b\rVert$. Part 3 by induction on $k$, with the hypothesis that $\tilde x_{j,b} = x_{j,b}/c$ and $\tilde x_{j,i} = x_{j,i}$ for $i \ne b$ and all $j \le k$. It holds at $k = 0$, and $m_0 = s_0 = 0$. At every $j \le k$, $\nabla_{\tilde x_b}\tilde L = c\,\nabla_{x_b}L$ and the other gradients agree. So $\tilde m_b = c\,m_b$ and $\tilde s_b = c^2 s_b$ after step $k$, and $u_b$ is unchanged; a bias correction multiplies both by scalars that cancel in $u_b/\lVert u_b\rVert$. The step length $\ell(1-\beta)\lVert\tilde x_b\rVert$ is $1/c$ times the original, so $\tilde x_{k+1,b} = x_{k+1,b}/c$. The other blocks see the same gradients and the same steps.
-</Proof>
 
-In words: with a shared step, a block with a small share of the gradient gets almost no blur, and transformer blocks differ by orders of magnitude.[^hess] Under the relative rule, as in LARS[^lars] and Fromage,[^fromage] rescaling a block rescales its path and changes nothing else.
+<InShort label="What it gives">
+- Under a shared step, a block with a small share of the gradient gets almost no smoothing, and the blocks of a transformer differ by orders of magnitude.[^hess]
+- Under the relative rule, rescaling a block rescales its trajectory and nothing else, so one $\ell$ means the same for every tensor.
+- For design: set the smoothing length per tensor, relative to its norm, as LARS[^lars] and LAMB[^lamb] set their step.
+</InShort>
 
 <Glance of="blocks" />
 
-In code, with Adam's $\epsilon$, a floor on the size of tensors that start at zero, and decoupled weight decay added to $u_b$:
+<Proof>
+Part 1: block $b$ moves by $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$, respectively $\ell(1-\beta)\lVert x_b\rVert$, per step, and by Proposition 2 a step $s$ along a constant direction gives the length $s/(-\ln\beta) \approx s/(1-\beta)$.
+
+Part 2 by induction on $k$. If the claim holds up to step $k$, then $\nabla_{\tilde x_b}\tilde L = c\,\nabla_{x_b}L$ at these steps and the other gradients agree, so $\tilde m_b = c\,m_b$, $\tilde s_b = c^2 s_b$, and $u_b$ is unchanged. The step length $\ell(1-\beta)\lVert\tilde x_b\rVert$ is $1/c$ times the original.
+</Proof>
+
+In code, with $\epsilon$, a floor on the norm of tensors that start at zero, and decoupled weight decay:
 
 <RepoCode path="code/optimizer-geometry/experiments/bench.py" lines="98-110" title="bench.py: the blur step" />
 
 ## Experiments
 
 <Gist>
-- Every method at its best setting, same tuning budget, three test seeds.
-- The blur is one method everywhere: per tensor, in Adam's direction.
-- It is best on the ViT, close to AdamW on char-GPT, and competitive but not first on the MLP and CNNs, where SAM wins.
+- Every method at its best setting, same tuning budget, three seeds.
+- The blur method is best on the ViT and slightly behind AdamW on char-GPT.
+- On the CNNs it is close to the best but not first; SAM wins there.
 </Gist>
 
-Each method picks one of four step sizes (for the blur, the peak $\ell$) on a held-out tenth of the training set and is retrained with three seeds. All methods get the same warmup, $\beta = 0.9$ and batch size, and every schedule decays to zero at the end. Details are in `experiments/bench_results.json`.
+The blur method is the same on every task: per tensor, in Adam's direction. Each method chooses one of four step sizes (for the blur method, the peak $\ell$) on a held-out tenth of the training set and is retrained with three seeds. Warmup, $\beta = 0.9$ and batch size are shared, and every schedule decays to zero. Details are in `experiments/bench_results.json`.
 
 <BenchFig />
 
-On the ViT the blur reaches 83.10 ± 0.18 against 82.57 ± 0.53 for AdamW; on char-GPT AdamW is slightly better (loss 1.535 against 1.542). On the CNNs the blur is close to the best, and on the MNIST MLP it is last by 0.2; SAM is best on both CNNs at about 1.6 times the cost per step. So the per-tensor blur pays off where blocks differ most, in transformers, as Proposition 5 suggests. All runs cost about $22 on Modal.
+On the ViT the blur method reaches 83.10 ± 0.18 against 82.57 ± 0.53 for AdamW. On char-GPT AdamW is slightly better, with loss 1.535 against 1.542. On the CNNs the blur method is close to the best but not first: SAM is best on both, at about 1.6 times the cost per step. On the MNIST MLP it is last by 0.2. The gain on the ViT is consistent with Proposition 4, but one task does not establish it.
 
-## Conclusion and next steps
+## Conclusion
 
 <Gist>
-- A step field has a closest surface, and the rotational fraction says how well it fits.
-- Local corrections keep every minimum. Momentum's finite blur removes narrow local minima.
+- Every step field has a closest surface; the rotational fraction says how well it fits.
+- First-order corrections keep strict local minima; a smoothing of finite length removes narrow ones.
 - Open: how slowly $\ell$ must shrink.
 </Gist>
 
-Three lessons carry over to building optimizers. Averaging gradients over time is blurring the loss over space, so the memory of an optimizer times its step length sets the scale of the features it can see. On our toy loss it pays to shrink that scale during training, and it can be set directly, per tensor, instead of through the learning rate and momentum. And a step field that is not a gradient carries a rotational part, which is worth measuring before calling an optimizer a descent on some loss. The blur method is related to the per-matrix normalized updates of Muon.[^muon]
+Three lessons carry over to the design of optimizers. First, averaging gradients in time is smoothing the loss in space, so memory times step length sets the scale of the loss that an optimizer sees. Second, on our test loss it pays to shrink that scale during training, and it can be set directly, per tensor, instead of through the learning rate and momentum. Third, a step field that is not a gradient field has a rotational part, worth measuring before an optimizer is described as descent on a modified loss. The blur method is related to the per-matrix normalized updates of Muon.[^muon]
 
-Limits: the theory is deterministic, and the surface $k_\ell * L$ assumes balanced directions; in high dimensions the one-sided blur of Proposition 2, part 1, is what matters. No condition on the schedule yet guarantees the wide basin. The experiments are five small tasks; larger transformers come next.
+The limits: the theory is deterministic, and the surface $k_\ell * L$ assumes uniform directions; in high dimensions the one-sided smoothing of Proposition 2, part 1, is the relevant object. No condition on the schedule yet guarantees convergence to the widest basin. The experiments are five small tasks; larger transformers come next.
 
-[^sam]: P. Foret, A. Kleiner, H. Mobahi, B. Neyshabur, [Sharpness-Aware Minimization for Efficiently Improving Generalization](https://arxiv.org/abs/2010.01412), ICLR 2021.
 [^igr]: D. Barrett, B. Dherin, [Implicit Gradient Regularization](https://arxiv.org/abs/2009.11162), ICLR 2021.
 [^ghosh]: A. Ghosh, H. Lyu, X. Zhang, R. Wang, [Implicit regularization in heavy-ball momentum accelerated stochastic gradient descent](https://arxiv.org/abs/2302.00849), ICLR 2023.
 [^cs]: M. Cattaneo, B. Shigida, [How Memory in Optimization Algorithms Implicitly Modifies the Loss](https://arxiv.org/abs/2502.02132), 2025.
-[^kly]: R. Kleinberg, Y. Li, Y. Yuan, [An Alternative View: When Does SGD Escape Local Minima?](https://proceedings.mlr.press/v80/kleinberg18a.html), ICML 2018.
-[^gh]: H. Mobahi, J. Fisher, [A Theoretical Analysis of Optimization by Gaussian Continuation](https://ojs.aaai.org/index.php/AAAI/article/view/9356), AAAI 2015.
-[^rbo]: M. Belgoumri et al., [Rolling Ball Optimizer: Learning by ironing out loss landscape wrinkles](https://arxiv.org/abs/2505.19527), 2025.
+[^sam]: P. Foret, A. Kleiner, H. Mobahi, B. Neyshabur, [Sharpness-Aware Minimization for Efficiently Improving Generalization](https://arxiv.org/abs/2010.01412), ICLR 2021.
 [^samsde]: E. M. Compagnoni, L. Biggio, A. Orvieto, F. N. Proske, H. Kersting, A. Lucchi, [An SDE for Modeling SAM: Theory and Insights](https://arxiv.org/abs/2301.08203), ICML 2023.
-[^samsaddle]: H. Kim, J. Park, Y. Choi, J. Lee, [Stability Analysis of Sharpness-Aware Minimization](https://arxiv.org/abs/2301.06308), 2023.
-[^zhao]: Y. Zhao, H. Zhang, X. Hu, [Penalizing Gradient Norm for Efficiently Improving Generalization in Deep Learning](https://proceedings.mlr.press/v162/zhao22i.html), ICML 2022.
-[^lpf]: D. Bisla, J. Wang, A. Choromanska, [Low-Pass Filtering SGD for Recovering Flat Optima in the Deep Learning Optimization Landscape](https://proceedings.mlr.press/v151/bisla22a.html), AISTATS 2022.
-[^balduzzi]: D. Balduzzi, S. Racanière, J. Martens, J. Foerster, K. Tuyls, T. Graepel, [The Mechanics of n-Player Differentiable Games](https://arxiv.org/abs/1802.05642), ICML 2018.
-[^lars]: Y. You, I. Gitman, B. Ginsburg, [Large Batch Training of Convolutional Networks](https://arxiv.org/abs/1708.03888), 2017.
-[^fromage]: J. Bernstein, A. Vahdat, Y. Yue, M.-Y. Liu, [On the Distance between Two Neural Networks and the Stability of Learning](https://arxiv.org/abs/2002.03432), NeurIPS 2020.
+[^gh]: H. Mobahi, J. Fisher, [A Theoretical Analysis of Optimization by Gaussian Continuation](https://ojs.aaai.org/index.php/AAAI/article/view/9356), AAAI 2015.
+[^kly]: R. Kleinberg, Y. Li, Y. Yuan, [An Alternative View: When Does SGD Escape Local Minima?](https://proceedings.mlr.press/v80/kleinberg18a.html), ICML 2018.
+[^rbo]: M. Belgoumri et al., [Rolling Ball Optimizer: Learning by ironing out loss landscape wrinkles](https://arxiv.org/abs/2505.19527), 2025.
 [^hhd]: H. Bhatia, G. Norgard, V. Pascucci, P.-T. Bremer, [The Helmholtz-Hodge Decomposition: A Survey](https://doi.org/10.1109/TVCG.2012.316), IEEE TVCG, 2013.
+[^samsaddle]: H. Kim, J. Park, Y. Choi, J. Lee, [Stability Analysis of Sharpness-Aware Minimization](https://arxiv.org/abs/2301.06308), 2023.
 [^ni]: Y. Quéau, J.-D. Durou, J.-F. Aujol, [Normal Integration: A Survey](https://arxiv.org/abs/1709.05940), J. Math. Imaging Vision, 2018.
 [^poincare]: The Poincaré lemma: on a star-shaped open set every closed form is exact (M. Spivak, *Calculus on Manifolds*, 1965, Theorem 4-11). For 1-forms, which is our case, a simply connected domain is enough.
+[^balduzzi]: D. Balduzzi, S. Racanière, J. Martens, J. Foerster, K. Tuyls, T. Graepel, [The Mechanics of n-Player Differentiable Games](https://arxiv.org/abs/1802.05642), ICML 2018.
 [^cattaneo]: M. D. Cattaneo, J. M. Klusowski, B. Shigida, [On the Implicit Bias of Adam](https://arxiv.org/abs/2309.00079), ICML 2024.
-[^adammanifold]: K. Zhang, H. Wen, X. Li, K. Lyu, [Fine-Grained Analysis of Adam's Implicit Bias Near the Minimizer Manifold](https://arxiv.org/abs/2612.00236), 2026.
-[^adameos]: J. M. Cohen, B. Ghorbani, S. Krishnan, N. Agarwal, S. Medapati, M. Badura, D. Suo, D. Cardoze, Z. Nado, G. E. Dahl, J. Gilmer, [Adaptive Gradient Methods at the Edge of Stability](https://arxiv.org/abs/2207.14484), 2022.
 [^nsgdm]: A. Cutkosky, H. Mehta, [Momentum Improves Normalized SGD](https://arxiv.org/abs/2002.03305), ICML 2020.
-[^lamb]: Y. You, J. Li, S. Reddi, J. Hseu, S. Kumar, S. Bhojanapalli, X. Song, J. Demmel, K. Keutzer, C.-J. Hsieh, [Large Batch Optimization for Deep Learning: Training BERT in 76 minutes](https://arxiv.org/abs/1904.00962), ICLR 2020.
+[^lpf]: D. Bisla, J. Wang, A. Choromanska, [Low-Pass Filtering SGD for Recovering Flat Optima in the Deep Learning Optimization Landscape](https://proceedings.mlr.press/v151/bisla22a.html), AISTATS 2022.
 [^hess]: Y. Zhang, C. Chen, T. Ding, Z. Li, R. Sun, Z.-Q. Luo, [Why Transformers Need Adam: A Hessian Perspective](https://arxiv.org/abs/2402.16788), NeurIPS 2024.
+[^lars]: Y. You, I. Gitman, B. Ginsburg, [Large Batch Training of Convolutional Networks](https://arxiv.org/abs/1708.03888), 2017.
+[^lamb]: Y. You, J. Li, S. Reddi, J. Hseu, S. Kumar, S. Bhojanapalli, X. Song, J. Demmel, K. Keutzer, C.-J. Hsieh, [Large Batch Optimization for Deep Learning: Training BERT in 76 minutes](https://arxiv.org/abs/1904.00962), ICLR 2020.
 [^muon]: J. Liu, J. Su, X. Yao et al., [Muon is Scalable for LLM Training](https://arxiv.org/abs/2502.16982), 2025.
