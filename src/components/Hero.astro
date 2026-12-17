@@ -11,7 +11,7 @@ const buttons = [
     <div class="tx">
       <div class="top">
         <p class="eyebrow in">{site.name} — CEO &amp; co-founder, TheStage AI</p>
-        <h1 class="in d1">Compression<br /><span class="muted nw">= Intelligence.</span></h1>
+        <h1 class="in d1">Compression<br /><span class="muted nw">= Intelligence</span></h1>
         <p class="in d2 lede">{site.description}</p>
         <div class="in d3 btns hide-m">{buttons.map((b) => <a class:list={['pill', 'lg', { dark: b.dark }]} href={b.href}>{b.label}</a>)}</div>
       </div>
@@ -35,7 +35,9 @@ const buttons = [
 
 <style>
   .hero { position: relative; padding-top: 48px; }
-  .hf { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; pointer-events: none; }
+  /* Runs 220px past the hero and fades out, so the figure never ends on a hard edge. */
+  .hf { position: absolute; top: 0; left: 0; width: 100%; height: calc(100% + 220px); display: block; z-index: 2; pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 300px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 300px), transparent); }
   .grid { display: flex; flex-wrap: wrap; gap: 48px; align-items: stretch; }
   .tx { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 48px; padding: 48px 0; position: relative; z-index: 3; }
   .top { display: flex; flex-direction: column; gap: 32px; }
