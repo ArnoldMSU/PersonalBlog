@@ -1,21 +1,24 @@
 # Call through our codecs: code
 
-A peer-to-peer voice call in the browser that runs the speech codecs of the write-up:
-open [solodskikh.dev/call](https://solodskikh.dev/call/), send the link, talk, and switch
-codecs during the call.
+A peer-to-peer voice call in the browser, for up to six people, that runs the speech
+codecs of the write-up: open [solodskikh.dev/call](https://solodskikh.dev/call/), enter
+your name, send the link, talk, and switch codecs during the call.
 
 The codecs are the PyTorch reference (`codecflow`) rewritten in C, compiled to
 WebAssembly with Emscripten, and run in a Web Worker. WebRTC cannot carry a codec it does
 not know, so the packets go over an unordered, unreliable `RTCDataChannel` (a late packet
-is dropped, as in RTP). A small Cloudflare Worker with one Durable Object per room relays
-the WebRTC offer, answer and ICE candidates; the audio itself never touches a server.
+is dropped, as in RTP). Every pair of people has its own connection (a mesh): each person
+encodes once and sends the same packets to everyone; each receiver runs one decoder per
+person and mixes them in the audio worklet, so the echo canceller hears the whole mix.
+A small Cloudflare Worker with one Durable Object per room says who is in the room and
+relays the WebRTC offers, answers and ICE candidates; the audio never touches a server.
 
 ```
 mic ──────┐                 codec worker: resample to 16 kHz, echo canceller
           ├─ audio worklet ─►  (reference = what the speakers played), noise ─────┐
 speakers ◄┘  (one node)        suppression, encode                               │ data channel,
-             jitter buffer ◄── codec worker: decode, post-filter + mastering, ◄───┘ peer to peer
-                               resample
+     mix ◄ jitter buffer ◄── codec worker: decode, post-filter + mastering, ◄───┘ peer to peer
+           (one per person)    resample (one decoder per person)
 ```
 
 The microphone is cleaned before the codec sees it. One audio worklet node both plays the
@@ -26,9 +29,9 @@ subtracts it; its preprocessor then removes what is left of the echo and steady 
 The browser's own echo cancellation is switched off in this mode; it can be picked
 instead on the page.
 
-The page has a diagnostics panel: each side sends its numbers (device, sample rates,
-codec, encode time, loss, jitter, dropouts) over a second data channel, so both sides
-see both directions.
+The page has a diagnostics panel: each person sends their numbers (device, sample rates,
+codec, encode time, loss, jitter, dropouts) over a second data channel, so everyone sees
+both directions of every pair.
 
 | Path | What it is |
 |---|---|
@@ -44,7 +47,7 @@ see both directions.
 | `codec/tables.c` | trained LSF codebooks and post-filter tables, written by `tools/export_tables.py` |
 | `codec/api.c` | what the WebAssembly module exports |
 | `web/` | the page's scripts (`call.js`, `codec-worker.js`, `audio-worklet.js`) and `codecs.wasm` |
-| `signaling/worker.ts` | the Cloudflare Worker: `/call/ws` (signaling) and `/call/ice` (STUN/TURN) |
+| `signaling/worker.ts` | the Cloudflare Worker: `/call/ws` (rooms of up to 6 named people, signaling) and `/call/ice` (STUN/TURN) |
 | `tools/parity.py` | C against PyTorch on the write-up's clips |
 | `tools/wasm_check.mjs` | WebAssembly against the native build |
 | `tools/aec_check.py` | the echo canceller on a simulated call |
@@ -108,7 +111,7 @@ MDCT-LPC to about the delay of a phone call.
 
 ## TURN
 
-Most calls connect directly. When a network between the two sides blocks that (some
+Most calls connect directly. When a network between two people blocks that (some
 mobile carriers, strict firewalls), a TURN relay is needed: create a TURN key in the
 Cloudflare dashboard (Realtime → TURN) and set the Worker secrets `TURN_KEY_ID` and
 `TURN_KEY_API_TOKEN`. The first 1,000 GB a month are free; a 16 kbps call uses about
