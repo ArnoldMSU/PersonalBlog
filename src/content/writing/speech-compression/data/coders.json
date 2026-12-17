@@ -563,8 +563,8 @@
     ],
     "pcm": 3.15,
     "pcm_stoi": 0.964,
-    "delta": 3.013,
-    "delta_stoi": 0.961,
+    "delta": 3.067,
+    "delta_stoi": 0.962,
     "kbps": 23.5
    },
    {
@@ -576,8 +576,8 @@
     ],
     "pcm": 3.42,
     "pcm_stoi": 0.972,
-    "delta": 3.36,
-    "delta_stoi": 0.971,
+    "delta": 3.422,
+    "delta_stoi": 0.972,
     "kbps": 26.5
    },
    {
@@ -589,8 +589,8 @@
     ],
     "pcm": 3.8,
     "pcm_stoi": 0.984,
-    "delta": 3.708,
-    "delta_stoi": 0.982,
+    "delta": 3.793,
+    "delta_stoi": 0.983,
     "kbps": 31.6
    }
   ],

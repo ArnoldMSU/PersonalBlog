@@ -189,9 +189,21 @@ Speech has most of its energy below 1 kHz, and the ear is less sensitive to nois
 
 <WaveletSplit data={visuals.wavelet} caption="Fig. 6 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 40 ms of a vowel and its four bands; each dot is one coefficient that is sent." />
 
-Inside each band we use adaptive quantization. For every 20 ms frame and band the encoder sends a scale $\sigma$ (5 bits, logarithmic) and then codes each sample $x_n/\sigma$ with $b$ bits, using the step that is optimal for a unit Gaussian[^max]. The decoder multiplies back by $\sigma$. Fig. 7 shows what this does to a band, and Fig. 8 lets you hear every band on its own.
+Every quantizer in this post is one uniform $b$-bit quantizer with a scale $\Delta$, the same form as the quantizers in our Qlip library and in garch[^qlip]:
 
-<QuantizerView data={visuals.quant} caption="Fig. 7 — 36 samples of the lowest and the top wavelet band through a b-bit quantizer. Fixed: one step for all bands. Adaptive: a step from the band's RMS. Delta loop: code the difference from the decoder's last value. The error stays inside ±Δ/2 unless the quantizer overloads." />
+$$
+Q_{b,\Delta}(x) = \Delta\left(\operatorname{clip}\left(\left\lfloor x/\Delta \right\rfloor,\, -2^{b-1},\, 2^{b-1}-1\right) + \tfrac12\right).
+$$
+
+The scale is the step between levels. The quantizers differ only in how $\Delta$ is chosen and how often it is sent:
+
+- **Fixed:** one $\Delta$ for the whole signal, from its peak, sent once. It costs nothing, but quiet frames use only a few of the $2^b$ levels.
+- **Adaptive:** for every 20 ms frame and band, the encoder sends the RMS $\sigma$ with 5 bits on a log grid, and $\Delta = c_b\,\sigma$, where $c_b$ is the step that is optimal for a unit Gaussian[^max]. That is $5 \times 50 = 250$ bit/s per band, 1 kbps for four bands, and it is counted in every bitrate below.
+- **Delta loop:** the same 5 bits per frame carry the largest step $\max_n |x_n - x_{n-1}|$ in the frame, as in garch's low-band encoder, and $\Delta$ is that step divided by $2^{b-1} - \frac12$. This is the scale Proposition 1 below asks for, so the loop never overloads.
+
+Fig. 7 shows the three on a band, and Fig. 8 lets you hear every band on its own.
+
+<QuantizerView data={visuals.quant} caption="Fig. 7 — 36 samples of the lowest and the top wavelet band through a b-bit quantizer. Fixed: one scale for the whole signal. Adaptive: a scale from the band's RMS. Delta loop: a scale from the largest step, and code the difference from the decoder's last value. The error stays inside ±Δ/2 unless the quantizer overloads." />
 
 <CodecPipeline family="Wavelet + adaptive quantizer" data={coders.wavelet.pipeline} caption="Fig. 8 — Four octave bands with 5, 4, 4 and 2 bits per sample. Each band plays alone." />
 
@@ -230,13 +242,13 @@ By definition $\varepsilon_n = (x_n - \hat x_{n-1}) - Q(x_n - \hat x_{n-1})$, an
 
 </Proof>
 
-The gain is the factor $L/N$, a bound on the step between neighbouring samples of a signal of amplitude 1. A full-scale sine of frequency $f_0$ sampled at $f_s$ has $L/N = 2\pi f_0/f_s$. At 200 Hz and 8 kHz that is 0.16, a gain of 16 dB. In the lowest wavelet band, which is sampled at 1 kHz, the same sine gives 1.26 and no gain at all. Wavelet bands are critically sampled (each band is decimated to its own Nyquist rate), so the proposition predicts little gain, and that is what we measure: on the low band, plain adaptive quantization is slightly better than the delta loop at every budget.
+The gain is the factor $L/N$, a bound on the step between neighbouring samples of a signal of amplitude 1. A full-scale sine of frequency $f_0$ sampled at $f_s$ has $L/N = 2\pi f_0/f_s$. At 200 Hz and 8 kHz that is 0.16, a gain of 16 dB. In the lowest wavelet band, which is sampled at 1 kHz, the same sine gives 1.26 and no gain at all. Wavelet bands are critically sampled (each band is decimated to its own Nyquist rate), so the proposition predicts little gain, and that is what we measure: on the low band, the delta loop matches plain adaptive quantization at 26.5 and 31.6 kbps and is slightly worse at 23.5 kbps.
 
 | Bits per band | Bitrate | PESQ, plain | PESQ, delta on low band |
 |---|---|---|---|
-| 4 · 4 · 3 · 2 | 23.5 kbps | 3.15 | 3.01 |
-| 5 · 4 · 4 · 2 | 26.5 kbps | 3.42 | 3.36 |
-| 5 · 5 · 4 · 3 | 31.6 kbps | 3.80 | 3.71 |
+| 4 · 4 · 3 · 2 | 23.5 kbps | 3.15 | 3.07 |
+| 5 · 4 · 4 · 2 | 26.5 kbps | 3.42 | 3.42 |
+| 5 · 5 · 4 · 3 | 31.6 kbps | 3.80 | 3.79 |
 
 <Audio src={coders.wavelet.audio[0].src} label="Original" meta={kb(coders.wavelet.audio[0].src)} note={sz(coders.wavelet.audio[0].src)} />
 <Audio src={coders.wavelet.audio[1].src} label="Wavelet + adaptive quantizer" meta={kb(coders.wavelet.audio[1].src, 26.5)} note={sz(coders.wavelet.audio[1].src, 26.5)} />
@@ -450,6 +462,7 @@ Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree
 [^libritts]: Y. Koizumi et al., [LibriTTS-R: a restored multi-speaker text-to-speech corpus](https://arxiv.org/abs/2305.18802), Interspeech 2023. Clips are from dev-clean.
 [^fant]: G. Fant, *Acoustic Theory of Speech Production*, Mouton 1960.
 [^daub]: I. Daubechies, *Ten Lectures on Wavelets*, SIAM 1992.
+[^qlip]: Qlip rounds to the nearest level (a midtread grid that includes 0); we use the midrise grid, which has no level at 0 and uses all $2^b$ levels symmetrically. Either way one scale per tensor, channel or frame sets the grid.
 [^max]: J. Max, [Quantizing for minimum distortion](https://doi.org/10.1109/TIT.1960.1057548), IRE Trans. Information Theory 1960. We use the best uniform step for each bit depth.
 [^mdct]: J. Princen, A. Bradley, [Analysis/synthesis filter bank design based on time domain aliasing cancellation](https://doi.org/10.1109/TASSP.1986.1164954), IEEE TASSP 1986.
 [^tcx]: R. Lefebvre, R. Salami, C. Laflamme, J.-P. Adoul, High quality coding of wideband audio signals using transform coded excitation (TCX), ICASSP 1994; 3GPP TS 26.290 (AMR-WB+).

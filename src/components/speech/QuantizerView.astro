@@ -3,9 +3,11 @@
  * Interactive: what a b-bit quantizer does to 60 samples. Left: the staircase Q(u) with the
  * current step Δ. Right: input x (solid), what the decoder gets x̂ (steps), and below the
  * error x − x̂ with the band ±Δ/2 it must stay in. Three quantizers:
- *   fixed     Δ from a fixed full scale (the same for every band)
- *   adaptive  Δ from the frame's RMS, sent once per frame
- *   delta     closed loop: quantize x_n − x̂_{n−1}, Δ from the RMS of the differences
+ * The scale Δ (the step) is the only thing that differs:
+ *   fixed     one Δ for the whole signal, from its peak; sent once
+ *   adaptive  Δ = c_b·σ, σ the frame's RMS, sent every 20 ms with 5 bits
+ *   delta     closed loop: quantize x_n − x̂_{n−1}; Δ = max|x_n − x_{n−1}| / (2^(b−1) − ½),
+ *             the step of Proposition 1, sent every 20 ms with 5 bits
  * Data: visuals.json → quant (make_visuals.py). Steps per bit match GAUSS_STEP in stages.py.
  */
 interface Props { data: unknown; caption?: string }
@@ -20,7 +22,7 @@ const { data, caption } = Astro.props;
         <button type="button" class="chip" data-sig="high">top band</button>
       </div>
       <div class="grp" role="group" aria-label="Quantizer">
-        <span class="mono k">step</span>
+        <span class="mono k">scale</span>
         <button type="button" class="chip" data-mode="fixed">fixed</button>
         <button type="button" class="chip on" data-mode="adaptive">adaptive</button>
         <button type="button" class="chip" data-mode="delta">delta loop</button>
@@ -39,10 +41,12 @@ const { data, caption } = Astro.props;
       <li><i class="ln band"></i>±Δ/2</li>
     </ul>
     <div class="nums">
-      <div><span class="mono k">step Δ (× signal RMS)</span><span class="v" data-dv>–</span></div>
+      <div><span class="mono k">scale Δ (× RMS)</span><span class="v" data-dv>–</span></div>
+      <div><span class="mono k">scale costs</span><span class="v" data-cv>–</span></div>
       <div><span class="mono k">levels used</span><span class="v" data-lv>–</span></div>
       <div><span class="mono k">SNR</span><span class="v" data-sv>–</span></div>
     </div>
+    <p class="mono sf" data-sf></p>
   </div>
   {caption && <figcaption class="mono">{caption}</figcaption>}
 </figure>
@@ -63,9 +67,10 @@ const { data, caption } = Astro.props;
     const used = new Set<string>();  // quantizer outputs actually used
     let delta: number;
     if (mode === 'delta') {
-      const diffs = x.map((u, i) => u - (i ? x[i - 1] : 0));
-      delta = GAUSS_STEP[bits] * rms(diffs);
-      let prev = 0;
+      // the decoder's last value from the previous frame is taken as exact here
+      const step = Math.max(...x.slice(1).map((u, i) => Math.abs(u - x[i])));
+      delta = step / (2 ** (bits - 1) - 0.5);
+      let prev = x[0];
       for (const u of x) {
         const d = midrise(u - prev, bits, delta);
         used.add(d.toFixed(9));
@@ -150,6 +155,13 @@ const { data, caption } = Astro.props;
 
       const sig = rms(x), noise = rms(err);
       out('dv').textContent = `${delta.toFixed(3)} (${(delta / sig).toFixed(2)})`;
+      out('cv').textContent = st.mode === 'fixed' ? '≈ 0' : '0.25 kbps';
+      const c = GAUSS_STEP[st.bits].toFixed(3), h = (2 ** (st.bits - 1) - 0.5).toFixed(1);
+      out('sf').textContent = {
+        fixed: `Δ = 2·peak / 2^b, one value for the whole signal (both bands), sent once.`,
+        adaptive: `Δ = ${c}·σ, σ = RMS of the band in this 20 ms frame, sent with 5 bits: 5 × 50 = 250 bit/s per band.`,
+        delta: `Δ = max|xₙ − xₙ₋₁| / ${h}, the largest step in the frame (Proposition 1), sent with 5 bits every 20 ms.`,
+      }[st.mode]!;
       out('lv').textContent = `${used} of ${2 ** st.bits}`;
       out('sv').textContent = `${(20 * Math.log10(sig / noise)).toFixed(1)} dB`;
     }
@@ -178,7 +190,8 @@ const { data, caption } = Astro.props;
   .ln { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ink); }
   .ln.step { border-top: 3px solid rgba(110, 110, 115, .55); }
   .ln.band { height: 10px; border: 0; background: rgba(29, 29, 31, .1); }
-  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .sf { margin: 0; font-size: 12px; color: var(--ink-2); line-height: 1.5; }
   .nums div { display: flex; flex-direction: column; gap: 4px; }
   .v { font: 400 20px var(--mono); color: var(--ink); }
   figcaption { font-size: 12px; color: var(--ink-2); }

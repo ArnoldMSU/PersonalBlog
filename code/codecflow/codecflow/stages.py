@@ -811,10 +811,13 @@ class AdaptiveDelta(Stage):
     """Adaptive quantization of wavelet bands, built on our closed-loop delta quantizer
     (garch `AdaptiveDeltaQuantizer`).
 
-    Per frame and band the encoder sends a scale σ (5 bits, log): the RMS of the band, or
-    of its first differences in "delta" mode. Then every sample is coded with b bits:
-        pcm:    d_n = Q_b(x_n/σ)
-        delta:  d_n = Q_b(x_n/σ − x̂_{n−1}),  x̂_n = x̂_{n−1} + d_n   (decoder = running sum)
+    Per frame and band the encoder sends a scale σ (5 bits, log), and every sample is
+    coded with b bits on the grid s·(k + ½), s = c·σ:
+        pcm:    σ = RMS of the band, c = GAUSS_STEP[b];  d_n = Q_b(x_n/σ)
+        delta:  σ = max |x_n − x_{n−1}| (garch LowPassEncoder), c = 1/(2^{b−1} − ½),
+                so the loop never overloads (Proposition 1); σ is rounded up.
+                d_n = Q_b(x_n/σ − x̂_{n−1}),  x̂_n = x̂_{n−1} + d_n   (decoder = running sum,
+                carried over from the previous frame)
     With `budget` set, b is chosen per frame and band from the scales (which the decoder
     has): b_j = round(log2 σ_j + w_j − θ), θ fitted to the budget. Loud bands get more
     bits, quiet bands none (sent as noise at σ). `shaping` adds error feedback (sigma-
@@ -869,12 +872,13 @@ class AdaptiveDelta(Stage):
         return np.clip(np.round(level - hi), 0, self.max_bits).astype(int)
 
     @staticmethod
-    def __quantize(xt, b, mode, h):
+    def __quantize(xt, b, mode, h, prev=0.0):
         """Closed loop: each step sees the decoder's own reconstruction (and, with h, past
-        errors).
+        errors). `prev` is the decoder's last value, in units of this frame's scale.
         """
-        step, top = GAUSS_STEP[b], 2 ** (b - 1)
-        out, prev, err = np.zeros_like(xt), 0.0, np.zeros(len(h) if h else 0)
+        top = 2 ** (b - 1)
+        step = 1 / (top - 0.5) if mode == "delta" else GAUSS_STEP[b]
+        out, err = np.zeros_like(xt), np.zeros(len(h) if h else 0)
         for n in range(len(xt)):
             base = prev if mode == "delta" else 0.0
             v = xt[n] - base - (np.dot(h, err) if h else 0.0)
@@ -888,20 +892,30 @@ class AdaptiveDelta(Stage):
         bands, sizes = ctx["bands"], self.__sizes()
         frames = len(bands[-1]) // sizes[-1]
         scales, codes = np.zeros((frames, len(bands))), []
+        last = np.zeros(len(bands))  # decoder's last value per band (delta mode)
+        q = self.scale_quant
         for f in range(frames):
             chunks = [b[f * m : (f + 1) * m] for b, m in zip(bands, sizes)]
             for j, (c, mode) in enumerate(zip(chunks, self.modes)):
-                d = np.diff(np.r_[0.0, c]) if mode == "delta" else c
-                scales[f, j] = np.sqrt(np.mean(d**2)) + 1e-9
-            scales[f] = self.scale_quant.decode(self.scale_quant.encode(scales[f]))
+                if mode == "delta":
+                    prev = bands[j][f * len(c) - 1] if f else 0.0
+                    sigma = np.abs(np.diff(np.r_[prev, c])).max() + 1e-9
+                    idx = q.encode(sigma)
+                    idx = min(idx + (q.decode(idx) < sigma), 2**q.bits - 1)
+                    scales[f, j] = q.decode(idx)
+                else:
+                    sigma = np.sqrt(np.mean(c**2)) + 1e-9
+                    scales[f, j] = q.decode(q.encode(sigma))
             alloc, row = self.__alloc(scales[f]), []
             for j, (c, mode) in enumerate(zip(chunks, self.modes)):
                 h = None if self.shaping is None else self.shaping[j]
-                row.append(
-                    self.__quantize(c / scales[f, j], alloc[j], mode, h)
-                    if alloc[j]
-                    else np.zeros_like(c)
-                )
+                if not alloc[j]:
+                    row.append(np.zeros_like(c))
+                    continue
+                s = scales[f, j]
+                out = self.__quantize(c / s, alloc[j], mode, h, last[j] / s)
+                last[j] = out[-1] * s
+                row.append(out)
             codes.append(np.concatenate(row))
         ctx["scales"], ctx["codes"] = scales, np.array(codes)
 
