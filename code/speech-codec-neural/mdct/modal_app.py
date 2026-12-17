@@ -1,11 +1,9 @@
-"""Run on Modal: data prep on CPU, then two architectures in parallel, one GPU each.
+"""Modal entry points. Public data only (LibriTTS-R, CC BY 4.0). Volume "speech-codec".
 
-    modal run modal_app.py::prep                       # CPU: LibriTTS-R -> features per bitrate
-    modal run modal_app.py::compare                    # GRU and retention side by side, 1 GPU each,
-                                                       # one model for 16 and 24 kbps (16 kHz)
+    modal run modal_app.py::prep                       # CPU: LibriTTS-R -> 16 kHz audio shards
+    modal run modal_app.py::compare                    # GRU and transformer, one GPU each, in parallel
+    modal deploy modal_app.py                          # TensorBoard web page (CPU, sleeps when unused)
     modal volume get speech-codec mdct/eval ./eval     # audio + metrics back
-
-Public data only (LibriTTS-R, CC BY 4.0). Volume "speech-codec": raw/, mdct/data, mdct/runs, mdct/eval.
 """
 from pathlib import Path
 
@@ -13,6 +11,7 @@ import modal
 
 HERE = Path(__file__).parent
 V = "/vol"
+RUNS = f"{V}/mdct/runs"
 image = (modal.Image.debian_slim(python_version="3.11")
          .apt_install("libsndfile1")
          .pip_install("torch==2.5.1", "numpy<2", "scipy", "soundfile", "pystoi", "tensorboard",
@@ -22,12 +21,13 @@ image = (modal.Image.debian_slim(python_version="3.11")
 vol = modal.Volume.from_name("speech-codec", create_if_missing=True)
 app = modal.App("speech-codec-mdct", image=image)
 GPU, HOURS = "RTX-PRO-6000", 6
-RATES = ("wb16k", "wb24k")   # 6k / 2k narrowband features already exist on the volume
 
 
-def sh(cmd):
+def sh(cmd, background=False):
     import subprocess
     print("+", cmd, flush=True)
+    if background:
+        return subprocess.Popen(cmd, shell=True, cwd="/app")
     subprocess.run(cmd, shell=True, check=True, cwd="/app")
 
 
@@ -35,31 +35,56 @@ def sh(cmd):
 def prep():
     raw = f"{V}/raw/libritts_r"
     sh(f"python scripts/fetch_libritts_r.py --splits train.clean.100 test.clean --out {raw}")
+    sh(f"python prep_audio.py --src {raw}/train.clean.100 --out {V}/mdct/audio16k --fs 16000 --workers 16")
     vol.commit()
-    for rate in RATES:
-        sh(f"python prep.py --src {raw}/train.clean.100 --out {V}/mdct/data/{rate} --rate {rate} --workers 16")
-        vol.commit()
 
 
-@app.function(volumes={V: vol}, gpu=GPU, cpu=8, memory=32768, timeout=HOURS * 3600)
-def train(arch: str, rates: str = "wb16k,wb24k", steps: int = 100000):
-    run = f"{arch}-{rates.replace(',', '+')}"
-    data = ",".join(f"{V}/mdct/data/{r}" for r in rates.split(","))
+@app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=HOURS * 3600)
+def train(arch: str, steps: int = 150000, extra: str = "--compile --postnet"):
+    import threading, time
+    run = f"{arch}"
+    ck = f"{RUNS}/{run}/last.pt"
     sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
-    ck = f"{V}/mdct/runs/{run}/last.pt"
-    sh(f"python train.py --data {data} --arch {arch} --out {V}/mdct/runs/{run} "
-       f"--steps {steps} --gan-start {int(steps * 0.4)} --batch 32 --workers 6 "
-       f"$( [ -f {ck} ] && echo --resume {ck} )")
-    vol.commit()
+    stop = threading.Event()
+
+    def commit_loop():            # TensorBoard sees new logs every 2 minutes
+        while not stop.wait(120):
+            vol.commit()
+
+    threading.Thread(target=commit_loop, daemon=True).start()
+    try:
+        sh(f"python train.py --data {V}/mdct/audio16k --rate wb8k --kbps 2,8 --arch {arch} "
+           f"--out {RUNS}/{run} --steps {steps} --workers 14 {extra} "
+           f"$( [ -f {ck} ] && echo --resume {ck} )")
+    finally:
+        stop.set(); vol.commit()
     clips = " ".join(sorted(str(p) for p in Path(f"{V}/raw/libritts_r/test.clean").glob("*.flac"))[:16])
-    for r in rates.split(","):
-        sh(f"python eval.py --ckpt {ck} --rate {r} --clips {clips} --out {V}/mdct/eval/{run}/{r}")
+    for k in (2, 3, 4, 6, 8):
+        sh(f"python eval.py --ckpt {ck} --rate wb{k}k --clips {clips} --out {V}/mdct/eval/{run}/{k}kbps")
     vol.commit()
 
 
 @app.local_entrypoint()
-def compare(rates: str = "wb16k,wb24k", steps: int = 100000, size: str = ""):
-    """Both backbones at once, each on its own GPU. size "" (S), "-M" or "-L"."""
-    calls = [train.spawn(arch + size, rates, steps) for arch in ("gru", "retention")]
+def compare(steps: int = 150000, size: str = ""):
+    """Both backbones at once, each on its own GPU. size "" (~6.6 M), "-M" or "-L"."""
+    calls = [train.spawn(arch + size, steps) for arch in ("gru", "transformer")]
     for c in calls:
         c.get()
+
+
+@app.function(volumes={V: vol}, cpu=0.5, memory=2048, scaledown_window=600, timeout=24 * 3600)
+@modal.concurrent(max_inputs=50)
+@modal.web_server(6006, startup_timeout=60)
+def tensorboard():
+    """TensorBoard over all runs (scalars, audio examples, config). Reloads the volume every
+    60 s; the container stops 10 min after the last page view."""
+    import threading
+
+    def reload_loop():
+        import time
+        while True:
+            time.sleep(60)
+            vol.reload()
+
+    threading.Thread(target=reload_loop, daemon=True).start()
+    sh(f"tensorboard --logdir {RUNS} --bind_all --port 6006 --reload_interval 30", background=True)

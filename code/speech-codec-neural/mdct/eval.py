@@ -22,7 +22,7 @@ a = ap.parse_args()
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
 ck = torch.load(a.ckpt, map_location="cpu")
 cfg = config(a.rate); SR = cfg["fs"]
-net = ExcitationNet(ck["arch"], ck["mastering"], cfg["hop"], cfg["bands"])
+net = ExcitationNet(ck["arch"], ck["mastering"], cfg["hop"], cfg["bands"], ck.get("postnet", False))
 net.load_state_dict(ck["net"]); net.eval()
 stage = coder(a.rate)
 try:
@@ -38,7 +38,7 @@ for p in a.clips:
     x = 0.5 * x / np.abs(x).max()
     f, y_dsp = encode(stage, x.astype(np.float64), SR)
     with torch.no_grad():
-        y = net(torch.from_numpy(f)[None]).numpy()[0]      # samples 0 .. (T-1)·N
+        y = net(torch.from_numpy(f)[None])[1].numpy()[0]   # samples 0 .. (T-1)·N
     L = min(len(x), len(y))
     name = Path(p).stem
     r = {"clip": name}

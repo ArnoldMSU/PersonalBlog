@@ -1,18 +1,20 @@
 """Streaming networks on top of the MDCT-domain LPC decoder.
 
     features (per 20 ms frame) -> backbone (causal, one frame at a time) -> excitation head
-    -> X = g · E · U_hat  -> mastering (EQ, compressor in the MDCT domain; short FIR after)
-    -> inverse MDCT + overlap-add
+    -> X = g · E · U_hat -> mastering (EQ, compressor) -> inverse MDCT + overlap-add
+    -> optional post-net (small causal conv net on the waveform) -> 64-tap FIR
 
-The excitation head predicts the whitened bins U_hat = U_sent · m + R, where m marks the bins
-that got bits and R is the predicted residual: a correction where bits were sent, the whole
-excitation where they were not (those bins were noise in the DSP decoder).
+Excitation head: U_hat = U_sent · m + R, m marks bins that got bits, R is the predicted
+residual (a correction where bits were sent, the whole excitation where they were not).
 
-Two backbones, both strictly streaming (state of fixed size, no look-ahead beyond the one
-MDCT frame the DSP decoder already has):
-    gru        2-layer GRU over frames
-    retention  "recurrent transformer": multi-scale retention (RetNet). Trains in parallel
-               like a transformer, runs as an RNN: S_t = γ S_{t-1} + k_t v_tᵀ, o_t = q_t S_t.
+Backbones, both strictly streaming (fixed-size state, no look-ahead past the MDCT overlap):
+    gru*          cuDNN GRU over frames
+    transformer*  causal transformer, PyTorch SDPA (flash / memory-efficient kernels),
+                  sliding window of W frames, RoPE. Streaming = a ring KV cache of W frames.
+
+Two ways to run the same weights:
+    forward(feats)          whole segment at once (training; torch.compile, static shapes)
+    step(feat, state)       one frame, fixed-shape state updated in place -> CUDA Graphs
 """
 
 import math
@@ -21,7 +23,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-N = 160          # bins per 20 ms frame at 8 kHz; 320 at 16 kHz, 480 at 24 kHz
+N = 160  # bins per 20 ms frame at 8 kHz; 320 at 16 kHz, 480 at 24 kHz
 
 
 # ----------------------------------------------------------------------------- MDCT
@@ -33,89 +35,128 @@ def mdct_mats(n=N, device=None):
     return win, C
 
 
+def mdct(x, win, C):
+    """(B, (T+1)·N) samples -> (B, T, N) bins, frames of 2N every N."""
+    n = C.shape[0]
+    return (x.unfold(-1, 2 * n, n) * win) @ C.T
+
+
 def imdct_ola(X, win, C):
-    """(B, T, N) bins -> (B, (T-1)·N) samples: the part where every sample got both of
-    its overlapping frames (global samples s·N .. (s+T-1)·N for frames s .. s+T-1)."""
+    """(B, T, N) bins -> (B, (T-1)·N) samples: the part where every sample got both of its
+    overlapping frames (samples N .. T·N of the frames' span)."""
     B, T, n = X.shape
-    fr = (X @ C) * win                                     # (B, T, 2N)
+    fr = (X @ C) * win
     y = F.fold(fr.transpose(1, 2), (1, (T + 1) * n), (1, 2 * n), stride=(1, n))
     return y.reshape(B, -1)[:, n : T * n]
 
 
-# ----------------------------------------------------------------------------- backbones
+# ----------------------------------------------------------------------------- GRU
 class GRUBackbone(nn.Module):
     def __init__(self, d=512, layers=2):
         super().__init__()
+        self.d, self.layers = d, layers
         self.rnn = nn.GRU(d, d, layers, batch_first=True)
 
-    def forward(self, h, state=None):
-        return self.rnn(h, state)
+    def forward(self, h):
+        return self.rnn(h)[0]
+
+    def init_state(self, B, device):
+        return {"h": torch.zeros(self.layers, B, self.d, device=device)}
+
+    def step(self, h, state):
+        y, hn = self.rnn(h, state["h"])
+        state["h"].copy_(hn)
+        return y
 
 
-class Retention(nn.Module):
-    """Multi-scale retention, one decay γ per head (RetNet, Sun et al. 2023)."""
+# ----------------------------------------------------------------------------- transformer
+def rope(x, pos, base=10000.0):
+    """Rotary position embedding. x (..., T, dk), pos (T,) float."""
+    dk = x.shape[-1]
+    inv = base ** (-torch.arange(0, dk, 2, device=x.device, dtype=x.dtype) / dk)
+    ang = pos[:, None] * inv[None]
+    cos, sin = ang.cos(), ang.sin()
+    x1, x2 = x[..., 0::2], x[..., 1::2]
+    return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], -1).flatten(-2)
 
-    def __init__(self, d, heads):
+
+class Attention(nn.Module):
+    def __init__(self, d, heads, window):
         super().__init__()
-        self.h, self.dk = heads, d // heads
+        self.h, self.dk, self.W = heads, d // heads, window
         self.qkv = nn.Linear(d, 3 * d, bias=False)
-        self.gate = nn.Linear(d, d, bias=False)
         self.out = nn.Linear(d, d, bias=False)
-        self.norm = nn.GroupNorm(heads, d)
-        # γ from 1 - 2^-5 (≈ 0.6 s memory) to 1 - 2^-9 (≈ 10 s) at 50 frames/s
-        self.register_buffer("gamma", 1 - 2.0 ** -torch.linspace(5, 9, heads))
 
-    def forward(self, x, state=None):
+    def forward(self, x):
         B, T, d = x.shape
         q, k, v = self.qkv(x).view(B, T, 3, self.h, self.dk).permute(2, 0, 3, 1, 4)
-        k = k / math.sqrt(self.dk)
-        if state is None and T > 1:                        # parallel form (training)
-            t = torch.arange(T, device=x.device, dtype=x.dtype)
-            lg = torch.log(self.gamma)[:, None, None]
-            D = torch.exp(lg * (t[:, None] - t[None])) * (t[:, None] >= t[None])
-            o = (q @ k.transpose(-1, -2) * D) @ v             # (B, h, T, dk)
-            S = (k * torch.exp(lg[..., 0] * (T - 1 - t))[..., None]).transpose(-1, -2) @ v
-        else:                                              # recurrent form (streaming)
-            S = state if state is not None else x.new_zeros(B, self.h, self.dk, self.dk)
-            outs = []
-            g = self.gamma[None, :, None, None]
-            for i in range(T):
-                S = g * S + k[:, :, i, :, None] * v[:, :, i, None, :]
-                outs.append((q[:, :, i, None, :] @ S).squeeze(2))
-            o = torch.stack(outs, 2)
-        o = o.transpose(1, 2).reshape(B, T, d)
-        o = self.norm(o.reshape(B * T, d)).reshape(B, T, d)   # per frame: causal
-        return self.out(F.silu(self.gate(x)) * o), S
+        pos = torch.arange(T, device=x.device, dtype=x.dtype)
+        q, k = rope(q, pos), rope(k, pos)
+        if T <= self.W:   # window covers the whole segment: plain causal -> flash kernel
+            o = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        else:
+            i = torch.arange(T, device=x.device)
+            mask = (i[:, None] >= i[None]) & (i[:, None] - i[None] < self.W)
+            o = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        return self.out(o.transpose(1, 2).reshape(B, T, d))
+
+    def init_state(self, B, device):
+        z = torch.zeros(B, self.h, self.W, self.dk, device=device)
+        return {"k": z.clone(), "v": z.clone()}
+
+    def step(self, x, state, t):
+        """x (B, 1, d); t: frame index (0-dim long tensor). The ring cache keeps the last W
+        keys/values; slot t mod W gets this frame. All shapes fixed -> CUDA-Graph friendly."""
+        B, _, d = x.shape
+        q, k, v = self.qkv(x).view(B, 1, 3, self.h, self.dk).permute(2, 0, 3, 1, 4)
+        pos = t.to(x.dtype).reshape(1)
+        q, k = rope(q, pos), rope(k, pos)
+        slot = (t % self.W).reshape(1)
+        state["k"].index_copy_(2, slot, k)
+        state["v"].index_copy_(2, slot, v)
+        valid = torch.arange(self.W, device=x.device) <= t
+        o = F.scaled_dot_product_attention(q, state["k"], state["v"], attn_mask=valid[None, None, None])
+        return self.out(o.transpose(1, 2).reshape(B, 1, d))
 
 
-class RetentionBackbone(nn.Module):
-    def __init__(self, d=256, layers=6, heads=4):
+class TransformerBackbone(nn.Module):
+    def __init__(self, d=256, layers=6, heads=4, window=64):
         super().__init__()
-        self.ret = nn.ModuleList(Retention(d, heads) for _ in range(layers))
+        self.att = nn.ModuleList(Attention(d, heads, window) for _ in range(layers))
         self.ffn = nn.ModuleList(
             nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d)) for _ in range(layers)
         )
         self.n1 = nn.ModuleList(nn.LayerNorm(d) for _ in range(layers))
         self.n2 = nn.ModuleList(nn.LayerNorm(d) for _ in range(layers))
 
-    def forward(self, h, state=None):
-        new = []
-        for i, (r, f) in enumerate(zip(self.ret, self.ffn)):
-            o, s = r(self.n1[i](h), None if state is None else state[i])
-            h = h + o
-            h = h + f(self.n2[i](h))
-            new.append(s)
-        return h, new
+    def forward(self, h):
+        for a, f, n1, n2 in zip(self.att, self.ffn, self.n1, self.n2):
+            h = h + a(n1(h))
+            h = h + f(n2(h))
+        return h
+
+    def init_state(self, B, device):
+        s = {f"{i}{k}": v for i, a in enumerate(self.att) for k, v in a.init_state(B, device).items()}
+        s["t"] = torch.zeros((), dtype=torch.long, device=device)
+        return s
+
+    def step(self, h, state):
+        t = state["t"]
+        for i, (a, f, n1, n2) in enumerate(zip(self.att, self.ffn, self.n1, self.n2)):
+            kv = {"k": state[f"{i}k"], "v": state[f"{i}v"]}
+            h = h + a.step(n1(h), kv, t)
+            h = h + f(n2(h))
+        state["t"].add_(1)
+        return h
 
 
 # ----------------------------------------------------------------------------- mastering
 class Mastering(nn.Module):
-    """Learned "mastering": three simple, readable transforms.
+    """Learned "mastering": simple, readable transforms, all identity at init.
 
-    1. EQ: per-frame smooth gain curve exp(B c_t) over the bins, B = 16 cosine shapes,
-       c_t predicted from the backbone state (starts flat).
-    2. Compressor: soft-knee gain on the frame level, threshold and ratio learned.
-    3. Room / anti-sparseness: one causal 64-tap FIR on the waveform (starts as a delta).
+    1. EQ: per-frame smooth gain curve exp(B c_t), B = 16 cosine shapes, c_t from the backbone.
+    2. Compressor: soft-knee gain on the frame level, learned threshold and ratio.
+    3. Room / anti-sparseness: one causal 64-tap FIR on the waveform.
     """
 
     def __init__(self, d, n=N, shapes=16, taps=64):
@@ -124,63 +165,113 @@ class Mastering(nn.Module):
         self.register_buffer("basis", torch.stack([torch.cos(math.pi * j * f) for j in range(shapes)], 1))
         self.eq = nn.Linear(d, shapes)
         nn.init.zeros_(self.eq.weight); nn.init.zeros_(self.eq.bias)
-        self.thresh = nn.Parameter(torch.tensor(-2.0))     # log RMS of the knee
-        self.log_ratio = nn.Parameter(torch.tensor(0.0))   # ratio = 1 + exp(.) - 1 -> starts at 1:1
+        self.thresh = nn.Parameter(torch.tensor(-2.0))
+        self.log_ratio = nn.Parameter(torch.tensor(0.0))   # gain exponent 1 - 1/ratio, ratio 1 at init
         fir = torch.zeros(taps); fir[0] = 1.0
         self.fir = nn.Parameter(fir)
 
     def spectral(self, X, h):
         X = X * torch.exp(self.eq(h) @ self.basis.T)
         lvl = 0.5 * torch.log(X.pow(2).mean(-1, keepdim=True) + 1e-8)
-        over = F.softplus(lvl - self.thresh)               # soft knee
-        ratio = torch.exp(self.log_ratio)
-        return X * torch.exp(-over * (1 - 1 / ratio))
+        over = F.softplus(lvl - self.thresh)
+        return X * torch.exp(-over * (1 - torch.exp(-self.log_ratio)))
 
     def waveform(self, y):
         k = self.fir.flip(0)[None, None]
         return F.conv1d(F.pad(y[:, None], (len(self.fir) - 1, 0)), k)[:, 0]
 
 
+class PostNet(nn.Module):
+    """Optional waveform post-net: causal dilated convs, residual, zero-init output (starts
+    as identity). Receptive field 127 samples (8 ms at 16 kHz), no look-ahead."""
+
+    def __init__(self, ch=64, dilations=(1, 2, 4, 8, 16, 32)):
+        super().__init__()
+        self.inp = nn.Conv1d(1, ch, 1)
+        self.convs = nn.ModuleList(nn.Conv1d(ch, ch, 3, dilation=d) for d in dilations)
+        self.out = nn.Conv1d(ch, 1, 1)
+        nn.init.zeros_(self.out.weight); nn.init.zeros_(self.out.bias)
+        self.pads = [2 * d for d in dilations]
+
+    def forward(self, y):
+        h = self.inp(y[:, None])
+        for c, p in zip(self.convs, self.pads):
+            h = h + F.gelu(c(F.pad(h, (p, 0))))
+        return y + self.out(h)[:, 0]
+
+    def init_cache(self, B, device):
+        ch = self.inp.out_channels
+        return [torch.zeros(B, ch, p, device=device) for p in self.pads]
+
+    def stream(self, y, cache):
+        """Same as forward on a block of samples, with each layer's past kept in `cache`."""
+        h = self.inp(y[:, None])
+        for c, p, mem in zip(self.convs, self.pads, cache):
+            buf = torch.cat([mem, h], 2)
+            mem.copy_(buf[:, :, -p:])
+            h = h + F.gelu(c(buf))
+        return y + self.out(h)[:, 0]
+
+
 # ----------------------------------------------------------------------------- full model
+# Default size ~6.6 M params at 16 kHz: about 10x the 2023 decoder (0.68 M, built for phone CPUs).
 SIZES = {
-    "gru": dict(d=512, layers=2),
+    "gru": dict(d=640, layers=2),
     "gru-M": dict(d=768, layers=2),
     "gru-L": dict(d=1024, layers=3),
-    "retention": dict(d=256, layers=6, heads=4),
-    "retention-M": dict(d=384, layers=8, heads=6),
-    "retention-L": dict(d=512, layers=10, heads=8),
+    "transformer": dict(d=288, layers=6, heads=4, window=64),
+    "transformer-M": dict(d=384, layers=8, heads=6, window=64),
+    "transformer-L": dict(d=512, layers=10, heads=8, window=64),
 }
 
 
 class ExcitationNet(nn.Module):
-    def __init__(self, arch="gru", mastering=True, n=N, bands=1):
+    def __init__(self, arch="gru", mastering=True, n=N, bands=1, postnet=False):
         super().__init__()
         cfg = SIZES[arch]
         d = cfg["d"]
         self.n, self.bands = n, bands
         self.inp = nn.Sequential(nn.Linear(3 * n + bands, d), nn.GELU(), nn.Linear(d, d))
-        self.body = GRUBackbone(**cfg) if arch.startswith("gru") else RetentionBackbone(**cfg)
+        self.body = GRUBackbone(**cfg) if arch.startswith("gru") else TransformerBackbone(**cfg)
         self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, n))
         nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
         self.master = Mastering(d, n) if mastering else None
+        self.post = PostNet() if postnet else None
         win, C = mdct_mats(n)
         self.register_buffer("win", win); self.register_buffer("C", C)
 
-    def bins(self, feats, state=None):
-        """feats (B, T, 481) -> MDCT bins X_hat (B, T, N), new state."""
+    def split(self, feats):
         n = self.n
         logE, u, m, logg = feats.split([n, n, n, self.bands], -1)
-        h, state = self.body(self.inp(feats), state)
-        U = u * m + self.head(h)                          # residual excitation
-        X = torch.exp(logE + logg.repeat_interleave(n // self.bands, -1)) * U
+        return logE + logg.repeat_interleave(n // self.bands, -1), u, m
+
+    def excitation(self, feats, h):
+        """Whitened bins U_hat (B, T, N) and the bins X_hat after mastering."""
+        logGE, u, m = self.split(feats)
+        U = u * m + self.head(h)
+        X = torch.exp(logGE) * U
         if self.master is not None:
             X = self.master.spectral(X, h)
-        return X, state
+        return U, X
+
+    def waveform(self, y):
+        if self.post is not None:
+            y = self.post(y)
+        return self.master.waveform(y) if self.master is not None else y
 
     def forward(self, feats):
-        X, _ = self.bins(feats)
-        y = imdct_ola(X, self.win, self.C)
-        return self.master.waveform(y) if self.master is not None else y
+        """Whole segment: U_hat (for excitation pretraining) and the waveform."""
+        U, X = self.excitation(feats, self.body(self.inp(feats)))
+        return U, self.waveform(imdct_ola(X, self.win, self.C))
+
+    # streaming: one frame in -> that frame's bins out (the caller overlap-adds)
+    def init_state(self, B=1, device="cpu"):
+        return self.body.init_state(B, device)
+
+    @torch.no_grad()
+    def step(self, feat, state):
+        h = self.body.step(self.inp(feat), state)
+        return self.excitation(feat, h)[1]
 
 
 def dsp_decode(feats, win, C, noise=0.3, seed=0, bands=1):

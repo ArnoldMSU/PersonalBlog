@@ -1,106 +1,176 @@
-"""Train the streaming excitation network (+ mastering) on MDCT-LPC features.
+"""Train the streaming excitation network (+ mastering, optional post-net) on MDCT-LPC features.
 
-    python train.py --data data/6k --arch gru --out runs/gru-6k
-    python train.py --data data/6k --arch retention --out runs/ret-6k
+    python train.py --data data/wb8k,data/wb16k,data/wb24k --arch gru --out runs/gru
+    python train.py --data ... --arch transformer --out runs/transformer --compile
 
-Rollout curriculum (--seg-schedule "T:until_step,...,T_last", T in 20 ms frames): short
-rollouts of the recurrent state first, then longer; GAN only once the rollout is long.
+Recipe (taken from the 2023 codec's training, plus the rollout curriculum):
+  1. excitation pretraining   MSE between predicted and true whitened bins U (supervised)
+  2. regression               multi-resolution STFT (linear + log) + L1 on the waveform
+  3. GAN fine-tuning          LSGAN, multi-scale complex-STFT discriminator, feature matching,
+                              adversarial weight 0.1, FM 0.1, 2 generator steps per D step
+  LR: cyclic cosine 1e-5 .. 8e-4 (period 2000 steps), then 5e-5, then 1e-5 for the last 10 %.
+  Rollout curriculum (--seg-schedule "T:until,...,T_last", T in 20 ms frames): short
+  recurrent rollouts first, then longer; GAN only once the rollout is long.
+  Bitrates: --data takes several feature folders; every batch mixes them, so one model
+  learns to fill in the excitation at every rate.
 """
-import argparse, json, random, time
+import argparse, json, math, time
 from pathlib import Path
 
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
-from nn.data import Segments
+from nn.data import OnTheFlySegments
 from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_loss,
                        lsgan_g_loss, multires_stft_loss)
-from nn.model import ExcitationNet, count_params, dsp_decode
+from nn.model import ExcitationNet, count_params, dsp_decode, mdct
 
 STFT_8K = ((64, 16), (128, 32), (256, 64), (512, 128))
 
 
+def lr_factor(step, steps, lo=1e-5, hi=8e-4, period=2000):
+    """The 2023 schedule, as a multiple of hi."""
+    if step < 0.8 * steps:
+        return (lo + 0.5 * (hi - lo) * (1 + math.cos(2 * math.pi * step / period))) / hi
+    return (5e-5 if step < 0.9 * steps else 1e-5) / hi
+
+
+def chunks(feats, audio, T, N):
+    """Cut (B, Tmax) segments into (B·Tmax/T, T) rollouts; audio keeps one frame either side."""
+    B, Tm, Fd = feats.shape
+    if T == Tm:
+        return feats, audio
+    feats = feats.reshape(B * (Tm // T), T, Fd)
+    audio = audio.unfold(1, (T + 2) * N, T * N).reshape(-1, (T + 2) * N)
+    return feats, audio
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", required=True)
+    ap.add_argument("--data", required=True, help="16 kHz audio shards from prep_audio.py")
+    ap.add_argument("--rate", default="wb8k", help="coder layout (features.RATES)")
+    ap.add_argument("--kbps", default="2,8", help="bitrate range drawn per segment")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, retention, retention-M, retention-L")
+    ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, transformer, transformer-M, transformer-L")
     ap.add_argument("--no-mastering", action="store_true")
-    ap.add_argument("--steps", type=int, default=100000)
-    ap.add_argument("--gan-start", type=int, default=40000)
+    ap.add_argument("--postnet", action="store_true")
+    ap.add_argument("--steps", type=int, default=150000)
+    ap.add_argument("--pretrain-steps", type=int, default=5000)
+    ap.add_argument("--gan-start", type=int, default=60000)
     ap.add_argument("--batch", type=int, default=32, help="segments of the longest rollout")
     ap.add_argument("--seg-schedule", default="4:3000,8:6000,16:10000,32:15000,64:20000,128")
-    ap.add_argument("--lr", type=float, default=3e-4)
-    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--workers", type=int, default=12, help="CPU workers coding on the fly")
+    ap.add_argument("--compile", action="store_true", help="torch.compile the generator and D")
     ap.add_argument("--log-every", type=int, default=200)
+    ap.add_argument("--audio-every", type=int, default=5000)
     ap.add_argument("--ckpt-every", type=int, default=5000)
     ap.add_argument("--resume", default="")
     a = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    amp = dict(device_type="cuda", dtype=torch.bfloat16, enabled=dev == "cuda")
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     sched_T = [(int(t.split(":")[0]), int(t.split(":")[1]) if ":" in t else a.steps)
                for t in a.seg_schedule.split(",")]
     t_max = max(t for t, _ in sched_T)
 
-    ds = Segments(a.data, t_max)
-    N, fs = ds.hop, ds.cfg["fs"]
-    net = ExcitationNet(a.arch, not a.no_mastering, N, ds.bands).to(dev)
+    ds = OnTheFlySegments(a.data, t_max, a.rate, tuple(map(float, a.kbps.split(","))))
+    N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
+    net = ExcitationNet(a.arch, not a.no_mastering, N, ds.bands, a.postnet).to(dev)
     disc = MultiScaleSTFTDiscriminator().to(dev)
-    opt_g = torch.optim.AdamW(net.parameters(), a.lr, betas=(0.8, 0.99))
-    opt_d = torch.optim.AdamW(disc.parameters(), a.lr, betas=(0.8, 0.99))
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt_g, a.steps, eta_min=a.lr / 20)
+    gen_fwd, disc_fwd = net, disc
+    if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
+        gen_fwd = torch.compile(net, dynamic=False, mode="max-autotune-no-cudagraphs")
+        disc_fwd = torch.compile(disc, dynamic=False)
+    opt_g = torch.optim.Adam(net.parameters(), 8e-4, weight_decay=1e-7)
+    opt_d = torch.optim.Adam(disc.parameters(), 8e-4, betas=(0.6, 0.99), weight_decay=1e-6)
+    sch_g = torch.optim.lr_scheduler.LambdaLR(opt_g, lambda s: lr_factor(s, a.steps))
+    sch_d = torch.optim.lr_scheduler.LambdaLR(opt_d, lambda s: lr_factor(s, a.steps))
     step = 0
     if a.resume:
         ck = torch.load(a.resume, map_location=dev)
         net.load_state_dict(ck["net"]); disc.load_state_dict(ck["disc"])
         opt_g.load_state_dict(ck["opt_g"]); opt_d.load_state_dict(ck["opt_d"]); step = ck["step"]
-        for _ in range(step):
-            sched.step()
-    dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers,
-                                     persistent_workers=a.workers > 0)
+        sch_g.last_epoch = sch_d.last_epoch = step - 1; sch_g.step(); sch_d.step()
+    dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers, pin_memory=dev == "cuda",
+                                     persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None)
     tb = SummaryWriter(out / "tb")
-    (out / "config.json").write_text(json.dumps(vars(a) | {"params": count_params(net)}, indent=1))
+    cfg = vars(a) | {"params": count_params(net), "fs": fs, "hop": N, "bands": ds.bands}
+    (out / "config.json").write_text(json.dumps(cfg, indent=1))
+    tb.add_text("config", f"```\n{json.dumps(cfg, indent=1)}\n```")
     print(f"{a.arch}: {count_params(net):,} params on {dev}", flush=True)
-    t0, it = time.time(), iter(dl)
+
+    it = iter(dl)
+    # fixed listening examples: 4 segments of the longest rollout, written to TensorBoard
+    ex_f, ex_a, ex_k = next(it); ex_f, ex_a = ex_f[:4].to(dev), ex_a[:4].to(dev)
+    if step == 0:
+        for i in range(4):
+            tb.add_text(f"audio_{i}/kbps", f"{ex_k[i].item():.2f} kbps")
+            tb.add_audio(f"audio_{i}/0_original", ex_a[i, N : t_max * N, None].cpu(), 0, fs)
+            tb.add_audio(f"audio_{i}/1_dsp_only",
+                         dsp_decode(ex_f[i : i + 1], net.win, net.C, bands=ds.bands)[0, :, None].cpu(), 0, fs)
+
+    t0 = time.time()
     while step < a.steps:
-        feats, audio = (v.to(dev, non_blocking=True) for v in next(it))
+        feats, audio, kbps = next(it)
+        feats, audio = feats.to(dev, non_blocking=True), audio.to(dev, non_blocking=True)
         T = next(t for t, until in sched_T if step < until)
-        if T < t_max:   # cut into short rollouts: same audio per batch, shorter recurrence
-            k = t_max // T
-            feats = feats.reshape(-1, k, T, feats.shape[-1]).reshape(-1, T, feats.shape[-1])
-            audio = audio.reshape(-1, k, T * N)[..., : (T - 1) * N].reshape(-1, (T - 1) * N)
-        else:
-            audio = audio[:, : (T - 1) * N]
-        y = net(feats)
-        gan = step >= a.gan_start
-        if gan:
-            loss_d = lsgan_d_loss(disc(audio), disc(y.detach()))
-            opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
-        loss_rec = multires_stft_loss(audio, y, scales) + (audio - y).abs().mean()
-        loss = 45 * loss_rec if gan else loss_rec
-        if gan:
-            d_real, d_fake = disc(audio), disc(y)
-            loss = loss + lsgan_g_loss(d_fake) + 2 * feature_matching(d_real, d_fake)
+        feats, audio = chunks(feats, audio, T, N)
+        target = audio[:, N : T * N]
+        logGE = net.split(feats)[0]
+        with torch.autocast(**amp):
+            U, y = gen_fwd(feats)
+        U, y = U.float(), y.float()
+        logs = {}
+        if step < a.pretrain_steps:      # 1. supervised: true whitened excitation of each frame
+            U_true = mdct(audio[:, : (T + 1) * N], net.win, net.C) / torch.exp(logGE)
+            loss = torch.nn.functional.mse_loss(U, U_true.clamp(-20, 20))
+            logs["loss/excitation_mse"] = loss
+        else:                            # 2. regression, 3. + GAN
+            gan = step >= a.gan_start
+            loss_rec = multires_stft_loss(target, y, scales) + (target - y).abs().mean()
+            loss = loss_rec
+            logs["loss/rec"] = loss_rec
+            if gan:
+                if step % 2 == 0:        # 2 generator steps per discriminator step
+                    with torch.autocast(**amp):
+                        loss_d = lsgan_d_loss(disc_fwd(target), disc_fwd(y.detach()))
+                    opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
+                    logs["loss/d"] = loss_d
+                with torch.autocast(**amp):
+                    d_real, d_fake = disc_fwd(target), disc_fwd(y)
+                loss = loss_rec + 0.1 * (lsgan_g_loss(d_fake) + feature_matching(d_real, d_fake))
         opt_g.zero_grad(set_to_none=True); loss.backward()
         torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
-        opt_g.step(); sched.step(); step += 1
+        opt_g.step(); sch_g.step(); sch_d.step(); step += 1
+
         if step % a.log_every == 0:
             sps = a.log_every / (time.time() - t0); t0 = time.time()
             with torch.no_grad():
-                base = multires_stft_loss(audio, dsp_decode(feats, net.win, net.C, bands=ds.bands), scales).item()
-            tb.add_scalar("loss/rec", loss_rec.item(), step); tb.add_scalar("loss/dsp_baseline", base, step)
-            tb.add_scalar("curriculum/rollout_frames", T, step); tb.add_scalar("speed/steps_per_s", sps, step)
-            if gan:
-                tb.add_scalar("loss/d", loss_d.item(), step)
-            print(f"step {step} T {T} rec {loss_rec.item():.4f} (dsp {base:.4f}) "
-                  f"{'gan ' if gan else ''}{sps:.2f} steps/s", flush=True)
+                base = multires_stft_loss(target, dsp_decode(feats, net.win, net.C, bands=ds.bands), scales)
+            for k, v in logs.items():
+                tb.add_scalar(k, v.item(), step)
+            tb.add_scalar("loss/rec_dsp_baseline", base.item(), step)
+            tb.add_scalar("curriculum/rollout_frames", T, step)
+            tb.add_scalar("speed/steps_per_s", sps, step)
+            tb.add_scalar("lr", opt_g.param_groups[0]["lr"], step)
+            print(f"step {step} T {T} " + " ".join(f"{k.split('/')[-1]} {v.item():.4f}" for k, v in logs.items())
+                  + f" (dsp {base.item():.4f}) {sps:.2f} steps/s", flush=True)
+        if step % a.audio_every == 0 or step == a.steps:
+            net.eval()
+            with torch.no_grad():
+                y_ex = net(ex_f)[1].float()
+            net.train()
+            for i in range(4):
+                tb.add_audio(f"audio_{i}/2_network", y_ex[i, :, None].clamp(-1, 1).cpu(), step, fs)
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
-                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=ds.cfg,
-                            mastering=not a.no_mastering), out / "last.pt")
+                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=dict(fs=fs, hop=N, bands=ds.bands, rate=a.rate),
+                            mastering=not a.no_mastering, postnet=a.postnet), out / "last.pt")
+            tb.flush()
 
 
 if __name__ == "__main__":
