@@ -11,4 +11,7 @@ code/speech-compression/data/train/
 
 # Python build output
 *.egg-info/
+# copied from code/speech-compression/call/web at build time
+public/call/
+code/speech-compression/call/build/
 __pycache__/
