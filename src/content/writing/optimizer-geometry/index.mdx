@@ -1,8 +1,8 @@
 ---
 title: What surface does
 titleMuted: your optimizer descend?
-subtitle: Every optimizer changes the loss it walks on. Momentum, Adam and other tricks add a correction to the gradient, and we can rebuild the hidden loss behind it. For momentum the answer is simple. It walks down a blurred copy of your loss.
-excerpt: Every optimizer changes the loss it walks on. We rebuild that hidden loss from real training steps. Momentum walks down a blurred copy of the loss, so small bad dips disappear. The blur shrinks as training slows, so big shapes come first and details last. Controlling the blur directly gives a simple optimizer that holds its own against tuned SGD with momentum.
+subtitle: Gradient descent follows the normals of the loss surface. Momentum, Adam and other tricks change those normals, and new normals mean a new surface. We rebuild that hidden surface from the steps. For momentum it is simply a blurred copy of your loss.
+excerpt: Gradient descent follows the normals of the loss surface. Every optimizer changes those normals, so it walks on a different surface, and we rebuild that surface from real training steps. Momentum walks down a blurred copy of the loss, so small bad dips disappear. The blur shrinks as training slows, so big shapes come first and details last. Controlling the blur directly gives a simple optimizer that holds its own against tuned SGD with momentum.
 category: research
 date: 2026-12-16
 cover: ./cover.svg
