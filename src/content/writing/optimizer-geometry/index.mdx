@@ -13,7 +13,7 @@ tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 
 import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, BenchFig, Glance } from '../../../components/optgeo';
 
-<p class="lead">Heavy-ball momentum descends a blurred copy of the loss: its velocity is exactly the slope of the loss averaged along the path behind the ball. Wells narrower than the averaging length disappear, and the length shrinks as the ball slows. The corrections of gradient descent and SAM are local and keep every minimum, and Adam in general has no exact surface.</p>
+<p class="lead">Heavy-ball momentum descends a blurred copy of the loss: its velocity is exactly the slope of the loss averaged along the path behind the ball. Wells narrower than the averaging length disappear, and the length shrinks as the ball slows. The corrections of gradient descent and SAM are local and keep every minimum, and Adam descends a least-squares surface: a turned valley, plus a swirl that no surface explains.</p>
 
 <Overview
   learn={[
@@ -27,7 +27,7 @@ import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, Be
   fresh={[
     'Momentum\'s step is exactly the gradient of the loss averaged along the path (Proposition 2)',
     'One first-order surface for gradient descent, SAM and momentum (Proposition 1)',
-    'Adam has a surface only if $PH = HP$ (Proposition 4)',
+    'Adam\'s least-squares surface: near a minimum the valley $\\tfrac12 x^\\top \\tfrac{PH+HP}{2} x$, exact only if $PH = HP$ (Proposition 4)',
   ]}
 />
 
@@ -73,7 +73,7 @@ Drop two balls on the same bumpy loss (Fig. 1). Without momentum the ball stops 
 - Can geometric intuition about this change improve learning?
 </InShort>
 
-The short answers are yes, with one exception. To each optimizer we attach its **step field** $g(x)$, the average step taken at $x$ divided by the learning rate (Definition 1), and ask whether $g$ is a gradient field. Gradient descent and SAM[^sam] have surfaces that differ from $L$ by local corrections. Momentum's surface is a blur of $L$. Adam's field is in general not a gradient. The blur picture then gives an optimizer whose blur length is a schedule we choose.
+The short answers: yes, exactly for some optimizers and in the least-squares sense for all. To each optimizer we attach its **step field** $g(x)$, the average step taken at $x$ divided by the learning rate (Definition 1), and ask whether $g$ is a gradient field. Gradient descent and SAM[^sam] have surfaces that differ from $L$ by local corrections. Momentum's surface is a blur of $L$. Adam's field in general also swirls, so its surface is the best least-squares fit, and we compute it. The blur picture then gives an optimizer whose blur length is a schedule we choose.
 
 Known before: modified losses for small steps,[^igr] [^ghosh] also with memory,[^cs] SGD noise as smoothing,[^kly] graduated optimization,[^gh] and a ball of fixed radius rolled over the loss.[^rbo] New here: momentum's step is exactly the gradient of the loss averaged along the path, for a finite $\ell \approx s/(1-\beta)$ and not as an expansion in $h$ (Proposition 2). Gradient descent, SAM and momentum share a first-order surface $L + c\lVert\nabla L\rVert^p$ that keeps every minimum (Proposition 1). The surface is a least-squares fit whose residual, the swirl, is a test, with an exact condition for Adam (Propositions 3 and 4). The blur is set directly, per tensor. The code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry).
 
@@ -239,7 +239,7 @@ In 2D we test part 2 with the solver of the next section, on a tilted bowl with 
 <Gist>
 - The surface of an optimizer is the function whose gradient fits its step field best.
 - The share the fit cannot explain is the swirl. Zero swirl means an exact surface.
-- Adam's field is a gradient only if its scaling commutes with the Hessian.
+- Adam always has a least-squares surface. Near a minimum it is the valley with Hessian $(PH+HP)/2$, exact only if $PH = HP$.
 </Gist>
 
 A general definition must work for any optimizer. Think of a hiker who records only the slope under each step. If the slopes come from a real hill, adding them up recovers the heights, and a round trip returns to its starting height. If a round trip gains height, no hill fits exactly, and we take the hill that fits the slopes best.
@@ -304,7 +304,7 @@ Computer vision calls this problem normal integration.[^ni] We use its sparse le
 
 Now Adam. It multiplies each coordinate of the gradient by its own positive factor, so we model its step field as $g = P\,\nabla L$ with a diagonal $P$.
 
-<Theorem kind="Proposition" n="4" title="Adam has a surface only if its scaling commutes with the curvature">
+<Theorem kind="Proposition" n="4" title="Adam's surface">
 
 Let $\Omega \subset \mathbb{R}^d$ be open and simply connected, $L \in C^2(\Omega)$, and $p_1, \dots, p_d \in C^1(\Omega)$ positive. Let $P = \operatorname{diag}(p_1, \dots, p_d)$ and $g = P\,\nabla L$.
 
@@ -316,12 +316,23 @@ $$
 
 2. If $P$ is constant, $g$ is a gradient field if and only if $P\,H(x) = H(x)\,P$ for all $x \in \Omega$, that is, $(p_i - p_j)\,\partial_{ij}L = 0$ for all $i, j$. If moreover $p_i \ne p_j$ for all $i \ne j$, this holds if and only if $H$ is diagonal everywhere.
 
+3. Let $L(x) = \tfrac12 (x - x^\star)^\top H (x - x^\star)$ with $H$ symmetric, $P$ constant, and $\Omega$ a ball centred at $x^\star$. Write $S = \tfrac12(PH + HP)$ and $A = \tfrac12(PH - HP)$. Then the surface of Definition 1 is
+
+$$
+\Phi^\star(x) = \tfrac12 (x - x^\star)^\top S\, (x - x^\star) + \text{const},
+\qquad r(x) = A\,(x - x^\star),
+$$
+
+and the swirl is $\lVert A(x - x^\star)\rVert / \lVert PH(x - x^\star)\rVert$ in $L^2(\Omega)$; it is zero if and only if $PH = HP$.
+
 </Theorem>
 <Proof open>
 The field $g$ is $C^1$. On a simply connected open set a $C^1$ field is a gradient if and only if its Jacobian is symmetric.[^poincare] The Jacobian of $g$ has entries $\partial_j g_i = \partial_j(p_i\,\partial_i L)$, which gives part 1. For constant $P$ the Jacobian is $PH$, and it is symmetric exactly when $PH = (PH)^\top = HP$. The entries of the difference are $(PH - HP)_{ij} = (p_i - p_j)\,H_{ij}$, which gives part 2.
+
+For part 3 put $y = x - x^\star$. Then $g = PHy = Sy + Ay$ and $Sy = \nabla\Phi^\star$. By the proof of Proposition 3, $\Phi^\star$ is the surface exactly when $r = Ay$ satisfies $\int_\Omega r\cdot\nabla\psi\,dx = 0$ for every $\psi \in H^1(\Omega)$. By the divergence theorem this integral is $-\int_\Omega (\nabla\!\cdot r)\,\psi\,dx + \int_{\partial\Omega}(r\cdot\nu)\,\psi\,dS$. Here $\nabla\!\cdot r = \operatorname{tr}A = 0$, and on the sphere $\nu$ is parallel to $y$, so $r\cdot\nu \propto y^\top A y = 0$ because $A$ is antisymmetric. Both terms vanish. The swirl is zero exactly when $A = 0$.
 </Proof>
 
-In words: with settled, distinct factors Adam descends a surface only when the valley is aligned with the coordinate axes.
+In words: Adam always descends a surface in the least-squares sense of Definition 1. Near a minimum, where its factors have settled, that surface is again a valley, but with the symmetrized curvature $(PH+HP)/2$ instead of $H$. The antisymmetric rest only circulates around the minimum. It vanishes, and the surface is exact, only when the valley is aligned with the coordinate axes or the factors are equal.
 
 Fig. 5 measures the other case on a valley tilted by 20°. Gradient descent leaves no swirl. For Adam about a third of the step field is swirl, and its closest surface is a different valley, turned toward the diagonal. Work on Adam's implicit bias also finds a geometry tied to the coordinates: a penalty on a perturbed one-norm of the gradient,[^cattaneo] and a preconditioned sharpness.[^adammanifold] [^adameos]
 
@@ -385,7 +396,7 @@ In code, with Adam's $\epsilon$, a floor on the size of tensors that start at ze
 - It is best on the ViT, close to AdamW on char-GPT, and competitive but not first on the MLP and CNNs, where SAM wins.
 </Gist>
 
-Each method picks four step sizes (for the blur, the peak $\ell$) on a held-out tenth of the training set and is retrained with three test seeds, with the same decay, $\beta = 0.9$ and batch size. On ResNet-18 weight decay was tuned for SGD with momentum, SAM and the blur. On the transformers AdamW and the blur got the same 5% warmup and schedule shapes, each keeping its better one. Details are in `experiments/bench_results.json`.
+Each method picks four step sizes (for the blur, the peak $\ell$) on a held-out tenth of the training set and is retrained with three test seeds, with the same decay, $\beta = 0.9$ and batch size. On ResNet-18 weight decay was tuned for SGD with momentum, SAM and the blur. On the transformers AdamW and the blur got the same 5% warmup and schedule shapes, each keeping its better one. Every schedule, for every method, ends by decaying the learning rate (for the blur, $\ell$) to zero over the last part of the run. Details are in `experiments/bench_results.json`.
 
 <BenchFig />
 
@@ -401,7 +412,7 @@ On the MLP and the convolutional networks every baseline also got the blur's war
 - Open: how slowly $\ell$ must shrink.
 </Gist>
 
-Momentum follows, exactly along its path and approximately as a field, the gradient flow of a blurred loss. The corrections of gradient descent and SAM keep every minimum, and Adam's field is a gradient only when its scaling commutes with the curvature. The resulting method, a blur length set by schedule per tensor, is related to the per-matrix normalized updates of Muon.[^muon]
+Momentum follows, exactly along its path and approximately as a field, the gradient flow of a blurred loss. The corrections of gradient descent and SAM keep every minimum, and Adam descends a least-squares surface that is exact only when its scaling commutes with the curvature. The resulting method, a blur length set by schedule per tensor, is related to the per-matrix normalized updates of Muon.[^muon]
 
 The theory is deterministic. The surface $k_\ell * L$ assumes balanced directions and one blur length; in high dimensions a ball crosses each point from few directions, so the one-sided blur of Proposition 2, part 1, is what matters there. No condition on the schedule yet guarantees that the ball reaches the wide basin. The experiments are five small tasks; larger transformers and longer runs come next.
 

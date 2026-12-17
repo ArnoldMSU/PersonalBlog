@@ -28,8 +28,8 @@ const rows = [
   {
     name: 'Adam',
     step: 'x \\leftarrow x - \\eta\\,m/\\sqrt{s}',
-    surface: '\\text{none unless } PH = HP',
-    gives: 'Equal step per coordinate. The field swirls, so no surface fits exactly.',
+    surface: '\\tfrac12 x^\\top \\tfrac{PH+HP}{2}\\,x \\ \\ (\\text{least squares})',
+    gives: 'Equal step per coordinate. A turned valley plus a swirl; exact only if PH = HP.',
   },
   {
     name: 'Blur (ours)',
