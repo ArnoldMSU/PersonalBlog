@@ -24,8 +24,12 @@ void main(){
   gl_Position=vec4(p.x*1.9/AS/w+OF.x,p.y*1.9/w+OF.y,0.,1.);
   vA=mix(.12,.78,smoothstep(5.3,3.3,w));
 }`;
-const FS = `precision highp float; varying float vA; uniform vec4 CR; uniform float SPLIT;
-void main(){vec2 f=gl_FragCoord.xy; float ins=SPLIT*step(CR.x,f.x)*step(f.x,CR.z)*step(CR.y,f.y)*step(f.y,CR.w);
+const FS = `precision highp float; varying float vA; uniform vec4 CR; uniform float SPLIT, RR;
+void main(){vec2 f=gl_FragCoord.xy;
+  // Inside the card's rounded rectangle (radius RR), with a 1px soft edge, lines turn white.
+  vec2 cc=(CR.xy+CR.zw)*.5, hh=(CR.zw-CR.xy)*.5-RR; vec2 q=abs(f-cc)-hh;
+  float d=length(max(q,0.))+min(max(q.x,q.y),0.)-RR;
+  float ins=SPLIT*(1.-smoothstep(-.75,.75,d));
 vec3 c=mix(vec3(.11,.11,.12),vec3(.97,.97,.98),ins); float a=vA*mix(1.,.9,ins); gl_FragColor=vec4(c*a,a);}`;
 
 export interface ShapeOpts {
@@ -34,6 +38,8 @@ export interface ShapeOpts {
   /** Lines turn white inside this element (the dark portrait card). */
   card?: HTMLElement | null;
   offset?: (s: GLState) => [number, number];
+  /** Size factor computed per frame; overrides scale. */
+  scaleFn?: () => number;
   onShape?: (k: number) => void;
 }
 
@@ -52,7 +58,7 @@ export function mountShape(cv: HTMLCanvasElement, o: ShapeOpts) {
   const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   const U: Record<string, WebGLUniformLocation | null> = {};
-  ['SA', 'SB', 'F', 'AS', 'SC', 'OF', 'RM', 'CR', 'SPLIT'].forEach((k) => { U[k] = s.u(k); });
+  ['SA', 'SB', 'F', 'AS', 'SC', 'OF', 'RM', 'CR', 'SPLIT', 'RR'].forEach((k) => { U[k] = s.u(k); });
   const m: Ptr = o.win ? ptrWin(cv) : ptr(cv);
   const g = { sa: o.shape, sb: o.shape, F: 1, rx: 0, ry: 0, next: 0, ci: 0, lastDown: -1, ph: Math.random() * 6 };
 
@@ -69,21 +75,28 @@ export function mountShape(cv: HTMLCanvasElement, o: ShapeOpts) {
     g.rx += ((m.on ? (m.y - 0.5) * 0.7 : 0) - g.rx) * 0.05; g.ry += ((m.on ? (m.x - 0.5) * 1.2 : 0) - g.ry) * 0.05;
     const ay = t * o.spin + g.ph + g.ry, ax = 0.45 + g.rx, cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform1f(U.SA, g.sa); gl.uniform1f(U.SB, g.sb); gl.uniform1f(U.F, g.F); gl.uniform1f(U.AS, s.W / s.H); gl.uniform1f(U.SC, o.scale);
+    gl.uniform1f(U.SA, g.sa); gl.uniform1f(U.SB, g.sb); gl.uniform1f(U.F, g.F); gl.uniform1f(U.AS, s.W / s.H); gl.uniform1f(U.SC, o.scaleFn ? o.scaleFn() : o.scale);
     const of = o.offset ? o.offset(s) : [0, 0]; gl.uniform2f(U.OF, of[0], of[1]);
     gl.uniformMatrix3fv(U.RM, false, [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy]);
     if (o.card) {
       const a = cv.getBoundingClientRect(), b = o.card.getBoundingClientRect(), d = s.dpr;
       gl.uniform4f(U.CR, (b.left - a.left) * d, (a.bottom - b.bottom) * d, (b.right - a.left) * d, (a.bottom - b.top) * d); gl.uniform1f(U.SPLIT, 1);
+      gl.uniform1f(U.RR, (parseFloat(getComputedStyle(o.card).borderTopLeftRadius) || 0) * d);
     } else gl.uniform1f(U.SPLIT, 0);
     gl.drawElements(gl.LINES, ix.length, gl.UNSIGNED_SHORT, 0);
   });
 }
 
+/** How far (px) the hero canvas extends below the hero section. Matches .hf in Hero.astro. */
+const HERO_SPILL = 220;
+
 /** Hero: Klein bottle floating over the portrait card; click cycles shapes. */
 export function mountHeroShape(cv: HTMLCanvasElement, card: HTMLElement, label: HTMLElement | null) {
   mountShape(cv, {
     shape: 3, cycle: [3, 1, 2, 0], scale: 1.05, spin: 0.00016, card, win: true,
+    // The canvas runs past the hero's bottom (and fades out there, see Hero.astro) so the figure
+    // is never cut by a hard edge; keep its size as if the canvas ended at the hero.
+    scaleFn: () => 1.05 * Math.max(0.5, (cv.clientHeight - HERO_SPILL) / cv.clientHeight),
     onShape: (k) => { if (label) label.textContent = SHAPE_NAMES[k]; },
     offset: () => {
       const a = cv.getBoundingClientRect(), b = card.getBoundingClientRect();

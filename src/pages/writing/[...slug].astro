@@ -8,6 +8,7 @@ import PostCard from '../../components/PostCard.astro';
 import PaperRow from '../../components/PaperRow.astro';
 import PatentCard from '../../components/PatentCard.astro';
 import Newsletter from '../../components/Newsletter.astro';
+import Toc from '../../components/Toc.astro';
 import CitePost from '../../components/CitePost.astro';
 import { postMeta, postJsonLd } from '../../lib/citation';
 import { mdxComponents } from '../../components/mdx';
@@ -68,6 +69,8 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
 
     <div class="wrap body">
       <div class="agrid">
+        {d.series ? (
+          <>
         {toc.length > 2 && (
           <details class="toc-m">
             <summary><span class="eyebrow">Contents</span><span class="mono n">{toc.length} sections</span></summary>
@@ -88,6 +91,10 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
           {toc.length > 0 && <span class="eyebrow">Contents</span>}
           {toc.map((h) => <a href={`#${h.slug}`} data-spy="toc" data-spy-link={h.slug}><span></span>{h.text}</a>)}
         </nav>
+          </>
+        ) : (
+          <Toc headings={headings} />
+        )}
         <div class="prose">
           <Content components={mdxComponents} />
 

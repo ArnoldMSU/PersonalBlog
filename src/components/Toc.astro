@@ -1,0 +1,126 @@
+---
+/**
+ * Contents for a post. Sections (##) are listed; the section being read opens to show its
+ * subsections (###), so the reader can jump inside it. Desktop: sticky left column.
+ * Phone: a "Contents" bar that opens into the same list.
+ */
+import type { MarkdownHeading } from 'astro';
+interface Props { headings: MarkdownHeading[] }
+const { headings } = Astro.props;
+
+type Sec = { slug: string; text: string; subs: { slug: string; text: string }[] };
+const secs: Sec[] = [];
+for (const h of headings) {
+  if (h.slug === 'footnote-label') continue;
+  if (h.depth === 2) secs.push({ slug: h.slug, text: h.text, subs: [] });
+  else if (h.depth === 3 && secs.length) secs[secs.length - 1].subs.push({ slug: h.slug, text: h.text });
+}
+---
+{secs.length > 0 && (
+  <>
+    <nav class="toc" aria-label="Contents" data-toc>
+      <span class="eyebrow">Contents</span>
+      <ol class="secs">
+        {secs.map((s) => (
+          <li class="tsec" data-toc-sec={s.slug}>
+            <a href={`#${s.slug}`} data-toc-link={s.slug}><span class="bar"></span>{s.text}</a>
+            {s.subs.length > 0 && (
+              <div class="subw"><ol class="subs">
+                {s.subs.map((u) => <li><a href={`#${u.slug}`} data-toc-link={u.slug} data-toc-parent={s.slug}>{u.text}</a></li>)}
+              </ol></div>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+
+    {secs.length > 1 && (
+      <details class="toc-m" data-toc>
+        <summary><span class="eyebrow">Contents</span><span class="mono cur" data-toc-current>{secs.length} sections</span></summary>
+        <ol class="secs">
+          {secs.map((s) => (
+            <li class="tsec" data-toc-sec={s.slug}>
+              <a href={`#${s.slug}`} data-toc-link={s.slug}>{s.text}</a>
+              {s.subs.length > 0 && (
+                <div class="subw"><ol class="subs">
+                  {s.subs.map((u) => <li><a href={`#${u.slug}`} data-toc-link={u.slug} data-toc-parent={s.slug}>{u.text}</a></li>)}
+                </ol></div>
+              )}
+            </li>
+          ))}
+        </ol>
+      </details>
+    )}
+  </>
+)}
+
+<script>
+  // Which heading is being read: the last one whose top has passed 35% of the viewport.
+  const tocs = [...document.querySelectorAll<HTMLElement>('[data-toc]')];
+  if (tocs.length) {
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc] [data-toc-link]')];
+    const ids = [...new Set(links.map((l) => l.dataset.tocLink!))];
+    const heads = ids.map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[];
+    const parentOf = new Map(links.map((l) => [l.dataset.tocLink!, l.dataset.tocParent ?? l.dataset.tocLink!]));
+    const label = document.querySelector<HTMLElement>('[data-toc-current]');
+    const labelDefault = label?.textContent ?? '';
+    let last = '-';
+    const run = () => {
+      let act = '';
+      for (const h of heads) if (h.getBoundingClientRect().top < window.innerHeight * 0.35) act = h.id;
+      if (act === last) return;
+      last = act;
+      const sec = act ? parentOf.get(act) ?? act : '';
+      links.forEach((l) => l.classList.toggle('active', l.dataset.tocLink === act || l.dataset.tocLink === sec));
+      links.forEach((l) => l.classList.toggle('here', l.dataset.tocLink === act));
+      document.querySelectorAll<HTMLElement>('[data-toc-sec]').forEach((s) => s.classList.toggle('open', s.dataset.tocSec === sec));
+      if (label) label.textContent = sec ? (links.find((l) => l.dataset.tocLink === sec)?.textContent ?? labelDefault) : labelDefault;
+    };
+    window.addEventListener('scroll', run, { passive: true });
+    run();
+    // Phone: close the list after a jump.
+    document.querySelectorAll<HTMLDetailsElement>('details.toc-m').forEach((d) =>
+      d.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) d.open = false; }));
+  }
+</script>
+
+<style>
+  ol { list-style: none; margin: 0; padding: 0; }
+  .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; max-height: calc(100vh - 160px); overflow-y: auto; scrollbar-width: none; }
+  .toc::-webkit-scrollbar { display: none; }
+  .toc .eyebrow { margin-bottom: 12px; }
+  .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; line-height: 1.35; color: var(--muted); transition: color .3s; }
+  .toc .bar { flex: 0 0 16px; width: 16px; height: 1px; background: currentColor; transition: width .3s, flex-basis .3s; }
+  .toc a:hover, .toc a.active { color: var(--ink); }
+  .toc a.active .bar { flex-basis: 28px; width: 28px; }
+
+  /* Subsections of the section being read slide open. */
+  .subw { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s ease; }
+  .tsec.open > .subw { grid-template-rows: 1fr; }
+  .subs { min-height: 0; overflow: hidden; }
+  .toc .subs { margin-left: 7px; padding-left: 20px; border-left: 1px solid var(--line, #e5e5ea); }
+  .toc .subs a { padding: 5px 0; font-size: 13px; }
+  .toc .subs li:first-child a { padding-top: 2px; }
+  .toc .subs li:last-child a { padding-bottom: 10px; }
+  .toc .subs a.here { color: var(--ink); }
+
+  .toc-m { display: none; }
+  /* folds where the post layout drops its contents column */
+  @media (max-width: 1319px) {
+    .toc { display: none; }
+    /* Sticks under the floating header while reading, showing the current section. */
+    .toc-m { display: block; position: sticky; top: 88px; z-index: 5; margin: 0 calc(-1 * var(--pad)) 40px; padding: 0 var(--pad); background: rgba(245, 245, 247, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line, #e5e5ea); }
+    .toc-m[open] { max-height: calc(100vh - 108px); overflow-y: auto; }
+    .toc-m summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 0; }
+    .toc-m summary::-webkit-details-marker { display: none; }
+    .toc-m .cur { font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .toc-m .cur::after { content: '  +'; }
+    .toc-m[open] .cur::after { content: '  −'; }
+    .toc-m > .secs { padding-bottom: 12px; }
+    .toc-m a { display: block; padding: 10px 0; font-size: 16px; color: var(--ink); }
+    .toc-m a.active { font-weight: 500; }
+    .toc-m .subs { padding-left: 16px; border-left: 1px solid var(--line, #e5e5ea); }
+    .toc-m .subs a { padding: 6px 0; font-size: 15px; color: var(--ink-2); }
+    .toc-m .subs a.here { color: var(--ink); }
+  }
+</style>
