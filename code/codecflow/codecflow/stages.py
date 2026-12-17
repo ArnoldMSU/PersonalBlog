@@ -1076,10 +1076,11 @@ class Pulses:
         ltp_cutoff: float = 0.4,
         weight: float = 0.0,
         refine: int = 0,
+        alpha: float = 1.0,
         **kw,
     ):
         super().__init__(**kw)
-        self.weight, self.refine = weight, refine
+        self.weight, self.refine, self.alpha = weight, refine, alpha
         self.ltp, self.ltp_cutoff = ltp, ltp_cutoff
         self._trains = None
         self.tracks, self.amp_bits, self.noise_bits = tracks, amp_bits, noise_bits
@@ -1204,7 +1205,28 @@ class Pulses:
                 r = X - (atoms @ amp[:, :, None])[..., 0]
         return atoms, amp, support
 
+    # region: pulse-compand
+    def compress(self, X, E):
+        """Power-law companding of the flat spectrum before the pulse search:
+        U -> sgn U · |U/s|^α · s (s the frame RMS). With α < 1 the harmonic peaks and
+        the bins between them are closer in size, so the pulses fit the whole comb."""
+        if self.alpha == 1.0:
+            return X
+        U = X / E
+        s = U.pow(2).mean(1, keepdim=True).sqrt() + 1e-9
+        return torch.sign(U) * (U.abs() / s) ** self.alpha * s * E
+
+    def expand(self, V):
+        """Decoder: the inverse power law on the pulse spectrum, frame RMS kept."""
+        if self.alpha == 1.0:
+            return V
+        s = V.pow(2).mean(1, keepdim=True).sqrt() + 1e-9
+        return torch.sign(V) * (V.abs() / s) ** (1 / self.alpha) * s
+
+    # endregion
+
     def code(self, X, E, rate):
+        X = self.compress(X, E)
         U = X / E
         g = self.gain_quant.decode(self.gain_quant.encode(self._band_rms(U) + 1e-9))
         G = g[:, self.band_of()]
@@ -1247,7 +1269,7 @@ class Pulses:
     def frame_error(self, X, E, rate):
         _, _, rho, Xq, L = self.code(X, E, rate)
         noise = (self.noise_fill * rho[:, None] * L) ** 2
-        return ((X - Xq) ** 2).sum(1) + noise.sum(1)
+        return ((self.compress(X, E) - Xq) ** 2).sum(1) + noise.sum(1)
 
     def params(self):
         head = super().params()[:-1]
@@ -1321,7 +1343,8 @@ class Pulses:
         E = self.decoded_envelope(ctx)
         G = g[:, self.band_of()]
         z = _randn(_gen(self.seed), n, N)
-        V = ctx["u"] @ self.basis().T + self.noise_fill * ctx["rho"][:, None] * z
+        V = self.expand(ctx["u"] @ self.basis().T)
+        V = V + self.noise_fill * ctx["rho"][:, None] * z
         if not self.ltp:
             ctx["signal"] = self.inverse(G * E * V, ctx["n_samples"])
             return
