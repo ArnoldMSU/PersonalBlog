@@ -14,5 +14,13 @@ import Plot from './Plot.astro';
 import Gist from './Gist.astro';
 import Overview from './Overview.astro';
 import Visual from '../Visual.astro';
+import Scoreboard from './Scoreboard.astro';
+import Tiles from './Tiles.astro';
+import Tile from './Tile.astro';
+import Tabs from './Tabs.astro';
+import Panel from './Panel.astro';
+import Panels from './Panels.astro';
+import BitBudget from './BitBudget.astro';
+import NextPart from './NextPart.astro';
 
-export const mdxComponents = { Formula, KeyIdea, Figure, RepoCode, Aside, Where, Theorem, Proof, InShort, Overview, Gist, Audio, Clips, Plot, Visual };
+export const mdxComponents = { Formula, KeyIdea, Figure, RepoCode, Aside, Where, Theorem, Proof, InShort, Overview, Gist, Audio, Clips, Plot, Visual, Scoreboard, Tiles, Tile, Tabs, Panel, Panels, BitBudget, NextPart };

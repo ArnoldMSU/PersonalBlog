@@ -1,8 +1,9 @@
 /* Article typography (posts, paper and patent pages). Design: handoff kit "Article v4" (Dec 17).
-   The post column is 880 px. Text is at most 640 px; margin notes sit in the 208 px to its right
-   (--note-w, after a 32 px --gap). Cards (figures, formulas, code, results) use the full 880 px and
-   clear the notes, so nothing ever sits beside a card. */
-.prose { min-width: 0; --text: min(640px, calc(100% - var(--note-w, 0px) - var(--gap, 0px))); }
+   Desktop grid (set by the post page): contents | post column 760 | notes column 220.
+   In the post column text is 640 px (--text) and cards use the full 760 px (--text + --extra).
+   The notes column on the right holds only references and notes, beside the whole article:
+   notes float out of the text into it (--gap and --note-w), cards never reach it. */
+.prose { min-width: 0; --text: 640px; --extra: 120px; }
 .prose > :first-child { margin-top: 0; }
 .prose > p, .prose > h2, .prose > h3, .prose > h4, .prose > ul, .prose > ol, .prose > blockquote, .prose > .katex-display,
 .prose > .footnotes, .prose > hr, .prose > .proof { max-width: var(--text); }
@@ -14,7 +15,7 @@
 .prose strong { font-weight: 500; color: var(--ink); }
 .prose a:not(.row, .tile, .pill, .chip) { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(29, 29, 31, .3); text-underline-offset: 3px; transition: text-decoration-color .3s; }
 .prose a:not(.row, .tile, .pill, .chip):hover { text-decoration-color: var(--ink); }
-.prose h2 { clear: both; margin: 64px 0 20px; font-size: 30px; line-height: 1.2; letter-spacing: -0.03em; font-weight: 500; color: var(--ink); scroll-margin-top: 120px; }
+.prose h2 { margin: 64px 0 20px; font-size: 30px; line-height: 1.2; letter-spacing: -0.03em; font-weight: 500; color: var(--ink); scroll-margin-top: 120px; }
 .prose h3 { margin: 40px 0 12px; font-size: 22px; line-height: 1.3; letter-spacing: -0.02em; font-weight: 500; color: var(--ink); scroll-margin-top: 120px; }
 .prose h2 a, .prose h3 a { text-decoration: none; }
 .prose .lead, .prose > p.lead { font-size: 22px; line-height: 32px; letter-spacing: -0.01em; color: var(--ink); font-weight: 500; }
@@ -33,7 +34,6 @@
   margin: 40px 0; padding: 24px 28px; border-radius: 32px; background: #fff !important; overflow-x: auto;
   font-family: var(--mono); font-size: 13px; line-height: 1.75; color: var(--ink);
 }
-.prose > pre, .prose > .code-wrap { clear: both; }
 .prose pre code { font-family: inherit; font-size: inherit; background: none; padding: 0; }
 .code-wrap { position: relative; margin: 40px 0; }
 .code-wrap > pre { margin: 0 !important; }
@@ -64,12 +64,12 @@
 .prose { counter-reset: thm; }
 .prose .sn, .prose .mn {
   float: right; clear: right; position: relative; display: block;
-  width: var(--note-w); margin: .35em calc(-1 * (var(--note-w) + var(--gap))) 20px 0;
+  width: var(--note-w); margin: .35em calc(-1 * (var(--extra) + var(--gap) + var(--note-w))) 20px 0;
   font: 400 13px/1.5 var(--sans); letter-spacing: 0; color: var(--ink-2); transition: color .3s;
 }
-/* Notes placed between blocks (<Aside>, <Where>) float from the column edge itself. */
-.prose > .mn { margin-right: 0; }
-@media (min-width: 1000px) { .prose > .mn.where { margin-top: 8px; } }
+/* Notes placed between blocks (<Aside>, <Where>) float from the post column's edge. */
+.prose > .mn { margin-right: calc(-1 * (var(--gap) + var(--note-w))); }
+@media (min-width: 1080px) { .prose > .mn.where { margin-top: 8px; } }
 .prose .mn p, .prose .mn li { font-size: 13px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
 .prose .mn > :last-child { margin-bottom: 0; }
 .prose .mn-label { display: block; margin-bottom: 6px; font: 400 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
@@ -81,7 +81,9 @@
 .prose .where dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: baseline; }
 .prose .where dt { color: var(--ink); font-size: 14px; text-align: right; }
 .prose .where dd { margin: 0; }
-@media (max-width: 999px) {
+@media (max-width: 1079px) {
+  .prose { --text: 100%; --extra: 0px; }
+  .prose > p, .prose > h2, .prose > h3, .prose > ul, .prose > ol, .prose > blockquote, .prose > .footnotes { max-width: 640px; }
   .prose .sn, .prose .mn { float: none; width: auto; margin: 20px 0; padding: 16px 20px; border-radius: 20px; background: #fff; font-size: 15px; }
   .prose .sn { display: none; margin: 12px 0 4px; }
   .prose .sn.open { display: block; }
@@ -102,7 +104,7 @@
 
 /* Cards: every component with .acard (figure, plot, formula, code, theorem, key message, overview, audio).
    Full column width, white, radius 32, and clear of the margin notes. */
-.prose .acard { clear: both; margin: 40px 0; border-radius: 32px; background: #fff; }
+.prose .acard { margin: 40px 0; border-radius: 32px; background: #fff; }
 .prose > h2 + .acard, .prose > h3 + .acard { margin-top: 0; }
 .prose .cap { margin: 16px 0 0; font-family: var(--mono); font-weight: 400; font-size: 12px; line-height: 1.6; color: var(--ink-2); letter-spacing: 0; }
 .prose > :last-child { margin-bottom: 0; }

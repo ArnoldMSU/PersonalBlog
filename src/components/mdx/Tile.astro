@@ -1,0 +1,19 @@
+---
+/** One card inside <Tiles>. tone: ink (default badge) | grey | accent (the one this post is about). */
+interface Props { title: string; badge?: string; tone?: 'ink' | 'grey' | 'accent' }
+const { title, badge, tone = 'ink' } = Astro.props;
+---
+<div class="tile-c">
+  {badge && <span class:list={['bd', 'mono', tone]}>{badge}</span>}
+  <span class="tt">{title}</span>
+  <div class="tx"><slot /></div>
+</div>
+<style>
+  .tile-c { min-width: 0; padding: 24px; border-radius: 28px; background: #fff; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .bd { padding: 3px 8px; border-radius: 6px; font-size: 11px; color: #fff; background: var(--ink); }
+  .bd.grey { background: #6e6e73; }
+  .bd.accent { background: var(--accent); }
+  .tt { font-size: 20px; letter-spacing: -0.02em; color: var(--ink); }
+  .tx :global(p) { margin: 0; font-size: 15px; line-height: 23px; color: var(--ink-2); max-width: none; }
+  @media (max-width: 700px) { .tile-c { padding: 20px; border-radius: 24px; } }
+</style>

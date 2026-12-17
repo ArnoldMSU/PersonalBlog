@@ -7,11 +7,11 @@
  * Full spec: docs/writing-template.md → Figures.
  */
 import type { PlotSpec, LineStyle } from '../../lib/plot';
-interface Props { spec: PlotSpec; caption?: string; legend?: { label: string; style?: LineStyle | 'point'; accent?: boolean }[]; size?: 'body' | 'wide' }
-const { spec, caption, legend, size = 'body' } = Astro.props;
+interface Props { spec: PlotSpec; caption?: string; legend?: { label: string; style?: LineStyle | 'point'; accent?: boolean }[]; size?: 'body' | 'wide'; /** no card: for use inside <Panel>, <Tabs> or another card */ bare?: boolean; /** fixed height in px (desktop, phone) instead of an aspect ratio */ height?: number; heightPhone?: number }
+const { spec, caption, legend, bare = false, height, heightPhone } = Astro.props;
 const a = spec.aspect ?? 2, ap = spec.aspectPhone ?? 1.1;
 ---
-<figure class="rv plot acard">
+<figure class:list={['plot', { rv: !bare, acard: !bare, bare }]}>
   {legend && (
     <ul class="legend mono">
       {legend.map((l) => {
@@ -27,7 +27,7 @@ const a = spec.aspect ?? 2, ap = spec.aspectPhone ?? 1.1;
       })}
     </ul>
   )}
-  <div class="host" data-plot={JSON.stringify(spec)} style={`--a:${a};--ap:${ap}`}></div>
+  <div class:list={['host', { fixed: !!height }]} data-plot={JSON.stringify(spec)} style={`--a:${a};--ap:${ap};${height ? `--h:${height}px;--hp:${heightPhone ?? height}px` : ''}`}></div>
   {caption && <figcaption class="cap">{caption}</figcaption>}
 </figure>
 <script>
@@ -37,10 +37,12 @@ const a = spec.aspect ?? 2, ap = spec.aspectPhone ?? 1.1;
 <style>
   .plot { padding: 24px; display: flex; flex-direction: column; }
   .host { width: 100%; min-width: 0; aspect-ratio: var(--a); }
+  .host.fixed { aspect-ratio: auto; height: var(--h); }
+  .bare { margin: 0; padding: 0; }
   .host :global(svg) { width: 100%; height: 100%; }
   .legend { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
   .legend li { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
   .legend li.ac { color: var(--accent); }
-  @media (max-width: 599px) { .host { aspect-ratio: var(--ap); } }
-  @media (max-width: 900px) { .plot { padding: 20px 12px; } }
+  @media (max-width: 599px) { .host { aspect-ratio: var(--ap); } .host.fixed { aspect-ratio: auto; height: var(--hp); } }
+  @media (max-width: 900px) { .plot.acard { padding: 20px 12px; } }
 </style>

@@ -8,12 +8,12 @@
  */
 import katex from 'katex';
 import { tex as texInline, inlineTex } from '../../lib/tex';
-interface Props { tex: string; caption?: string; where?: Record<string, string> | [string, string][] }
-const { tex, caption, where } = Astro.props;
+interface Props { tex: string; caption?: string; where?: Record<string, string> | [string, string][]; /** only the grey formula panel, for use inside another card */ bare?: boolean }
+const { tex, caption, where, bare = false } = Astro.props;
 const html = katex.renderToString(tex, { displayMode: true, throwOnError: false, strict: false });
 const entries = where ? (Array.isArray(where) ? where : Object.entries(where)) : [];
 ---
-<figure class:list={['rv', 'formula', 'acard', { hw: entries.length > 0 }]}>
+<figure class:list={['formula', { rv: !bare, acard: !bare, bare, hw: entries.length > 0 }]}>
   <div class="panel">
     <div class="f" set:html={html} />
     {caption && <figcaption class="mono">{caption}</figcaption>}
@@ -27,7 +27,8 @@ const entries = where ? (Array.isArray(where) ? where : Object.entries(where)) :
 </figure>
 <style>
   .formula { padding: 24px; display: grid; gap: 24px; }
-  .formula.hw { grid-template-columns: minmax(0, 1fr) 208px; align-items: center; }
+  .formula.bare { padding: 0; margin: 24px 0 0; }
+  .formula.hw { grid-template-columns: minmax(0, 1fr) 200px; align-items: center; }
   .panel { min-width: 0; padding: 32px 24px; border-radius: 24px; background: var(--bg); text-align: center; display: flex; flex-direction: column; gap: 12px; }
   .f { font-size: 22px; overflow-x: auto; overflow-y: hidden; }
   .f :global(.katex-display) { margin: 0; padding: 0; font-size: inherit; max-width: none; }
@@ -38,5 +39,5 @@ const entries = where ? (Array.isArray(where) ? where : Object.entries(where)) :
   dd { margin: 0; font: 400 13px/1.5 var(--sans); color: var(--ink-2); }
   dd :global(.katex) { font-size: 1em; }
   @media (max-width: 999px) { .formula.hw { grid-template-columns: 1fr; } .wh { padding: 0 8px; } }
-  @media (max-width: 900px) { .formula { padding: 12px; gap: 16px; } .panel { padding: 24px 16px; border-radius: 20px; } .f { font-size: 16px; } .wh { padding: 0 8px 8px; } }
+  @media (max-width: 900px) { .formula.acard { padding: 12px; gap: 16px; } .panel { padding: 24px 16px; border-radius: 20px; } .f { font-size: 16px; } .wh { padding: 0 8px 8px; } }
 </style>
