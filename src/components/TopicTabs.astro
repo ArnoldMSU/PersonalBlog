@@ -1,12 +1,15 @@
 ---
 import { categories, type CategoryKey } from '../site.config';
-import { topicUrl } from '../lib/content';
+import { topicUrl, getPosts } from '../lib/content';
 interface Props { current?: CategoryKey | 'all' }
 const { current } = Astro.props;
+// Only topics that have posts; no tabs at all until there are two topics to choose between.
+const used = new Set((await getPosts()).map((p) => p.data.category));
+const keys = (Object.keys(categories) as CategoryKey[]).filter((k) => used.has(k) || k === current);
 ---
-<nav class="seg" aria-label="Topics">
+{keys.length > 1 && <nav class="seg" aria-label="Topics">
   <a href="/writing/" aria-current={current === 'all' ? 'page' : undefined}>All</a>
-  {(Object.keys(categories) as CategoryKey[]).map((k) => (
+  {keys.map((k) => (
     <a href={topicUrl(k)} aria-current={current === k ? 'page' : undefined}>{categories[k]}</a>
   ))}
-</nav>
+</nav>}

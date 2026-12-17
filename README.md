@@ -121,7 +121,9 @@ output `dist`, variable `NODE_VERSION = 22`.
 
 ## Cover images
 
-Every post has a cover. It shows on the cards (home page, Writing, topic pages), at the top of the post, and in the link preview.
+Every post has a cover. It shows on the cards (home page, Writing, topic pages) and in the link preview, never as a big image at the top of the post.
+
+The home page adapts to the number of published posts: none shows a "coming soon" card, one shows a single wide card, two or more show the featured card plus tiles. Topic tabs and topic pages appear only for topics that have posts. Posts with `draft: true` stay off the live site.
 
 - **Photo or illustration:** put the image next to the post (`src/content/writing/<slug>/cover.jpg`) and set `cover: ./cover.jpg` and `coverAlt:` in the frontmatter. Landscape, at least 1600×1000 px. Astro makes the resized versions. The link-preview card crops it to the right-hand panel, keeping the most interesting part.
 - **Live figure:** `coverVisual: inn | hopf | wind | klein` instead of an image.
