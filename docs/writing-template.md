@@ -69,6 +69,18 @@ on writing. Go through it before sending a draft.
 8. **Cut.** Every section, figure and code excerpt must earn its place. Two examples that build intuition are
    enough; a code excerpt only where the code is the clearest explanation. Final numbers only, with the
    details in the repository.
+9. **Strict, short definitions.** Name each object by what it is: "a surface is a map $f: \mathbb{R}^d \to
+   \mathbb{R}$", "a codec is a pair of maps, encoder $x \mapsto$ bits and decoder bits $\mapsto \hat x$". Say
+   what "smooth", "stable" or "optimal" mean here in one line. Remind the main textbook definitions, do not
+   copy the book.
+10. **Every proposition says why we need it.** Before the statement, one sentence: which question it answers
+    and what we use it for later. Keep only propositions the story uses; cut the rest.
+11. **Notation in the margin.** Each new symbol gets a reminder in the right column (`<Where>` or a margin
+    note) next to the formula that introduces it, so a reader never scrolls back.
+12. **Questions, then short answers, then details.** After the intro, a card lists the natural questions;
+    the next card answers each in one line and says what is new here. Sections then give the details.
+13. **Audio and figures prove the point.** For codecs: a listening board near the top, audio at every stage,
+    and only good-sounding examples. A figure shows one idea and is labelled so it reads without the text.
 
 ## Writing rules
 
