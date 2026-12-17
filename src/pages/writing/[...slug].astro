@@ -8,6 +8,7 @@ import PostCard from '../../components/PostCard.astro';
 import PaperRow from '../../components/PaperRow.astro';
 import PatentCard from '../../components/PatentCard.astro';
 import Newsletter from '../../components/Newsletter.astro';
+import Toc from '../../components/Toc.astro';
 import CitePost from '../../components/CitePost.astro';
 import { postMeta, postJsonLd } from '../../lib/citation';
 import { mdxComponents } from '../../components/mdx';
@@ -23,7 +24,6 @@ interface Props { post: Post; all: Post[] }
 const { post, all } = Astro.props;
 const d = post.data;
 const { Content, headings } = await render(post);
-const toc = headings.filter((h) => h.depth === 2 && h.slug !== 'footnote-label');
 const next = related(all, post, 3);
 const papers = await getEntries(d.papers);
 const patents = await getEntries(d.patents);
@@ -68,26 +68,7 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
 
     <div class="wrap body">
       <div class="agrid">
-        {toc.length > 2 && (
-          <details class="toc-m">
-            <summary><span class="eyebrow">Contents</span><span class="mono n">{toc.length} sections</span></summary>
-            <ol>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>
-          </details>
-        )}
-        <nav class="toc" aria-label="Contents">
-          {d.series && (
-            <div class="ser">
-              <span class="eyebrow">Series · {d.series.part} of {d.series.parts.length}</span>
-              {d.series.parts.map((p, i) => {
-                const cur = i + 1 === d.series!.part;
-                const inner = <><span class="sn-i">{String(i + 1).padStart(2, '0')}</span>{p.title}</>;
-                return p.href && !cur ? <a class="sp" href={p.href}>{inner}</a> : <span class:list={['sp', { cur }]} aria-current={cur ? 'page' : undefined}>{inner}</span>;
-              })}
-            </div>
-          )}
-          {toc.length > 0 && <span class="eyebrow">Contents</span>}
-          {toc.map((h) => <a href={`#${h.slug}`} data-spy="toc" data-spy-link={h.slug}><span></span>{h.text}</a>)}
-        </nav>
+        <Toc headings={headings} series={d.series} />
         <div class="prose">
           <Content components={mdxComponents} />
 
@@ -182,20 +163,7 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
   .agrid { --gap: 48px; --note-w: 220px; display: grid; grid-template-columns: minmax(160px, 200px) 760px var(--note-w); column-gap: var(--gap); }
   .prose { grid-column: 2; }
   .side { grid-column: 3; }
-  .toc-m { display: none; }
   .refs, .tags { clear: both; }
-  .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; }
-  .toc .eyebrow { margin-bottom: 12px; }
-  .ser { display: flex; flex-direction: column; margin-bottom: 40px; }
-  .ser .eyebrow { margin-bottom: 8px; }
-  .toc .sp { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; font-size: 13px; color: var(--muted); }
-  .toc .sp .sn-i { width: 16px; flex: 0 0 16px; height: auto; background: none; color: #a1a1a6; font-variant-numeric: tabular-nums; }
-  .toc .sp.cur { color: var(--ink); }
-  .toc .sp.cur .sn-i { color: var(--accent); }
-  .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 13px; line-height: 1.35; color: var(--muted); transition: color .3s; }
-  .toc a span { flex: 0 0 16px; width: 16px; height: 1px; background: currentColor; transition: width .3s, flex-basis .3s; }
-  .toc a:hover, .toc a:global(.active) { color: var(--ink); }
-  .toc a:global(.active) span { flex-basis: 28px; width: 28px; background: var(--accent); }
   .refs { max-width: 760px; margin-top: 64px; display: flex; flex-direction: column; gap: 8px; }
   .refs .eyebrow { margin-bottom: 8px; }
   .refs :global(.pr) { padding: 24px; }
@@ -210,16 +178,7 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
     .agrid { --gap: 32px; --note-w: 200px; grid-template-columns: 760px var(--note-w); justify-content: center; }
     .prose { grid-column: 1; }
     .side { grid-column: 2; }
-    .toc { display: none; }
-    .toc-m { display: block; grid-column: 1; width: 100%; max-width: 760px; margin-bottom: 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-    .toc-m summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding: 16px 0; }
-    .toc-m summary::-webkit-details-marker { display: none; }
-    .toc-m .n { font-size: 12px; color: var(--muted); }
-    .toc-m[open] .n::after { content: ' −'; }
-    .toc-m:not([open]) .n::after { content: ' +'; }
-    .toc-m ol { margin: 0 0 16px; padding-left: 1.4em; font-family: var(--mono); font-size: 12px; color: var(--muted); }
-    .toc-m li { padding: 6px 0; }
-    .toc-m a { font: 500 16px var(--sans); color: var(--ink); }
+    .agrid > :global(.toc-m) { grid-column: 1; }
   }
   @media (max-width: 1079px) {
     .agrid { display: block; --note-w: 0px; --gap: 0px; max-width: 760px; margin: 0 auto; }

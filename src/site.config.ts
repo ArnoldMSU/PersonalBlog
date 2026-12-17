@@ -34,6 +34,20 @@ export const site = {
    */
   newsletterUser: 'solodskikh',
 
+  /**
+   * The next write-up, teased on the home page while nothing is published yet.
+   * Once a post with this slug is published, the normal card replaces the teaser. Set to null to hide.
+   */
+  upcoming: {
+    slug: 'optimizer-geometry',
+    category: 'Research',
+    title: 'What surface does',
+    titleMuted: 'your optimizer descend?',
+    excerpt: 'Every optimizer follows the normals of some surface. Momentum descends a blurred copy of the loss, and the blur shrinks as training goes on.',
+    cover: '/images/upcoming/optimizer-geometry.svg',
+    coverAlt: 'A rippled loss curve with a ball stuck in its first well, and a smooth curve along which a second ball rolls to the bottom.',
+  } as { slug: string; category: string; title: string; titleMuted?: string; excerpt: string; cover: string; coverAlt: string } | null,
+
   /** Custom cursor (white ring with difference blend) on devices with a mouse. */
   customCursor: true,
 

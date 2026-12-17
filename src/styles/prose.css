@@ -121,3 +121,6 @@
   .prose .acard + .acard { margin-top: -16px; }
   .prose > h2 + .acard, .prose > h3 + .acard { margin-top: 0; }
 }
+
+/* Jumps from the contents bar land below the sticky header and bar. */
+@media (max-width: 1319px) { .prose :is(h2, h3) { scroll-margin-top: 160px; } }
