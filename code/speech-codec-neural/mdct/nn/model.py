@@ -214,13 +214,14 @@ class PostNet(nn.Module):
 
 
 # ----------------------------------------------------------------------------- full model
-# Default size ~6.6 M params at 16 kHz: about 10x the 2023 decoder (0.68 M, built for phone CPUs).
+# Start large (~15 M params at 16 kHz, ~22x the 2023 decoder's 0.68 M) and prune later;
+# "-S" (~6.6 M) is the size we expect to prune down to.
 SIZES = {
-    "gru": dict(d=640, layers=2),
-    "gru-M": dict(d=768, layers=2),
+    "gru": dict(d=992, layers=2),
+    "gru-S": dict(d=640, layers=2),
     "gru-L": dict(d=1024, layers=3),
-    "transformer": dict(d=288, layers=6, heads=4, window=64),
-    "transformer-M": dict(d=384, layers=8, heads=6, window=64),
+    "transformer": dict(d=384, layers=8, heads=6, window=64),
+    "transformer-S": dict(d=288, layers=6, heads=4, window=64),
     "transformer-L": dict(d=512, layers=10, heads=8, window=64),
 }
 

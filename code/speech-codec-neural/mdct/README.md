@@ -1,7 +1,7 @@
 # Neural speech codec on the MDCT-domain LPC coder (2–8 kbps, 16 kHz)
 
 The classical coder from the speech write-up sends an LPC envelope, a gain and a few quantized
-MDCT bins per 20 ms frame. A small streaming network (GRU or SDPA transformer, ~6.6 M params)
+MDCT bins per 20 ms frame. A small streaming network (GRU or SDPA transformer, ~15 M params to start, pruned later)
 rebuilds the excitation the bits did not carry; learned mastering and a causal post-net finish
 the waveform. One model serves every bitrate from 2 to 8 kbps. Latency 40 ms.
 

@@ -20,7 +20,7 @@ image = (modal.Image.debian_slim(python_version="3.11")
          .add_local_dir(HERE, "/app", ignore=["__pycache__", "*.pyc", "runs", "eval", "data"]))
 vol = modal.Volume.from_name("speech-codec", create_if_missing=True)
 app = modal.App("speech-codec-mdct", image=image)
-GPU, HOURS = "RTX-PRO-6000", 6
+GPU, HOURS = "RTX-PRO-6000", 8
 
 
 def sh(cmd, background=False):
@@ -66,7 +66,7 @@ def train(arch: str, steps: int = 150000, extra: str = "--compile --postnet"):
 
 @app.local_entrypoint()
 def compare(steps: int = 150000, size: str = ""):
-    """Both backbones at once, each on its own GPU. size "" (~6.6 M), "-M" or "-L"."""
+    """Both backbones at once, each on its own GPU. size "" (~15 M), "-S" (~6.6 M) or "-L"."""
     calls = [train.spawn(arch + size, steps) for arch in ("gru", "transformer")]
     for c in calls:
         c.get()
