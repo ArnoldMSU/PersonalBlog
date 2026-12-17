@@ -4,7 +4,6 @@ import '../../styles/prose.css';
 import { render } from 'astro:content';
 import { getEntries } from 'astro:content';
 import Base from '../../layouts/Base.astro';
-import Cover from '../../components/Cover.astro';
 import PostCard from '../../components/PostCard.astro';
 import PaperRow from '../../components/PaperRow.astro';
 import PatentCard from '../../components/PatentCard.astro';
@@ -33,7 +32,6 @@ const share = {
   x: `https://x.com/intent/post?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
   li: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
 };
-const hasCover = true; // cover image, coverVisual, or the category's default figure
 ---
 <Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
   <Fragment slot="head">
@@ -64,15 +62,6 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
         </span>
       </div>
     </div>
-
-    {hasCover && (
-      <div class="wrap in dcv">
-        <figure class="cf">
-          <div class="cover-box" data-big><Cover post={post} ratio="auto" class="cover" sizes="100vw" /></div>
-          {d.coverCaption && <figcaption class="mono">{d.coverCaption}</figcaption>}
-        </figure>
-      </div>
-    )}
 
     <div class="wrap body">
       <div class="agrid">
@@ -139,9 +128,6 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   .n { font-size: 15px; }
   .r { font-size: 12px; color: var(--ink-2); }
   .share { display: flex; gap: 8px; flex-wrap: wrap; }
-  .cf { margin: 0; display: flex; flex-direction: column; gap: 12px; }
-  .cf figcaption { font-size: 12px; color: var(--ink-2); }
-  .cover-box :global(.cover) { height: 620px; border-radius: 40px; aspect-ratio: auto !important; background-color: #fff; }
   .body { padding-top: 96px; }
   .agrid { display: grid; grid-template-columns: 220px minmax(0, 700px) 1fr; gap: 64px; }
   .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; }
@@ -169,7 +155,6 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   @media (max-width: 900px) {
     .head { padding-top: 56px; gap: 24px; }
     .sub { font-size: 19px; }
-    .cover-box :global(.cover) { height: 340px; border-radius: 28px; }
     .body { padding-top: 56px; }
     .agrid { display: block; }
     .toc, .side { display: none; }

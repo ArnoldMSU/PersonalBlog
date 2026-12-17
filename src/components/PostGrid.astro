@@ -6,17 +6,26 @@ interface Props { posts: Post[]; limit?: number; featured?: boolean }
 const { posts, limit, featured = true } = Astro.props;
 const [first, rest] = featured ? splitFeatured(posts) : [undefined, posts];
 const shown = limit ? rest.slice(0, limit) : rest;
+// One post: a single wide card. Two or more: featured card plus tiles.
+const solo = posts.length === 1;
 ---
 {posts.length === 0 ? (
-  <p class="empty dim">No posts here yet.</p>
+  <a class="rv soon" href="#subscribe">
+    <span class="eyebrow">Coming soon</span>
+    <span class="t">The first write-up is on its way <span class="muted">— subscribe to get it</span></span>
+    <span class="pill dark go">Subscribe <span aria-hidden="true">→</span></span>
+  </a>
 ) : (
   <div class="grid">
-    {first && <PostCard post={first} variant="featured" />}
+    {first && <PostCard post={first} variant={solo ? 'lead' : 'featured'} />}
     {shown.map((p) => <PostCard post={p} />)}
   </div>
 )}
 <style>
   .grid { display: flex; flex-wrap: wrap; gap: 16px; }
-  .empty { margin: 0; font-size: 17px; }
+  .soon { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; padding: 48px; border-radius: 40px; background: #fff; }
+  .soon .t { font-size: clamp(28px, 3vw, 44px); line-height: 1.08; letter-spacing: -0.04em; max-width: 760px; }
+  .soon .go { font-size: 14px; }
+  @media (max-width: 900px) { .soon { padding: 28px; border-radius: 32px; } .soon .t { font-size: 28px; } }
   @media (max-width: 900px) { .grid { gap: 8px; } }
 </style>
