@@ -35,10 +35,12 @@ function path(p: Plot) {
             <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class:list={['plot', s.plot.kind]} aria-hidden="true"><path d={path(s.plot)} /></svg>
             {s.note && <span class="mono note">{s.note}</span>}
             {s.src && (
-              <button type="button" class="play" data-src={s.src} aria-label={`Play: ${s.label}`}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg>
+              <div class="prow">
+                <button type="button" class="play" data-src={s.src} aria-label={`Play: ${s.label}`}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg>
+                </button>
                 <span class="bar"><span class="fill" /></span>
-              </button>
+              </div>
             )}
           </div>
         </li>
@@ -69,11 +71,12 @@ function path(p: Plot) {
   .plot { width: 100%; height: 40px; margin: 4px 0; overflow: visible; }
   .plot path { fill: none; stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
   .plot.bars path { stroke-width: 2; stroke-linecap: butt; }
-  .play { all: unset; cursor: pointer; margin-top: auto; position: relative; align-self: flex-start; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  .prow { margin-top: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .play { all: unset; cursor: pointer; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
   .play svg { width: 15px; height: 15px; fill: #fff; }
   .i-pause, .st:global(.on) .i-play { display: none; }
   .st:global(.on) .i-pause { display: inline; }
-  .bar { position: absolute; left: 40px; width: 60px; top: 15px; height: 2px; background: var(--line); opacity: 0; }
+  .bar { flex: 1 1 auto; min-width: 0; max-width: 60px; height: 2px; background: var(--line); opacity: 0; overflow: hidden; }
   .st:global(.on) .bar { opacity: 1; }
   .fill { display: block; height: 100%; width: 0; background: var(--ink); }
   figcaption { font-size: 12px; color: var(--ink-2); }
@@ -88,7 +91,7 @@ function path(p: Plot) {
     .card { display: grid; grid-template-columns: 1fr 120px 32px; grid-template-areas: 'sym plot play' 'lab plot play' 'note plot play'; column-gap: 12px; row-gap: 2px; align-items: center; padding: 12px 14px; }
     .sym { grid-area: sym; } .lab { grid-area: lab; } .note { grid-area: note; }
     .plot { grid-area: plot; margin: 0; }
-    .play { grid-area: play; margin: 0; align-self: center; }
-    .bar { left: auto; right: 0; top: auto; bottom: -6px; width: 32px; }
+    .prow { grid-area: play; margin: 0; align-self: center; flex-direction: column; gap: 4px; }
+    .bar { flex: none; width: 32px; }
   }
 </style>
