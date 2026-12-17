@@ -21,10 +21,10 @@ OUT = (
     Path(__file__).resolve().parents[2]
     / "src/content/writing/optimizer-geometry/cover.svg"
 )
-W, H, MARGIN_X, MARGIN_Y = 1600, 1200, 60, 150
+W, H, MARGIN_X, MARGIN_Y = 1600, 1200, 60, 110
 INK, ACCENT = "#1d1d1f", "#E8682A"
 ELL_MAX, X_MAX = 0.5, 2.7
-YAW, PITCH, DIST = 0.3, 0.75, 3.4
+YAW, PITCH, DIST, X_SCALE = 0.2, 0.55, 3.4, 1.5
 SLICES, RIBS, X_START = 30, 28, 2.5
 
 
@@ -50,7 +50,7 @@ def ell_of(t):
 def project(x, t):
     """Screen points of surface points (x, blur level t in [0, 1]); t = 0 is in front."""
     t = torch.as_tensor(t, dtype=torch.float64).expand_as(x)
-    p = (x / X_MAX, 0.2 * blurred_loss(x, ell_of(t)) - 0.45, (0.5 - t) * 2.2)
+    p = (X_SCALE * x / X_MAX, 0.2 * blurred_loss(x, ell_of(t)) - 0.45, (0.5 - t) * 2.2)
     xr = p[0] * math.cos(YAW) - p[2] * math.sin(YAW)
     zr = p[0] * math.sin(YAW) + p[2] * math.cos(YAW)
     yr = p[1] * math.cos(PITCH) - zr * math.sin(PITCH)
