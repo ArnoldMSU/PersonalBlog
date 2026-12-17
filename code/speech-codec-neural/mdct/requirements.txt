@@ -1,0 +1,9 @@
+torch
+numpy<2
+scipy
+soundfile
+pystoi
+pesq
+tensorboard
+pyarrow<20
+huggingface_hub
