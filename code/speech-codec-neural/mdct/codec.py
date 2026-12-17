@@ -2,7 +2,7 @@
 
     from codec import NeuralSpeechCodec
     c = NeuralSpeechCodec.load("runs/gru/last.pt", device="cuda")
-    bits = c.encode(x16k, kbps=4)              # bitstream (wire indices) + frame count
+    bits = c.encode(x16k, kbps=4)              # pulses + envelope + gain per 20 ms frame
     y = c.decode(bits)                         # whole utterance, 16 kHz
     dec = c.streaming(cuda_graph=True)         # 20 ms in, 20 ms out, 40 ms total latency
     for frame in c.frames(bits):
@@ -15,26 +15,24 @@ from nn.model import ExcitationNet
 
 
 class NeuralSpeechCodec:
-    RATES = (2, 3, 4, 6, 8)   # kbps we evaluate and promise; any value in [2, 8] works
+    RATES = features.KBPS     # 3, 4, 5, 6, 7, 8 kbps
 
-    def __init__(self, net: ExcitationNet, rate="wb8k", device="cpu"):
-        self.net, self.rate, self.device = net.to(device).eval(), rate, device
-        self.cfg = features.config(rate)
+    def __init__(self, net: ExcitationNet, device="cpu"):
+        self.net, self.device = net.to(device).eval(), device
 
     @classmethod
     def load(cls, ckpt, device="cpu"):
         ck = torch.load(ckpt, map_location="cpu")
         cfg = ck["cfg"]
-        net = ExcitationNet(ck["arch"], ck["mastering"], cfg["hop"], cfg["bands"], ck.get("postnet", False))
+        net = ExcitationNet(ck["arch"], ck["mastering"], cfg["hop"], ck.get("postnet", False))
         net.load_state_dict(ck["net"])
-        return cls(net, cfg.get("rate", "wb8k"), device)
+        return cls(net, device)
 
     # ------------------------------------------------------------------ bitstream
     def encode(self, x, kbps: float):
         """x: 16 kHz mono float. Returns the decoder-side features (what the bits decode to)."""
-        assert 2.0 <= kbps <= 8.0
-        stage = features.coder(self.rate, kbps)
-        f, _ = features.encode(stage, x, self.cfg["fs"], decode=False)
+        assert kbps in self.RATES
+        f, _ = features.encode(features.coder(kbps), x, decode=False)
         return {"feats": torch.from_numpy(f), "kbps": kbps, "n": len(x)}
 
     def frames(self, bits):
@@ -57,7 +55,7 @@ class StreamingDecoder:
     def __init__(self, net, device, cuda_graph=False):
         self.net, n = net, net.n
         self.state = net.init_state(1, device)
-        self.feat = torch.zeros(1, 1, 3 * n + net.bands, device=device)
+        self.feat = torch.zeros(1, 1, 3 * n + 2, device=device)
         self.tail = torch.zeros(1, n, device=device)          # second half of the last frame
         self.fir_mem = torch.zeros(1, 64 - 1, device=device)   # mastering FIR history
         self.post_mem = net.post.init_cache(1, device) if net.post is not None else None

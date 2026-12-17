@@ -4,15 +4,15 @@
     python train.py --data ... --arch transformer --out runs/transformer --compile
 
 Recipe (taken from the 2023 codec's training, plus the rollout curriculum):
-  1. excitation pretraining   MSE between predicted and true whitened bins U (supervised)
+  1. excitation pretraining   MSE between predicted and true flat spectrum V = X/(gE) (supervised)
   2. regression               multi-resolution STFT (linear + log) + L1 on the waveform
   3. GAN fine-tuning          LSGAN, multi-scale complex-STFT discriminator, feature matching,
                               adversarial weight 0.1, FM 0.1, 2 generator steps per D step
   LR: cyclic cosine 1e-5 .. 8e-4 (period 2000 steps), then 5e-5, then 1e-5 for the last 10 %.
   Rollout curriculum (--seg-schedule "T:until,...,T_last", T in 20 ms frames): short
   recurrent rollouts first, then longer; GAN only once the rollout is long.
-  Bitrates: --data takes several feature folders; every batch mixes them, so one model
-  learns to fill in the excitation at every rate.
+  Bitrates: every segment comes from a random bitrate folder, so one model learns to fill
+  in the excitation at every rate.
 """
 import argparse, json, math, time
 from pathlib import Path
@@ -20,7 +20,7 @@ from pathlib import Path
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
-from nn.data import OnTheFlySegments
+from nn.data import Segments
 from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_loss,
                        lsgan_g_loss, multires_stft_loss)
 from nn.model import ExcitationNet, count_params, dsp_decode, mdct
@@ -47,9 +47,8 @@ def chunks(feats, audio, T, N):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", required=True, help="16 kHz audio shards from prep_audio.py")
-    ap.add_argument("--rate", default="wb8k", help="coder layout (features.RATES)")
-    ap.add_argument("--kbps", default="2,8", help="bitrate range drawn per segment")
+    ap.add_argument("--data", required=True, help="folder with one sub-folder per bitrate (prep.py)")
+    ap.add_argument("--kbps", default="", help="bitrates to train on, e.g. 3,4,6,8 (default: all)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, transformer, transformer-M, transformer-L")
     ap.add_argument("--no-mastering", action="store_true")
@@ -76,10 +75,10 @@ def main():
                for t in a.seg_schedule.split(",")]
     t_max = max(t for t, _ in sched_T)
 
-    ds = OnTheFlySegments(a.data, t_max, a.rate, tuple(map(float, a.kbps.split(","))))
+    ds = Segments(a.data, t_max, [int(k) for k in a.kbps.split(",")] if a.kbps else None)
     N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
-    net = ExcitationNet(a.arch, not a.no_mastering, N, ds.bands, a.postnet).to(dev)
+    net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet).to(dev)
     disc = MultiScaleSTFTDiscriminator().to(dev)
     gen_fwd, disc_fwd = net, disc
     if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
@@ -98,25 +97,25 @@ def main():
     dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers, pin_memory=dev == "cuda",
                                      persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None)
     tb = SummaryWriter(out / "tb")
-    cfg = vars(a) | {"params": count_params(net), "fs": fs, "hop": N, "bands": ds.bands}
+    cfg = vars(a) | {"params": count_params(net), "fs": fs, "hop": N, "kbps_list": ds.kbps}
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
     tb.add_text("config", f"```\n{json.dumps(cfg, indent=1)}\n```")
     print(f"{a.arch}: {count_params(net):,} params on {dev}", flush=True)
 
     it = iter(dl)
     # fixed listening examples: 4 segments of the longest rollout, written to TensorBoard
-    ex_f, ex_a, ex_k = next(it); ex_f, ex_a = ex_f[:4].to(dev), ex_a[:4].to(dev)
+    ex_f, ex_a = next(it); ex_f, ex_a = ex_f[:4].to(dev), ex_a[:4].to(dev)
+    ex_k = ex_f[:, 0, -1] * 8
     if step == 0:
         for i in range(4):
             tb.add_text(f"audio_{i}/kbps", f"{ex_k[i].item():.2f} kbps")
             tb.add_audio(f"audio_{i}/0_original", ex_a[i, N : t_max * N, None].cpu(), 0, fs)
             tb.add_audio(f"audio_{i}/1_dsp_only",
-                         dsp_decode(ex_f[i : i + 1], net.win, net.C, bands=ds.bands)[0, :, None].cpu(), 0, fs)
+                         dsp_decode(ex_f[i : i + 1], net.win, net.C)[0, :, None].cpu(), 0, fs)
 
     t0 = time.time()
     while step < a.steps:
-        feats, audio, kbps = next(it)
-        feats, audio = feats.to(dev, non_blocking=True), audio.to(dev, non_blocking=True)
+        feats, audio = (v.to(dev, non_blocking=True) for v in next(it))
         T = next(t for t, until in sched_T if step < until)
         feats, audio = chunks(feats, audio, T, N)
         target = audio[:, N : T * N]
@@ -126,8 +125,8 @@ def main():
         U, y = U.float(), y.float()
         logs = {}
         if step < a.pretrain_steps:      # 1. supervised: true whitened excitation of each frame
-            U_true = mdct(audio[:, : (T + 1) * N], net.win, net.C) / torch.exp(logGE)
-            loss = torch.nn.functional.mse_loss(U, U_true.clamp(-20, 20))
+            V_true = mdct(audio[:, : (T + 1) * N], net.win, net.C) / torch.exp(logGE)
+            loss = torch.nn.functional.mse_loss(U, V_true.clamp(-20, 20))
             logs["loss/excitation_mse"] = loss
         else:                            # 2. regression, 3. + GAN
             gan = step >= a.gan_start
@@ -150,7 +149,7 @@ def main():
         if step % a.log_every == 0:
             sps = a.log_every / (time.time() - t0); t0 = time.time()
             with torch.no_grad():
-                base = multires_stft_loss(target, dsp_decode(feats, net.win, net.C, bands=ds.bands), scales)
+                base = multires_stft_loss(target, dsp_decode(feats, net.win, net.C), scales)
             for k, v in logs.items():
                 tb.add_scalar(k, v.item(), step)
             tb.add_scalar("loss/rec_dsp_baseline", base.item(), step)
@@ -168,7 +167,7 @@ def main():
                 tb.add_audio(f"audio_{i}/2_network", y_ex[i, :, None].clamp(-1, 1).cpu(), step, fs)
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
-                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=dict(fs=fs, hop=N, bands=ds.bands, rate=a.rate),
+                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet), out / "last.pt")
             tb.flush()
 

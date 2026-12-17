@@ -4,8 +4,10 @@
     -> X = g · E · U_hat -> mastering (EQ, compressor) -> inverse MDCT + overlap-add
     -> optional post-net (small causal conv net on the waveform) -> 64-tap FIR
 
-Excitation head: U_hat = U_sent · m + R, m marks bins that got bits, R is the predicted
-residual (a correction where bits were sent, the whole excitation where they were not).
+Excitation: the coder sends pulses p on the 2N samples each frame was cut from (pitch train +
+K single pulses). The network predicts a residual r in that same time domain: p_hat = p + r,
+then V = B p_hat (B = MDCT of a windowed unit pulse) is the flat spectrum and X = g·E·V.
+At 3 kbps p is only a pitch train and r is almost the whole excitation; at 8 kbps it corrects.
 
 Backbones, both strictly streaming (fixed-size state, no look-ahead past the MDCT overlap):
     gru*          cuDNN GRU over frames
@@ -227,33 +229,36 @@ SIZES = {
 
 
 class ExcitationNet(nn.Module):
-    def __init__(self, arch="gru", mastering=True, n=N, bands=1, postnet=False):
+    def __init__(self, arch="gru", mastering=True, n=N, postnet=False):
         super().__init__()
         cfg = SIZES[arch]
         d = cfg["d"]
-        self.n, self.bands = n, bands
-        self.inp = nn.Sequential(nn.Linear(3 * n + bands, d), nn.GELU(), nn.Linear(d, d))
+        self.n = n
+        # features: log E (n) | pulses p (2n) | log g (1) | kbps/8 (1)
+        self.inp = nn.Sequential(nn.Linear(3 * n + 2, d), nn.GELU(), nn.Linear(d, d))
         self.body = GRUBackbone(**cfg) if arch.startswith("gru") else TransformerBackbone(**cfg)
-        self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, n))
+        self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 2 * n))
         nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
         self.master = Mastering(d, n) if mastering else None
         self.post = PostNet() if postnet else None
         win, C = mdct_mats(n)
         self.register_buffer("win", win); self.register_buffer("C", C)
+        self.register_buffer("B", C * win)          # (n, 2n): pulse position -> MDCT bins
 
     def split(self, feats):
+        """log(g·E) per bin (B, T, n) and the sent pulses (B, T, 2n)."""
         n = self.n
-        logE, u, m, logg = feats.split([n, n, n, self.bands], -1)
-        return logE + logg.repeat_interleave(n // self.bands, -1), u, m
+        logE, p, logg, _ = feats.split([n, 2 * n, 1, 1], -1)
+        return logE + logg, p
 
     def excitation(self, feats, h):
-        """Whitened bins U_hat (B, T, N) and the bins X_hat after mastering."""
-        logGE, u, m = self.split(feats)
-        U = u * m + self.head(h)
-        X = torch.exp(logGE) * U
+        """Flat spectrum V (B, T, n) from pulses + predicted residual, and the bins X_hat."""
+        logGE, p = self.split(feats)
+        V = (p + self.head(h)) @ self.B.T             # residual in the pulse (time) domain
+        X = torch.exp(logGE) * V
         if self.master is not None:
             X = self.master.spectral(X, h)
-        return U, X
+        return V, X
 
     def waveform(self, y):
         if self.post is not None:
@@ -262,8 +267,8 @@ class ExcitationNet(nn.Module):
 
     def forward(self, feats):
         """Whole segment: U_hat (for excitation pretraining) and the waveform."""
-        U, X = self.excitation(feats, self.body(self.inp(feats)))
-        return U, self.waveform(imdct_ola(X, self.win, self.C))
+        V, X = self.excitation(feats, self.body(self.inp(feats)))
+        return V, self.waveform(imdct_ola(X, self.win, self.C))
 
     # streaming: one frame in -> that frame's bins out (the caller overlap-adds)
     def init_state(self, B=1, device="cpu"):
@@ -275,14 +280,11 @@ class ExcitationNet(nn.Module):
         return self.excitation(feat, h)[1]
 
 
-def dsp_decode(feats, win, C, noise=0.3, seed=0, bands=1):
-    """The DSP decoder on the same features (noise in the empty bins), for reference."""
+def dsp_decode(feats, win, C):
+    """The DSP decoder on the same features: X = g·E·(B p), for reference."""
     n = C.shape[0]
-    logE, u, m, logg = feats.split([n, n, n, bands], -1)
-    logg = logg.repeat_interleave(n // bands, -1)
-    gen = torch.Generator(device=feats.device).manual_seed(seed)
-    z = torch.randn(u.shape, generator=gen, device=feats.device) * noise
-    return imdct_ola(torch.exp(logE + logg) * torch.where(m > 0, u, z), win, C)
+    logE, p, logg, _ = feats.split([n, 2 * n, 1, 1], -1)
+    return imdct_ola(torch.exp(logE + logg) * (p @ (C * win).T), win, C)
 
 
 def count_params(m):

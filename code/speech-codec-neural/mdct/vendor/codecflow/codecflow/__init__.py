@@ -1,6 +1,7 @@
 """codecflow: speech codecs as readable chains of stages."""
 
 from .core import Codec, Context, Param, Quantizer, Result, Stage
+from .post import master, postprocess
 from .quant import LAR, LogUniform, LSFSplitVQ, MuLaw, SplitVQ, Uniform
 from .stages import (
     ADPCM,
@@ -16,12 +17,16 @@ from .stages import (
     MDCTCoder,
     Pitch,
     PreEmphasis,
+    PulseBlur,
+    PulseLPC,
     ResidualCoder,
     Sync,
     Wavelet,
 )
 
 __all__ = [
+    "postprocess",
+    "master",
     "Codec",
     "Context",
     "Param",
@@ -47,6 +52,8 @@ __all__ = [
     "MDCTCoder",
     "ResidualCoder",
     "DCTLPC",
+    "PulseBlur",
+    "PulseLPC",
     "RDLPC",
     "Wavelet",
     "AdaptiveDelta",

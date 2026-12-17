@@ -1,6 +1,6 @@
 """Modal entry points. Public data only (LibriTTS-R, CC BY 4.0). Volume "speech-codec".
 
-    modal run modal_app.py::prep                       # CPU: LibriTTS-R -> 16 kHz audio shards
+    modal run modal_app.py::prep                       # CPU: LibriTTS-R -> pulse-coded shards, 3..8 kbps
     modal run modal_app.py::compare                    # GRU and transformer, one GPU each, in parallel
     modal deploy modal_app.py                          # TensorBoard web page (CPU, sleeps when unused)
     modal volume get speech-codec mdct/eval ./eval     # audio + metrics back
@@ -31,11 +31,11 @@ def sh(cmd, background=False):
     subprocess.run(cmd, shell=True, check=True, cwd="/app")
 
 
-@app.function(volumes={V: vol}, cpu=16, memory=32768, timeout=4 * 3600)
+@app.function(volumes={V: vol}, cpu=32, memory=65536, timeout=6 * 3600)
 def prep():
     raw = f"{V}/raw/libritts_r"
     sh(f"python scripts/fetch_libritts_r.py --splits train.clean.100 test.clean --out {raw}")
-    sh(f"python prep_audio.py --src {raw}/train.clean.100 --out {V}/mdct/audio16k --fs 16000 --workers 16")
+    sh(f"python prep.py --src {raw}/train.clean.100 --out {V}/mdct/pulses --kbps 3 4 5 6 7 8 --workers 32")
     vol.commit()
 
 
@@ -53,14 +53,13 @@ def train(arch: str, steps: int = 150000, extra: str = "--compile --postnet"):
 
     threading.Thread(target=commit_loop, daemon=True).start()
     try:
-        sh(f"python train.py --data {V}/mdct/audio16k --rate wb8k --kbps 2,8 --arch {arch} "
+        sh(f"python train.py --data {V}/mdct/pulses --arch {arch} "
            f"--out {RUNS}/{run} --steps {steps} --workers 14 {extra} "
            f"$( [ -f {ck} ] && echo --resume {ck} )")
     finally:
         stop.set(); vol.commit()
     clips = " ".join(sorted(str(p) for p in Path(f"{V}/raw/libritts_r/test.clean").glob("*.flac"))[:16])
-    for k in (2, 3, 4, 6, 8):
-        sh(f"python eval.py --ckpt {ck} --rate wb{k}k --clips {clips} --out {V}/mdct/eval/{run}/{k}kbps")
+    sh(f"python eval.py --ckpt {ck} --kbps 3 4 6 8 --clips {clips} --out {V}/mdct/eval/{run}")
     vol.commit()
 
 
