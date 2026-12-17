@@ -187,7 +187,7 @@ The first is prediction. The next sample is close to the last one, so the coder 
 
 Speech has most of its energy below 1 kHz, and the ear is less sensitive to noise in the loud low bands than in the quiet high ones. A wavelet tree splits the signal into octave bands (0–0.5, 0.5–1, 1–2 and 2–4 kHz with three levels of the db5 wavelet[^daub]), and each band gets its own bits. This is the structure of our 2023 WAX codec.
 
-<WaveletSplit data={visuals.wavelet} caption="Fig. 6 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 40 ms of a vowel and its four bands; each dot is one coefficient that is sent." />
+<WaveletSplit data={visuals.wavelet} caption="Fig. 6 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 20 ms of an idealized vowel (harmonics of 125 Hz shaped by the formants of /a/) and its four bands; each dot is one coefficient that is sent." />
 
 Every quantizer in this post is one uniform $b$-bit quantizer with a scale $\Delta$, the same form as the quantizers in our Qlip library and in garch[^qlip]:
 

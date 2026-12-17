@@ -8,6 +8,7 @@ interface Plot { kind: 'wave' | 'bars' | 'curve'; v: number[]; steps?: boolean }
 interface StageData { sym: string; label: string; note?: string; plot: Plot; src?: string }
 interface Props { family: string; data: { codec: string; kbps: number; pesq: number; stoi: number; stages: StageData[] }; caption?: string }
 import { rate, kbpsText, sizeText } from '../../lib/bitrate';
+import { path as smooth } from './svg';
 // Bitrate and clip size for the input (uncompressed PCM) and the decoded output.
 const { family, data, caption } = Astro.props;
 const last = data.stages.length - 1;
@@ -26,8 +27,15 @@ function path(p: Plot) {
     const w = W / n;
     return p.v.map((v, i) => `M${(i * w + w / 2).toFixed(1)} ${H}V${(H - Math.max(0.5, v * (H - 2))).toFixed(1)}`).join('');
   }
+  // thumbnails: light [1 2 1] smoothing, then every 3rd point, so the curve reads as a
+  // shape at 120 px instead of a 1-px scribble
+  if (p.kind === 'wave' && n > 48) {
+    const v = p.v.map((u, i) => (2 * u + (p.v[i - 1] ?? u) + (p.v[i + 1] ?? u)) / 4).filter((_, i) => i % 3 === 0);
+    p = { ...p, v };
+  }
   const y = (v: number) => (p.kind === 'wave' ? H / 2 - v * (H / 2 - 2) : H - 1 - v * (H - 4));
-  return p.v.map((v, i) => `${i ? 'L' : 'M'}${((i / (n - 1)) * W).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  const m = p.v.length;
+  return smooth(p.v.map((_, i) => (i / (m - 1)) * W), p.v.map(y));
 }
 ---
 <figure class="rv cp">

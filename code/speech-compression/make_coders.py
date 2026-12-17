@@ -11,6 +11,7 @@ import json
 
 import numpy as np
 import pywt
+from scipy.interpolate import PchipInterpolator
 from scipy.signal import welch
 
 from codecflow import (
@@ -216,14 +217,14 @@ def dct_lpc_section():
         },
     ]
     # Long-term spectra of the speech and of the coding noise: noise follows the envelope.
-    fr, Px = welch(x, SR, nperseg=512)
-    _, Pn = welch(x - y, SR, nperseg=512)
+    # Short Welch segments (16 ms, 62.5 Hz bins) average the harmonics away.
+    fr, Px = welch(x, SR, nperseg=128)
+    _, Pn = welch(x - y, SR, nperseg=128)
+    # dB values on a 4x finer grid (monotone cubic), so the plotted lines are smooth
     ref = Px.max()
-    spectra = {
-        "f": r(fr[::2] / 1000, 3),
-        "speech": r(10 * np.log10(Px[::2] / ref + 1e-12), 1),
-        "noise": r(10 * np.log10(Pn[::2] / ref + 1e-12), 1),
-    }
+    ff = np.linspace(0, fr[-1], 4 * len(fr) - 3)
+    dB = lambda P: PchipInterpolator(fr, 10 * np.log10(P / ref + 1e-12))(ff)  # noqa: E731
+    spectra = {"f": r(ff / 1000, 3), "speech": r(dB(Px), 1), "noise": r(dB(Pn), 1)}
     ladder = []
     for kb in (12, 16, 20, 24):
         c = dct_lpc_codec(kb)

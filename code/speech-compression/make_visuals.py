@@ -14,7 +14,7 @@ import json
 import numpy as np
 import pywt
 import soundfile as sf
-from scipy.signal import stft
+from scipy.signal import resample, stft
 
 from make_assets import DATA, ROOT, SR, load, r, voiced_window, transform
 from make_coders import dct_lpc_codec
@@ -93,14 +93,27 @@ def spectrograms():
 # --------------------------------------------------------------------------------------
 # Wavelet split
 # --------------------------------------------------------------------------------------
+def vowel(n, f0=125.0, formants=((700, 80), (1150, 90), (2600, 120), (3400, 150))):
+    """An idealized vowel /a/: harmonics of f0 weighted by a formant envelope (one
+    resonance per formant, -9 dB/octave source tilt). Periodic in n samples when
+    SR / f0 divides n, so the periodized wavelet transform has no edge."""
+    t = np.arange(n) / SR
+    x = np.zeros(n)
+    for k in range(1, int(SR / 2 / f0)):
+        f = k * f0
+        g = k**-1.5
+        for fc, bw in formants:
+            g *= 1.0 / abs(1 - (f / fc) ** 2 + 1j * f * bw / fc**2)
+        x += g * np.cos(2 * np.pi * f * t - 0.6 * k)
+    return x
+
+
 def wavelet_split():
-    """A 40 ms piece of a vowel split by three levels of the db5 filter bank: every node's
-    signal at full rate (for the eye), its own samples (the decimated coefficients), and
-    the magnitude response of the four final bands."""
-    x = load("en-male")
-    w0 = voiced_window(x) // 8 * 8
-    n = 2048
-    seg = x[w0 - 512 : w0 - 512 + n]
+    """20 ms of an idealized vowel split by three levels of the db5 filter bank: every
+    node's signal (band-limited, 4x upsampled for a smooth curve), its own samples (the
+    decimated coefficients), and the magnitude response of the four final bands."""
+    n, up = 2048, 4
+    seg = vowel(n)
     coeffs = pywt.wavedec(seg, "db5", level=3, mode="periodization")
     names = ["a3", "d3", "d2", "d1"]
 
@@ -109,22 +122,18 @@ def wavelet_split():
         c[j] = coeffs[j]
         return pywt.waverec(c, "db5", mode="periodization")
 
-    full = {nm: alone(j) for j, nm in enumerate(names)}
-    full["a2"] = full["a3"] + full["d3"]
-    full["a1"] = full["a2"] + full["d2"]
-    win = slice(512, 512 + 320)  # 40 ms at 8 kHz
-    peak = np.abs(seg[win]).max()
-    nodes = {"x": r(seg[win] / peak, 3)}
+    full = {"x": seg} | {nm: alone(j) for j, nm in enumerate(names)}
+    w0, wn = 512, 160  # 20 ms at 8 kHz
+    peak = np.abs(seg[w0 : w0 + wn]).max()
+    nodes = {}
     for k, v in full.items():
-        nodes[k] = r(v[win] / peak, 3)
+        fine = resample(v, n * up)  # exact for a periodic band-limited signal
+        nodes[k] = r(fine[w0 * up : (w0 + wn) * up + 1] / peak, 3)
     # the decimated samples of the four bands inside the window
     samples = {}
     for j, nm in enumerate(names):
         step = [8, 8, 4, 2][j]
-        c = coeffs[j]
-        lo = 512 // step
-        cnt = 320 // step
-        v = c[lo : lo + cnt]
+        v = coeffs[j][w0 // step : (w0 + wn) // step]
         samples[nm] = {"step": step, "v": r(v / (np.abs(v).max() + 1e-9), 3)}
     # band responses: reconstruct an impulse placed in each band
     resp = {}
@@ -132,16 +141,16 @@ def wavelet_split():
     for j, nm in enumerate(names):
         acc = np.zeros(N // 2 + 1)
         # average over phases: the bank is periodically time-varying
-        for shift in range(4):
+        for shift in range(8):
             imp = np.zeros(N)
             imp[N // 2 + shift] = 1.0
             c = pywt.wavedec(imp, "db5", level=3, mode="periodization")
             c = [cc if i == j else np.zeros_like(cc) for i, cc in enumerate(c)]
             acc += np.abs(np.fft.rfft(pywt.waverec(c, "db5", mode="periodization"))) ** 2
         db = 10 * np.log10(acc / acc.max() + 1e-9)
-        resp[nm] = r(np.maximum(db[::4], -60), 1)
+        resp[nm] = r(np.maximum(db[::2], -60), 1)
     f = r(np.linspace(0, 4, len(resp["a3"])), 3)
-    return {"nodes": nodes, "samples": samples, "resp": resp, "f": f}
+    return {"nodes": nodes, "up": up, "n": wn, "samples": samples, "resp": resp, "f": f}
 
 
 # --------------------------------------------------------------------------------------
@@ -204,7 +213,7 @@ def transform_frames():
                 "X": r(db(X), 1),
                 "Xq": r(db(q), 1),
                 "level": r(level, 1),
-                "noise": r(10 * np.log10(smooth(err**2, 7) + 1e-18), 1),
+                "noise": r(10 * np.log10(smooth(err**2, 15) + 1e-18), 1),
                 "bits": [int(b) for b in np.repeat(bits, widths)],
                 "edges": list(map(int, st.edges)),
             }
@@ -229,7 +238,7 @@ def transform_frames():
                 "X": r(db(X), 1),
                 "Xq": r(db(Xq), 1),
                 "level": r(db(g * E), 1),
-                "noise": r(10 * np.log10(smooth(err**2, 7) + 1e-18), 1),
+                "noise": r(10 * np.log10(smooth(err**2, 15) + 1e-18), 1),
                 "bits": [int(b) for b in bits],
             }
         )

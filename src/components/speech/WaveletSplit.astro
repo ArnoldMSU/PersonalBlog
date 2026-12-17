@@ -1,9 +1,10 @@
 ---
 /**
- * The wavelet filter bank on 40 ms of a vowel. Top: what each band passes (magnitude response,
- * 0–4 kHz). Below: the input and the four bands; each dot is one coefficient, the faint line
- * is the band at full rate. A band half as wide gets half as many samples, so the total stays
- * 320. Drawn as SVG at the box's real size. Data: visuals.json → wavelet (make_visuals.py).
+ * The wavelet filter bank on 20 ms of an idealized vowel. Top: what each band passes
+ * (magnitude response, 0–4 kHz). Below: the input and the four bands; each dot is one
+ * coefficient, and a faint line joins them where they are far enough apart to read as a
+ * curve. A band half as wide gets half as many samples, so the total stays 160. Drawn as
+ * SVG at the box's real size. Data: visuals.json → wavelet (make_visuals.py).
  */
 interface Props { data: unknown; caption?: string }
 const { data, caption } = Astro.props;
@@ -23,14 +24,16 @@ const { data, caption } = Astro.props;
     samples: Record<string, { step: number; v: number[] }>;
     resp: Record<string, number[]>;
     f: number[];
+    up: number;
+    n: number;
   }
 
   const ROWS = [
-    { k: 'x', name: 'x', band: 'input', chain: '320 samples' },
-    { k: 'd1', name: 'd1', band: '2–4 kHz', chain: 'HP↓2 · 160' },
-    { k: 'd2', name: 'd2', band: '1–2 kHz', chain: 'LP↓2 HP↓2 · 80' },
-    { k: 'd3', name: 'd3', band: '0.5–1 kHz', chain: 'LP↓2 LP↓2 HP↓2 · 40' },
-    { k: 'a3', name: 'a3', band: '0–0.5 kHz', chain: 'LP↓2 ×3 · 40' },
+    { k: 'x', name: 'x', band: 'input', chain: 'samples', div: 1 },
+    { k: 'd1', name: 'd1', band: '2–4 kHz', chain: 'HP↓2 ·', div: 2 },
+    { k: 'd2', name: 'd2', band: '1–2 kHz', chain: 'LP↓2 HP↓2 ·', div: 4 },
+    { k: 'd3', name: 'd3', band: '0.5–1 kHz', chain: 'LP↓2 LP↓2 HP↓2 ·', div: 8 },
+    { k: 'a3', name: 'a3', band: '0–0.5 kHz', chain: 'LP↓2 ×3 ·', div: 8 },
   ];
   const BANDS: [string, number, number][] = [['a3', 0, 0.5], ['d3', 0.5, 1], ['d2', 1, 2], ['d1', 2, 4]];
 
@@ -69,9 +72,10 @@ const { data, caption } = Astro.props;
     });
 
     // 2. rows: band at full rate (faint) and its own samples (dots)
-    const n = d.nodes.x.length;
+    const n = d.n, up = d.up;
     const T = (i: number) => x0 + (i / n) * (x1 - x0);
-    ROWS.forEach((r, j) => {
+    ROWS.forEach((row, j) => {
+      const r = { ...row, chain: row.div === 1 ? `${n} ${row.chain}` : `${row.chain} ${n / row.div}` };
       const yTop = top + j * rowH;
       const lab = phone ? 16 : 0;
       const mid = yTop + lab + (rowH - lab) / 2, amp = (rowH - lab) / 2 - 5;
@@ -83,21 +87,24 @@ const { data, caption } = Astro.props;
         text(svg, 0, mid + 12, r.chain);
       }
       el('line', { x1: x0, x2: x1, y1: mid, y2: mid, stroke: LINE }, svg);
-      const v = d.nodes[r.k];
-      const peak = Math.max(...v.map(Math.abs)) || 1;
       const s = d.samples[r.k];
-      el('path', {
-        d: path(v.map((_, i) => T(i + 0.5)), v.map((u) => mid - (u / peak) * amp)),
-        fill: 'none', stroke: s ? SOFT : INK, 'stroke-width': s ? W_SOFT : W_MAIN,
-      }, svg);
-      if (!s) return;
-      const g = el('g', { fill: ACCENT, stroke: ACCENT, 'stroke-width': 1.2 }, svg);
-      const dense = (x1 - x0) / s.v.length < 4;
-      s.v.forEach((u, i) => {
-        const cx = T((i + 0.5) * s.step), cy = mid - u * amp;
-        if (!dense) el('line', { x1: cx, x2: cx, y1: mid, y2: cy, 'stroke-opacity': 0.5 }, g);
-        el('circle', { cx, cy, r: dense ? 1.6 : 2.6, stroke: 'none' }, g);
-      });
+      if (!s) {
+        // the input: one smooth line
+        const v = d.nodes.x, peak = Math.max(...v.map(Math.abs)) || 1;
+        el('path', {
+          d: path(v.map((_, i) => T(i / up)), v.map((u) => mid - (u / peak) * amp)),
+          fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round',
+        }, svg);
+        return;
+      }
+      // a band at its own rate: one smooth line through the coefficients that are sent
+      const cx = s.v.map((_, i) => T((i + 0.5) * s.step)), cy = s.v.map((u) => mid - u * amp);
+      const gap = (x1 - x0) / s.v.length;
+      if (gap >= 10) el('path', { d: path(cx, cy), fill: 'none', stroke: SOFT, 'stroke-width': W_SOFT }, svg);
+      else el('line', { x1: x0, x2: x1, y1: mid, y2: mid, stroke: SOFT, 'stroke-width': 0.75 }, svg);
+      const g = el('g', { fill: ACCENT }, svg);
+      const rad = gap < 8 ? 2 : 3;
+      s.v.forEach((_, i) => el('circle', { cx: cx[i], cy: cy[i], r: rad, stroke: '#fff', 'stroke-width': 1 }, g));
     });
   }
 

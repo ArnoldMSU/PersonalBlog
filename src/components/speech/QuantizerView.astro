@@ -51,7 +51,7 @@ const { data, caption } = Astro.props;
   {caption && <figcaption class="mono">{caption}</figcaption>}
 </figure>
 <script>
-  import { el, text, canvas, path, mount, INK, LINE, SANS, SOFT, ACCENT, W_MAIN, W_SOFT } from './svg';
+  import { el, text, canvas, path, poly, mount, INK, LINE, SANS, SOFT, ACCENT, W_MAIN, W_SOFT } from './svg';
 
   const GAUSS_STEP: Record<number, number> = { 1: 1.596, 2: 0.996, 3: 0.586, 4: 0.335, 5: 0.188 };
   const rms = (v: number[]) => Math.sqrt(v.reduce((s, u) => s + u * u, 0) / v.length) || 1e-9;
@@ -119,7 +119,7 @@ const { data, caption } = Astro.props;
           text(svg, side / 2, oy + side + 18, 'staircase Q(u)', { 'text-anchor': 'middle' });
         }
         const N = 300, us = Array.from({ length: N + 1 }, (_, i) => -ys + (2 * ys * i) / N);
-        el('path', { d: path(us.map(S), us.map((u) => Sy(midrise(u, st.bits, delta)))), fill: 'none', stroke: INK, 'stroke-width': W_MAIN }, svg);
+        el('path', { d: poly(us.map(S), us.map((u) => Sy(midrise(u, st.bits, delta)))), fill: 'none', stroke: INK, 'stroke-width': W_MAIN }, svg);
       }
 
       // signal and its decoded version

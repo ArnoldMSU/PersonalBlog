@@ -51,13 +51,57 @@ export function canvas(host: HTMLElement, h: number, label = '') {
 }
 
 /** Path through (x[i], y[i]); null values lift the pen. */
+/**
+ * Smooth path through the points: a monotone cubic (Fritsch–Carlson) Bézier, so the curve
+ * never overshoots between samples. Null or non-finite values break the line.
+ */
 export function path(xs: ArrayLike<number>, ys: ArrayLike<number | null>) {
+  let d = '';
+  let run: [number, number][] = [];
+  const flush = () => { d += smoothRun(run); run = []; };
+  for (let i = 0; i < xs.length; i++) {
+    const y = ys[i];
+    if (y == null || !Number.isFinite(y)) { flush(); continue; }
+    run.push([xs[i], y as number]);
+  }
+  flush();
+  return d;
+}
+
+/** Straight segments through the points (for staircases and other corners). */
+export function poly(xs: ArrayLike<number>, ys: ArrayLike<number | null>) {
   let d = '', pen = false;
   for (let i = 0; i < xs.length; i++) {
     const y = ys[i];
     if (y == null || !Number.isFinite(y)) { pen = false; continue; }
     d += `${pen ? 'L' : 'M'}${xs[i].toFixed(1)} ${(y as number).toFixed(1)}`;
     pen = true;
+  }
+  return d;
+}
+
+function smoothRun(p: [number, number][]) {
+  const n = p.length;
+  if (!n) return '';
+  const f = (v: number) => v.toFixed(1);
+  let d = `M${f(p[0][0])} ${f(p[0][1])}`;
+  if (n === 1) return d;
+  if (n === 2) return d + `L${f(p[1][0])} ${f(p[1][1])}`;
+  // secant slopes, then tangents limited so that each piece stays monotone
+  const h: number[] = [], s: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    h.push(p[i + 1][0] - p[i][0] || 1e-9);
+    s.push((p[i + 1][1] - p[i][1]) / h[i]);
+  }
+  const m = new Array<number>(n);
+  m[0] = s[0]; m[n - 1] = s[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    m[i] = s[i - 1] * s[i] <= 0 ? 0 : (3 * (h[i - 1] + h[i])) /
+      ((2 * h[i] + h[i - 1]) / s[i - 1] + (h[i] + 2 * h[i - 1]) / s[i]);
+  }
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = p[i], [x1, y1] = p[i + 1], t = h[i] / 3;
+    d += `C${f(x0 + t)} ${f(y0 + m[i] * t)} ${f(x1 - t)} ${f(y1 - m[i + 1] * t)} ${f(x1)} ${f(y1)}`;
   }
   return d;
 }
