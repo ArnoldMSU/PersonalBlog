@@ -26,6 +26,7 @@ import idea from './data/idea.json';
 import blur from './data/blur.json';
 import board from './data/board.json';
 import boardNb from './data/board_nb.json';
+import mulaw from './data/mulaw.json';
 import { rate, kbpsText, sizeText } from '../../../lib/bitrate';
 
 export const kb = (src, k) => kbpsText(rate(src, k));
@@ -75,7 +76,7 @@ export const au = (f) => `/audio/speech-compression/${f}`;
   ]}
 />
 
-**Listen first.** One 16 kHz clip through the coders built here and through four standard codecs, from the most bits to the fewest. Each score is the mean over four speakers. PESQ and STOI compare with the original; DNSMOS[^dnsmos] needs no original and rates how natural the clip sounds. Opus, AMR-WB and G.722 are standards with decades of engineering behind them; ours are a few hundred lines of PyTorch. At 16 kbps our pulse coder scores 3.13 in naturalness against 3.32 for AMR-WB; at 8 kbps the gap is wider, 2.75 against 3.28.
+**Listen first.** One 16 kHz clip through our coders and four standards, most bits first. Scores are means over four speakers: PESQ and STOI compare with the original, DNSMOS[^dnsmos] rates naturalness from the clip alone. At 16 kbps our pulse coder scores 3.13 in naturalness against 3.32 for AMR-WB.
 
 <ListeningBoard title="One clip, every codec · 16 kHz" rows={board} />
 
@@ -87,7 +88,7 @@ export const au = (f) => `/audio/speech-compression/${f}`;
 - Below about 16 kbps, every classic codec that sounds good models the vocal tract and its source.
 </Gist>
 
-A second of uncompressed telephone speech is 8000 samples of 16 bits, or 128 kbps. A mobile call carries the same second in 6 to 13 kbps, and a WebRTC call with Opus in 12 to 32 kbps. The table lists the codecs most people have used, oldest first.
+Uncompressed telephone speech is 8000 samples of 16 bits a second, 128 kbps. A mobile call sends it in 6 to 13 kbps, a WebRTC call with Opus in 12 to 32.
 
 <table>
   <thead><tr><th>Year</th><th>Codec</th><th>kbps</th><th>Where</th><th>How</th></tr></thead>
@@ -101,14 +102,14 @@ A second of uncompressed telephone speech is 8000 samples of 16 bits, or 128 kbp
   </tbody>
 </table>
 
-The telephone sound has two causes. The first is the narrow band: sampling at 8 kHz with nothing kept above 3.4 kHz removes the hiss of /s/ and /f/ and much of a voice's presence. The second clip below lets you hear that cut on its own. The codec adds the rest. At 1 to 2 bits per sample it cannot send the waveform, so it sends a description, and whatever the description misses comes back as buzz, roughness or hiss.
+The telephone sound has two causes. The band stops at 3.4 kHz, which removes the hiss of /s/ and /f/ (second clip). And at 1 to 2 bits per sample the codec cannot send the waveform, so it sends a description; what the description misses comes back as buzz or hiss.
 
 <Audio src={au('board-orig.wav')} label="Original, 16 kHz" meta={kb(au('board-orig.wav'))} note={sz(au('board-orig.wav'))} />
 <Audio src={au('board-nb-orig.wav')} label="Same clip at 8 kHz, telephone band" meta={kb(au('board-nb-orig.wav'), 128)} note={sz(au('board-nb-orig.wav'), 128)} />
 <Audio src={au('board-nb-amr-8.wav')} label="Same clip through AMR, as in a 3G call" meta={kb(au('board-nb-amr-8.wav'), 7.95)} note={sz(au('board-nb-amr-8.wav'), 7.95)} />
 <Audio src={au('board-amrwb-12.wav')} label="Same clip through AMR-WB, as in a 4G call" meta={kb(au('board-amrwb-12.wav'), 12.65)} note={sz(au('board-amrwb-12.wav'), 12.65)} />
 
-Quality throughout is PESQ[^pesq], a model of a listening test that compares the decoded clip with the original, measured on four English sentences from LibriTTS-R[^libritts]. Its scale runs from 1 (bad) to 4.5 (no audible difference). At 16 kHz we use wideband PESQ[^pesqwb], whose scale ends at 4.64. PESQ punishes any change, even one that sounds better, so the boards also show DNSMOS, which scores naturalness from the decoded clip alone. Every player shows its bitrate, how many times smaller it is than 16-bit PCM, and the size of the clip.
+Quality is PESQ[^pesq], a model of a listening test against the original, from 1 to 4.5, on four sentences from LibriTTS-R[^libritts]; at 16 kHz it is wideband PESQ[^pesqwb], up to 4.64. PESQ punishes any change, even a pleasant one, so the boards also show DNSMOS.
 
 ## How a speech codec works
 
@@ -126,37 +127,35 @@ Quality throughout is PESQ[^pesq], a model of a listening test that compares the
 - How much can the decoder fix afterwards, at no cost in bits?
 </InShort>
 
-**Short answers.** A codec is a pair of maps: an encoder takes a signal $x$ to a string of bits, and a decoder takes the bits to $\hat x$. The bitrate is counted from the bits.
+**Short answers.** An encoder maps a signal $x$ to bits, a decoder maps the bits to $\hat x$, and the bitrate is counted from the bits.
 
-- A voice is a source in the throat, pulses from the vocal folds or the noise of air, filtered by the vocal tract (throat, mouth and lips).
+- A voice is a source in the throat (vocal-fold pulses or air noise) filtered by the vocal tract.
 - The filter changes slowly and costs 30 bits per 20 ms; the source gets the rest of the bits.
-- Within a frame, the bits go where the spectrum is loud, by a rule the decoder can repeat, so the split itself costs nothing.
-- After decoding, a post-filter deepens the valleys between formants and between harmonics, where coding noise is easiest to hear. This also costs no bits.
-
-Fig. 2 puts the pieces in order.
+- Within a frame the bits go where the spectrum is loud, by a rule the decoder repeats, so the split is free.
+- A post-filter deepens the valleys between formants and harmonics, where noise is heard most. Also free.
 
 <CodecScheme caption="Fig. 2 — The codec built in this post. Orange: what is sent. The filter and the excitation are coded; the rebuild, post-filter and mastering use only what was sent." />
 
-**What is known and what we add.** Every stage is known: linear prediction, line spectral frequencies, closed-loop differential coding, the MDCT, LPC-shaped coding in the MDCT domain as in TCX, pulses chosen by analysis by synthesis as in CELP, and AMR-style post-filters. Each is cited where it appears below. The three propositions below are classic results, stated in the form we use. What we add is not a new theorem but a rebuild and a measurement:
+**What is known and what we add.** Every stage is known and cited where it appears; the propositions are classic results. What we add:
 
-1. Every coder runs at the same bitrates, at 8 and 16 kHz, next to AMR, AMR-WB and Opus, scored for fidelity (PESQ, STOI) and naturalness (DNSMOS).
-2. One small coder joins the known pieces: the MDCT divided by the LPC envelope, with the remainder sent as time-domain pulses (a pitch train plus single pulses), then an AMR-style post-filter. With the post-filter, pulses beat coding the bins one by one at every rate we tried.
-3. Each piece is switched on one at a time, so the gain of each is measured on its own.
+1. Every coder at the same bitrates, 8 and 16 kHz, next to AMR, AMR-WB and Opus, scored by PESQ, STOI and DNSMOS.
+2. One small coder from known pieces: MDCT divided by the LPC envelope, the rest sent as pulses, then an AMR-style post-filter.
+3. Each piece switched on alone, so its gain is measured.
 
-Every coder is written in one small PyTorch framework, `codecflow`. A codec is a chain of stages joined with `>>`. Each stage has an encoder half and a decoder half, and declares what it sends as a quantized `Param`. The decoder sees only those params, so it cannot read the input, and every bitrate is counted from what was actually sent:
+All coders are written in a small PyTorch framework, `codecflow`: a codec is a chain of stages joined with `>>`, each with an encoder and a decoder half. The decoder sees only the quantized params a stage sends, so every bitrate is counted from what was sent:
 
 <RepoCode path="code/codecflow/codecflow/stages.py" region="pcm" title="A whole stage: PCM" />
 
 ## Simple encodings
 
 <Gist>
-- μ-law rounds each sample on a log scale, so the error is a constant fraction of the sample. 8 bits, 64 kbps.
-- A wavelet tree splits speech into octave bands. Each band gets a step and bits from its own RMS.
-- Coding differences works only in a closed loop. Then the error never exceeds half a step.
+- μ-law rounds each sample on a log scale: the error is a fixed fraction of the sample. 8 bits, 64 kbps.
+- A wavelet tree splits speech into octave bands; each band gets a step and bits from its own loudness.
+- Differences must be coded in a closed loop. Then the error never exceeds half a step.
 <GistSketch kind="bands" slot="visual" />
 </Gist>
 
-**μ-law.** The ear hears relative error. A mistake of 0.01 matters on a quiet sample of 0.02, and not on a loud one of 0.8. So G.711 does not round $x \in [-1, 1]$ directly. It rounds
+**μ-law.** G.711 does not round the sample $x \in [-1, 1]$ itself. It rounds
 
 <Where items={{ 'x': 'one sample, scaled to $[-1, 1]$', '\\mu': 'how strong the curve is: 0 is linear, G.711 uses 255', 'F': 'the companding curve; the decoder applies $F^{-1}$' }} />
 
@@ -164,41 +163,53 @@ $$
 F(x) = \operatorname{sgn}(x)\,\frac{\ln(1 + \mu |x|)}{\ln(1 + \mu)}, \qquad \mu = 255,
 $$
 
-with 8 bits, and the decoder applies $F^{-1}$. For $|x| \gg 1/\mu$ the slope is $F'(x) \approx 1/(|x| \ln(1+\mu))$. So a fixed step in $F$ is a step proportional to $|x|$ in $x$, and the error stays a constant fraction of the signal. Eight bits of μ-law give PESQ 4.09 at 8 kHz, as good as 13 plain bits.
+with 8 bits. A fixed step in $F$ is a step proportional to $|x|$ in $x$ (for $|x| \gg 1/\mu$), so the levels crowd near zero. Fig. 3 shows what this does to the noise: 8 uniform bits leave a constant noise floor that rises above the quiet parts; 8 bits of μ-law move the noise under the speech. PESQ 4.09, as good as 13 plain bits.
 
-**A wavelet coder: WAX.** μ-law treats every sample alike, but speech is not alike across frequency. Most of its energy is below 1 kHz, and the ear tolerates more noise under the loud low bands than in the quiet high ones. A wavelet tree splits the signal into octave bands: 0–0.5, 0.5–1, 1–2 and 2–4 kHz, from three levels of the db5 wavelet[^daub]. A band half as wide needs only half the samples, so the total count stays the same (Fig. 3). We call this codec WAX.
+<Figure caption="Fig. 3 — Before and after μ-law, 8 bits each, on one 8 kHz sentence. Curve: F (orange) against no companding (grey). Levels: per 20 ms, of the speech (black), the error of 8 uniform bits (grey) and the error of 8 bits of μ-law (orange).">
+  <Panels>
+    <Panel label="Companding curve">
+      <Plot bare height={150} spec={{ x: [0, 1], y: [0, 1.02], xAxis: { ends: ['0', '|x| = 1'] }, yAxis: { ends: ['0', '1'] }, series: [{ x: [0, 1], y: [0, 1], soft: true }, { x: mulaw.a, y: mulaw.F, accent: true }] }} />
+    </Panel>
+    <Panel label="Noise follows the speech" accent>
+      <Plot bare height={150} spec={{ x: [0, 6], y: [-90, 0], xAxis: { ends: ['0', '6 s'] }, yAxis: { ends: ['−90 dB', '0'] }, series: [{ x: mulaw.t, y: mulaw.speech }, { x: mulaw.t, y: mulaw.uniform, soft: true }, { x: mulaw.t, y: mulaw.mulaw, accent: true }] }} />
+    </Panel>
+  </Panels>
+</Figure>
 
-<WaveletSplit data={visuals.wavelet} caption="Fig. 3 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 20 ms of a vowel and its four bands; each dot is one coefficient that is sent." />
+```python
+y = sign(x) * log1p(mu * abs(x))
+y = y / log1p(mu)        # F(x)
+q = round(y * 127)       # sent, 8 bits
+y = abs(q / 127)         # decoder
+x = sign(q) * expm1(y * log1p(mu)) / mu
+```
 
-Every quantizer in this post is the same uniform $b$-bit quantizer with step $\Delta$:
+<Audio src={au('board-nb-mulaw.wav')} label="μ-law, 8 bits per sample" meta={kb(au('board-nb-mulaw.wav'), 64)} note={sz(au('board-nb-mulaw.wav'), 64)} />
 
-$$
-Q_{b,\Delta}(x) = \Delta\left(\operatorname{clip}\left(\left\lfloor x/\Delta \right\rfloor,\, -2^{b-1},\, 2^{b-1}-1\right) + \tfrac12\right).
-$$
+**A wavelet coder: WAX.** Speech is not alike across frequency, so we call our next codec WAX and give each band its own quantizer, in three steps.
 
-Coders differ only in where $\Delta$ comes from. Fig. 4 shows the three choices on one band:
+1. **Split.** A low-pass and a high-pass filter halve the band, and each half keeps every second sample. The low half is split again, three times (db5 wavelet[^daub]): bands 0–0.5, 0.5–1, 1–2 and 2–4 kHz, with as many samples in total as the input (Fig. 4).
+2. **Quantize each band by its loudness.** The low bands carry the voice's energy; the high bands are quiet and carry the detail, so a few bits are enough there. Every 20 ms each band sends its RMS $\sigma_j$ in 5 bits; its step follows $\sigma_j$, and its bits are $b_j = \operatorname{round}(\log_2 \sigma_j - \theta)$, with $\theta$ set so the frame fits the budget. At 24 kbps this gives PESQ 3.28, against 2.86 with equal bits. Fig. 5 plays each band.
+3. **Or code differences, in a closed loop.** Neighbouring samples are close, so sending $x_n - x_{n-1}$ looks cheaper. But if the decoder adds up quantized differences, it adds up their errors too, and drifts (Fig. 6). The closed loop quantizes the difference from the decoder's own last value, $q_n = Q(x_n - \hat x_{n-1})$, so each step also corrects the last error. Proposition 1, the classic DPCM result[^dpcm], says when this never overloads.
 
-- **Fixed.** One step for the whole signal, from its peak, sent once. Quiet frames waste most of the levels.
-- **Adaptive.** A step from the band's RMS $\sigma$, sent every 20 ms with 5 bits, so it follows the loudness.
-- **Delta loop.** The coder sends differences between samples, with a step from the largest change in the frame.
+```python
+bands = wavelet(x, "db5", levels=3)
+for band in frames(bands, ms=20):
+    s = rms(band)          # sent, 5 bits
+    b = round(log2(s) - theta)
+    q = Q(band / s, b)     # sent
+# closed loop on one band
+prev = 0.0
+for x_n in band:
+    q = Q(x_n - prev)      # sent
+    prev = prev + q        # = decoder
+```
 
-<QuantizerView data={visuals.quant} caption="Fig. 4 — 36 samples of the lowest and the top wavelet band through a b-bit quantizer. The error must stay inside ±Δ/2 (grey). Fixed: one step for the whole signal. Adaptive: a step from the band's RMS. Delta loop: a step from the largest change, coding the difference from the decoder's last value." />
+<WaveletSplit data={visuals.wavelet} caption="Fig. 4 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 20 ms of a vowel and its four bands; each dot is one coefficient that is sent." />
 
-The adaptive step also decides the bits. The decoder receives every $\sigma_j$, so inside a budget of $B$ bits per frame both sides can compute
+<CodecPipeline family="Simple encoding · wavelet bands (WAX)" data={coders.wavelet.pipeline} caption="Fig. 5 — Four octave bands, 24 kbps. Each band plays alone." />
 
-$$
-b_j = \operatorname{clip}\left(\operatorname{round}\left(\log_2 \sigma_j - \theta\right),\, 0,\, 6\right), \qquad \textstyle\sum_j n_j b_j \le B ,
-$$
-
-where band $j$ has $n_j$ samples in the frame and the threshold $\theta$ is found by bisection. One more bit halves the step, so the bits go where $\sigma_j$ is largest. A band below the threshold gets no bits and is replaced by noise at its RMS. At 24 kbps this gives PESQ 3.28, against 2.86 when the same bits are spread evenly. Fig. 6 lets you hear every band.
-
-**Why a closed loop.** Neighbouring samples are close, so sending the difference $x_n - x_{n-1}$ looks cheaper than sending $x_n$. Done naively, the decoder adds up the quantized differences, and with them their errors, so its output drifts (Fig. 5, open loop). A closed loop instead quantizes the difference from the decoder's own last value, $q_n = Q(x_n - \hat x_{n-1})$. Every step then also corrects the previous error.
-
-<DeltaLoop caption="Fig. 5 — A smooth signal coded by its differences with a b-bit quantizer. Open loop: quantize xₙ − xₙ₋₁ and sum; the errors accumulate. Closed loop: quantize the difference from the decoder's last value; the error stays inside ±Δ/2 (grey band)." />
-
-The next proposition does two jobs. It says how to choose the step so that the loop never overloads, and it predicts when a delta loop is worth its bits at all.
-
-Proposition 1, the classic DPCM result[^dpcm], makes this exact. It uses one property of the quantizer: $|y - Q(y)| \le \Delta/2$ whenever $|y| \le 2^{b-1}\Delta$. Outside this range the quantizer overloads.
+<DeltaLoop caption="Fig. 6 — A smooth signal coded by its differences with a b-bit quantizer. Open loop: quantize xₙ − xₙ₋₁ and sum; the errors accumulate. Closed loop: quantize the difference from the decoder's last value; the error stays inside ±Δ/2 (grey band)." />
 
 <Where items={{ 'Q': '$b$-bit midrise quantizer: the nearest of the $2^b$ levels $(i + \\frac12)\\Delta$, $-2^{b-1} \\le i < 2^{b-1}$', '\\hat x_n': 'what the decoder has after step $n$', '\\varepsilon_n': 'reconstruction error $x_n - \\hat x_n$' }} />
 
@@ -227,12 +238,7 @@ By definition $\varepsilon_n = (x_n - \hat x_{n-1}) - Q(x_n - \hat x_{n-1})$, an
 
 </Proof>
 
-The gain is the factor $L/N$, a bound on the step between neighbouring samples of a signal of amplitude 1. A full-scale sine of frequency $f_0$ sampled at $f_s$ has $L/N = 2\pi f_0/f_s$. At 200 Hz and 8 kHz that is 0.16, a gain of 16 dB. In the lowest wavelet band, which is sampled at 1 kHz, the same sine gives 1.26 and no gain at all. Wavelet bands are critically sampled (each band is decimated to its own Nyquist rate), so the proposition predicts little gain, and that is what we measure: on the low band, the delta loop matches plain adaptive quantization at 32 and 24 kbps and is slightly worse at 16 and 12 kbps.
-
-
-<CodecPipeline family="Simple encoding · wavelet bands (WAX)" data={coders.wavelet.pipeline} caption="Fig. 6 — Four octave bands, 24 kbps. Each band plays alone." />
-
-WAX knows nothing about voices, and it holds up down to about 25 kbps. Below that, one step per octave is too coarse: the coder cannot tell a harmonic from the gap next to it. The rest of the post looks inside the bands, using how a voice is made.
+The gain is $L/N$, the largest step between samples. A 200 Hz sine at 8 kHz has $L/N = 0.16$, 16 dB of gain; in the lowest wavelet band, sampled at 1 kHz, it is 1.26 and the gain is gone. Wavelet bands are critically sampled, so the delta loop only matches plain adaptive steps there, as we measure. WAX holds up to about 25 kbps; below that one step per octave cannot tell a harmonic from the gap next to it.
 
 ## Modelling the vocal tract
 
@@ -253,11 +259,11 @@ WAX knows nothing about voices, and it holds up down to about 25 kbps. Below tha
 <GistSketch kind="swap" slot="visual" />
 </Gist>
 
-Fig. 7 shows one 32 ms frame of a vowel. In time it repeats once per puff of air through the vocal folds; the repeat rate is the fundamental frequency $F_0$. In frequency, the repetition becomes a comb of harmonics at multiples of $F_0$. Their heights follow a smooth curve, the resonances of the vocal tract, and the peaks of that curve are the formants.
+A vowel repeats once per puff of air through the vocal folds, at the fundamental frequency $F_0$. Its spectrum is a comb of harmonics at multiples of $F_0$, with heights that follow a smooth curve, the vocal tract; its peaks are the formants (Fig. 7).
 
 <FrameViews data={frames} caption="Fig. 7 — One 32 ms frame: the wave, its spectrum with the LPC envelope, and its DCT." />
 
-The source–filter model[^fant] makes this exact. Within a frame, the samples $s_n$ are a unit-power source $e_n$ passed through an all-pole filter. The source is pulses every $T_0$ samples for voiced sounds, or white noise for unvoiced ones:
+The source–filter model[^fant]: within a frame, speech is a unit-power source $e_n$ (pulses every $T_0$ samples when voiced, white noise when not) through an all-pole filter:
 
 <Where items={{ 's_n': 'speech samples of one frame', 'e_n': 'the source, unit power', 'a_k': 'filter coefficients; $p = 10$ at 8 kHz', 'G': 'gain', 'X(z)': 'z-transform $\\sum_n x_n z^{-n}$: a delay becomes a product with $z^{-1}$', '\\omega': 'frequency in radians per sample' }} />
 
@@ -265,9 +271,9 @@ $$
 s_n = \sum_{k=1}^{p} a_k\, s_{n-k} + G\, e_n, \qquad S(z) = \frac{G}{A(z)}\,E(z), \quad A(z) = 1 - \sum_{k=1}^{p} a_k z^{-k} .
 $$
 
-On the unit circle, $z = e^{j\omega}$, the z-transform is the Fourier transform. So $1/|A(e^{j\omega})|$ is the gain of the vocal tract at frequency $\omega$: the envelope in Fig. 7. The filter is stable when every root of $A$ lies inside the unit circle, and a conjugate pair of roots close to the circle is a formant.
+On the unit circle $z = e^{j\omega}$, so $1/|A(e^{j\omega})|$ is the envelope in Fig. 7. The filter is stable when all roots of $A$ lie inside the circle; a root pair near the circle is a formant.
 
-The two parts can be separated and swapped (Fig. 8). Keep the filter of a real sentence and change only the source: the words stay, and the voice changes.
+Swap the source and keep the filter: the words stay and the voice changes (Fig. 8).
 
 <SourceSwap data={audio.swap} caption="Fig. 8 — The filter of every frame of a sentence, applied to a different source. Top: the source. Bottom: the result." />
 
@@ -280,34 +286,41 @@ The two parts can be separated and swapped (Fig. 8). Keep the filter of a real s
 <GistSketch kind="vocoder" slot="visual" />
 </Gist>
 
-Linear prediction finds $A$ from the signal. Let $x$ be one frame of speech, windowed and set to zero outside it. The residual is what a prediction from the $p$ previous samples misses,
+Linear prediction finds $A$ from a windowed frame $x$: the coefficients minimise the energy of the prediction residual
 
 $$
 \rho_n = x_n - \sum_{k=1}^{p} a_k\, x_{n-k},
 $$
 
-and the coefficients minimise its energy $\sum_n \rho_n^2$. Setting the derivative in each $a_i$ to zero gives the normal equations
+Setting the derivatives to zero gives the normal equations
 
 $$
 \sum_{k=1}^{p} r_{|i-k|}\, a_k = r_i \quad (i = 1, \dots, p), \qquad r_k = \sum_n x_n x_{n+k},
 $$
 
-a symmetric Toeplitz system in the autocorrelation $r_k$. The Levinson–Durbin recursion solves it in $O(p^2)$ operations, building the predictors of order $1, \dots, p$ in turn. Step $i$ produces one number $k_i$, the reflection coefficient, and all roots of $A$ lie inside the unit circle exactly when every $|k_i| < 1$. So a quantizer that keeps each $k_i$ in $(-1, 1)$ keeps the decoder's filter stable. The residual is the source times the gain, $\rho_n = G e_n$.
+a Toeplitz system in the autocorrelation, solved in $O(p^2)$ by the Levinson–Durbin recursion. Each step gives a reflection coefficient $k_i$, and the filter is stable exactly when every $|k_i| < 1$. The residual is the scaled source, $\rho_n = G e_n$.
 
+The LPC-10 vocoder[^lpc10] throws the residual away and sends only the filter, the pitch and the gain: 54 bits per 22.5 ms, 2.4 kbps. The decoder makes up pulses or noise. Every word survives, but the voice is buzzy, because a real source is never only pulses or only noise.
 
-The simplest LPC coder, the LPC-10 vocoder[^lpc10], throws the residual away. It sends 54 bits per 22.5 ms, or 2.4 kbps, and the decoder makes up a source of pulses or noise. Every word survives, but the voice is buzzy, because a real source is never only pulses or only noise. CELP codecs such as AMR send the residual from a codebook instead. We keep the filter and move to the frequency domain.
+```python
+r = autocorr(frame * win, p)
+a, k = levinson(r, p)    # filter, sent
+T = pitch(frame)         # 0 if unvoiced
+G = rms(residual(frame, a))
+# decoder
+e = train(T) if T else noise()
+y = synth(G, a, e)       # 1/A(z)
+```
 
 <CodecPipeline family="Model-based coder · LPC vocoder" data={audio.pipelines.parametric} caption="Fig. 9 — The LPC vocoder at 2.4 kbps. Press play on a stage to hear the signal at that point." />
 
-**Sending the filter.** The rest of the post needs the filter in few bits, and the decoder needs it stable. Line spectral frequencies give both.
-
-Quantizing the ten coefficients one by one wastes bits, because they are not independent. A vector quantizer codes several numbers together. For that it needs coordinates in which nearby vectors mean nearby envelopes, and in which every vector it may send is a stable filter. Line spectral frequencies are such coordinates[^lsf]. For $A$ of even order $p$, form
+**Sending the filter.** Coding the ten coefficients one by one wastes bits. A vector quantizer codes them together, but needs coordinates where nearby vectors mean nearby envelopes and every vector is a stable filter. Line spectral frequencies are such coordinates[^lsf]. For $A$ of even order $p$, form
 
 $$
 P(z) = A(z) + z^{-(p+1)} A(z^{-1}), \qquad Q(z) = A(z) - z^{-(p+1)} A(z^{-1}),
 $$
 
-so that $A = \frac12 (P + Q)$. $P$ has the root $z = -1$ and $Q$ the root $z = 1$.
+so that $A = \frac12 (P + Q)$, with roots $z = -1$ of $P$ and $z = 1$ of $Q$.
 
 <Theorem kind="Proposition" title="The roots of P and Q interlace on the unit circle">
 
@@ -323,21 +336,21 @@ where the odd-numbered $\omega_i$ belong to $P$ and the even-numbered ones to $Q
 
 </Theorem>
 
-The proof follows the phase of the all-pass $z^{-(p+1)}A(z^{-1})/A(z)$ around the unit circle; see Soong and Juang[^lsf]. The order is all that stability needs: if the decoder sorts the angles and keeps them a little apart, its filter is stable. The angles also behave like frequencies: two close together mark a formant, and moving one changes the envelope mainly near it.
+The proof follows the phase of the all-pass $z^{-(p+1)}A(z^{-1})/A(z)$; see Soong and Juang[^lsf]. So the decoder only has to keep the angles sorted and a little apart to get a stable filter, and two close angles mark a formant.
 
-Ten angles at 30 bits would need a codebook of $2^{30}$ entries. A split vector quantizer[^splitvq] cuts the vector into $(\omega_1, \omega_2, \omega_3)$, $(\omega_4, \omega_5, \omega_6)$ and $(\omega_7, \dots, \omega_{10})$ and gives each its own codebook of $2^{10}$ entries. The encoder sends, for each sub-vector $\omega^{(j)}$, the index of its nearest entry,
+A split vector quantizer[^splitvq] cuts the ten angles into groups of 3, 3 and 4, each with a codebook of $2^{10}$ entries trained by k-means (LBG[^lbg]) on 450 thousand LibriTTS-R frames from speakers not in our tests. The encoder sends the nearest entry of each group, 30 bits:
 
 $$
 i_j = \arg\min_{i} \big\lVert \omega^{(j)} - c^{(j)}_i \big\rVert^2 ,
 $$
 
-$3 \times 10 = 30$ bits. We train the codebooks with k-means (the LBG algorithm[^lbg]) on 450 thousand frames of LibriTTS-R: 2.5 hours from 230 speakers, none of them in our test clips. The error of a quantized envelope is measured by its spectral distortion, the RMS over frequency of the difference of the two log spectra:
+The error is the spectral distortion, the RMS difference of the two log envelopes:
 
 $$
 \mathrm{SD} = \sqrt{\frac{1}{\pi} \int_0^{\pi} \Big( 10 \log_{10} \frac{|\hat A(e^{j\omega})|^2}{|A(e^{j\omega})|^2} \Big)^{2} d\omega}\ \ \text{dB}.
 $$
 
-A mean of about 1 dB with under 2 % of frames above 2 dB and none above 4 dB is usually taken as transparent[^splitvq]. Fig. 10 shows one frame through each quantizer.
+About 1 dB mean, under 2 % of frames above 2 dB and none above 4 dB counts as transparent[^splitvq] (Fig. 10).
 
 <LSFView data={lsf.view} caption="Fig. 10 — One voiced 20 ms frame. Top: its LPC envelope, the ten line spectral frequencies (ticks) and the values sent (dots). Bottom: the 1024 entries of the first codebook near this frame (a slice in ω₃), the frame's first three LSFs (ring) and the entry sent (orange). The chips compare the split vector quantizer with scalar log-area ratios." />
 
@@ -350,8 +363,7 @@ A mean of about 1 dB with under 2 % of frames above 2 dB and none above 4 dB is 
   </tbody>
 </table>
 
-
-At 30 bits the split VQ is transparent, while scalar log-area ratios are far from it even at 41 bits. Every coder below sends its envelope in these 30 bits.
+The 30-bit split VQ is transparent; scalar log-area ratios are not, even at 41 bits. Every coder below sends its envelope this way.
 
 ### Divide by the envelope, then send pulses
 
@@ -362,18 +374,18 @@ At 30 bits the split VQ is transparent, while scalar log-area ratios are far fro
 <GistSketch kind="transform" slot="visual" />
 </Gist>
 
-A transform coder cuts the signal into 20 ms frames of $N = 160$ samples and applies an orthogonal transform to each. We use the DCT-IV, whose basis functions are cosines at $\omega_k = \pi(k + \frac12)/N$, 25 Hz apart at 8 kHz:
+A transform coder cuts the signal into 20 ms frames of $N = 160$ samples and applies the DCT-IV, cosines at $\omega_k = \pi(k + \frac12)/N$, 25 Hz apart at 8 kHz:
 
 $$
 X_k = \sqrt{\tfrac{2}{N}} \sum_{n=0}^{N-1} x_n \cos\!\Big(\frac{\pi}{N}\big(n+\tfrac12\big)\big(k+\tfrac12\big)\Big), \qquad k = 0, \dots, N-1 .
 $$
 
-The whole idea rests on one fact, used twice: the cosine transform of a periodic sequence is a few pulses. Fig. 11 shows the four steps.
+The idea rests on one fact, used twice: the cosine transform of a periodic sequence is a few pulses (Fig. 11).
 
-1. A voiced frame is periodic with period $T_0 = 1/F_0$. Its DCT therefore has peaks only at the harmonics, and their heights follow the vocal tract: $X_k \approx E_k\, U_k$, where $U_k$ is the DCT of the source.
-2. The peaks are $F_0$ apart (5 to 8 bins), while the envelope changes slowly. Blurring $|X_k|$ over more than one harmonic spacing removes the peaks and leaves the envelope. The LPC envelope from 30 bits does the same job with a model.
-3. Dividing by the envelope leaves $U_k = X_k / E_k$: equal peaks every $F_0$. Across the bins, this sequence is close to periodic.
-4. One more cosine transform turns it into a few pulses, one every $T_0$: the source, a pulse train in time.
+1. A voiced frame has period $T_0 = 1/F_0$, so its transform has peaks only at the harmonics, with heights that follow the vocal tract: $X_k \approx E_k U_k$.
+2. Blurring $|X_k|$ over more than one harmonic spacing leaves the envelope $E_k$; the 30-bit LPC envelope does the same with a model.
+3. Dividing by it leaves $U_k = X_k / E_k$: equal peaks every $F_0$, close to periodic across the bins.
+4. One more cosine transform makes it a few pulses, one every $T_0$: the source.
 
 <Figure caption="Fig. 11 — The idea, on an idealized vowel /a/ with F₀ = 125 Hz. 1: the magnitudes of the transform, harmonics under the vocal-tract curve. 2: blurring them over 160 Hz gives the envelope (orange). 3: dividing by it leaves a flat comb, close to periodic with period F₀. 4: the cosine transform of that comb is a few pulses, one every T₀ = 8 ms.">
   <Panels>
@@ -395,24 +407,26 @@ The whole idea rests on one fact, used twice: the cosine transform of a periodic
   <Formula bare tex="U_k = \frac{X_k}{E_k} \approx \sum_{m} \delta\big(f_k - m F_0\big) \;\xrightarrow{\;\text{cosine transform}\;}\; \sum_{j} \delta\big(t - j T_0\big)" caption="A comb with spacing F₀ transforms into pulses with spacing T₀ = 1/F₀" />
 </Figure>
 
+**Sending the pulses.** The pulse coder sends step 4, as Opus's CELT sends its normalised bands as pulses[^celt]:
 
-**Sending the pulses.** The pulse coder sends step 4 directly, as Opus's CELT sends its normalised MDCT bands as pulses[^celt]. Each frame gets one pitch train, which costs 7 bits for its period $T$, 8 for its phase and 3 for its amplitude. It also gets $K$ single pulses. The positions of the single pulses are sent as one set: there are $\binom{P}{K}$ ways to choose $K$ of $P$ positions, so the set costs $\lceil \log_2 \binom{P}{K} \rceil$ bits. Each amplitude costs 3 bits, and the scale goes into the frame gain. $K$ is the largest count that fits the budget. The encoder finds the pulses greedily by analysis by synthesis, as CELP coders do[^celp]: it takes the best pitch train, then adds one pulse at a time where the remaining error is largest, refitting all amplitudes by least squares after each one. The error is weighted by $E_k^{-1/2}$, so a pulse is placed where the noise would be heard, as the weighting filter in CELP does.
+- one pitch train: period $T$ (7 bits), phase (8 bits), amplitude (3 bits);
+- $K$ single pulses: positions as one set of $K$ out of $P$, $\lceil \log_2 \binom{P}{K} \rceil$ bits, and 3 bits per amplitude; $K$ is the largest count that fits;
+- the search is greedy analysis by synthesis, as in CELP[^celp]: best train first, then one pulse at a time, refitting all amplitudes by least squares, with the error weighted by $E_k^{-1/2}$ so pulses go where noise would be heard.
 
 <Where items={{ 'P': 'pulse positions per frame (time samples of the window)', 'K': 'single pulses per frame', 'A': 'the MDCT of a unit pulse at each position, times the envelope', 'T': 'pitch period of the train, in samples' }} />
 
 ```python
-r = X                    # what is left to code
+r = X                 # left to code
 for _ in range(K):
     score = (r @ A) ** 2 / norm
-    score[taken] = -1    # one pulse per place
-    j = score.argmax()
-    taken[j] = True
+    score[taken] = -1     # one per place
+    taken[score.argmax()] = True
     atoms = A[:, taken]
-    amp = lstsq(atoms, X)  # refit all
+    amp = lstsq(atoms, X) # refit all
     r = X - atoms @ amp
 ```
 
-On its own, at 16 to 6 kbps, the pulse coder scores 0.2 to 0.5 PESQ below sending every bin. A sparse excitation sounds thin and buzzy, a known artifact of CELP coders[^antisparse], and the post-filters of the next section are built to fix exactly that. With them, the pulses come out ahead at every rate we tried. The full coder is `PulseLPC` in [stages.py](https://github.com/ArnoldMSU/PersonalBlog/blob/main/code/codecflow/codecflow/stages.py).
+Alone, the pulse coder scores 0.2 to 0.5 PESQ below coding every bin: a sparse excitation sounds thin and buzzy, a known CELP artifact[^antisparse]. The post-filter below fixes exactly that, and then the pulses win at every rate. Listen in the post-processing section.
 
 ### The MDCT: overlap for free
 
@@ -423,7 +437,7 @@ On its own, at 16 to 6 kbps, the pulse coder scores 0.2 to 0.5 PESQ below sendin
 - Same coder, same bits: the MDCT gains 0.7 to 1.3 PESQ.
 </Gist>
 
-A block transform codes each 20 ms frame on its own. Its coding error is then a sum of cosines cut off at the frame edges, so the error jumps 50 times a second and the ear hears a rough buzz at the frame rate. The rectangular frame also leaks: a pure tone spreads into sidelobes at −13 dB (Fig. 12), which fills the gaps between harmonics and breaks the comb of step 3. The MDCT tapers every frame with a window and lets neighbours cross-fade, and it pays nothing for that.
+A block transform codes each frame alone, so its error jumps at every frame edge, a buzz at 50 Hz. Its rectangular frame also leaks: a tone spreads into sidelobes at −13 dB (Fig. 12), which fills the gaps between harmonics. The MDCT tapers and overlaps its frames and pays nothing for it.
 
 <Plot
   caption="Fig. 12 — How far one frame spreads a pure tone: the spectrum of the frame's window, against the distance from the tone in transform bins (25 Hz at 8 kHz). Black: the rectangular 20 ms frame of the block DCT, sidelobes at −13.6, −17.9 and −20.8 dB three, five and seven bins away. Orange: the 40 ms sine window of the MDCT, −31, −40 and −46 dB there."
@@ -436,20 +450,19 @@ A block transform codes each 20 ms frame on its own. Its coding error is then a 
   }}
 />
 
-
-**The MDCT is a DCT-IV of a folded frame**[^mdct][^mlt]. A frame is $2N$ samples, multiplied by the window $w_n = \sin\frac{\pi(n + 1/2)}{2N}$, and the next frame starts $N$ samples later. Cut the windowed frame into four quarters $a, b, c, d$ of $N/2$ samples, and let a subscript $r$ reverse the order. Then
+**The MDCT is a DCT-IV of a folded frame**[^mdct][^mlt]. A frame is $2N$ samples times the window $w_n = \sin\frac{\pi(n + 1/2)}{2N}$, and frames start $N$ apart. With the quarters $a, b, c, d$ and $r$ for reversal,
 
 $$
 \operatorname{MDCT}(a, b, c, d) = \operatorname{DCT\text{-}IV}\big(-c_r - d,\ \ a - b_r\big).
 $$
 
-Folding maps $2N$ samples to $N$, and mixes each sample with its mirror image in the same half: this is the time-domain aliasing. With $C$ the $N \times 2N$ MDCT matrix without the window and $J$ the $N \times N$ reversal,
+Folding maps $2N$ samples to $N$ and mixes each with its mirror image: time-domain aliasing. With $C$ the unwindowed MDCT matrix and $J$ the reversal,
 
 $$
 C^\top C = \begin{pmatrix} I - J & 0 \\ 0 & I + J \end{pmatrix},
 $$
 
-so $C^\top C$ returns the first half of a frame as $x_n - x_{N-1-n}$ and the second half as $x_{N+n} + x_{2N-1-n}$: each sample plus or minus its mirror image. The same samples are the first half of the next frame, where the mirror image comes back with the opposite sign, so the two aliases cancel in the sum.
+so each half comes back as the sample plus or minus its mirror. The next frame returns the same samples with the opposite sign, and the aliases cancel.
 
 <Theorem kind="Proposition" title="Time-domain aliasing cancellation (Princen–Bradley)">
 
@@ -482,8 +495,14 @@ Symmetry gives $w_{2N-1-n} = w_n$ and $w_{N+n} = w_{N-1-n}$, so the second brack
 
 </Proof>
 
+The sine window meets both conditions. Orthogonality also means a coefficient error reaches the signal with the same energy, so bits can be allocated on the coefficients.
 
-For a signal that is not periodic the same holds for every sample covered by two frames, and the coder pads the first and last half-frame. The sine window $w_n = \sin\frac{\pi(n+1/2)}{2N}$ satisfies both conditions. Orthogonality has one more consequence we use: an error in the coefficients appears in the signal with the same energy, so the bit allocation below works on the coefficients directly.
+```python
+fr = x.unfold(0, 2 * N, N) * win
+X = fr @ C.T            # N per frame, sent
+y = win * (X @ C)       # decoder
+y = overlap_add(y, N)   # aliases cancel
+```
 
 ### MDCT-domain LPC
 
@@ -501,29 +520,27 @@ $$
 U_k = \frac{X_k}{g\,E_k}, \qquad \hat X_k = g\,E_k\,\hat U_k .
 $$
 
-**Bits from the envelope.** The decoder knows $E_k$, so the number of bits $b_k$ of each bin can be computed on both sides and costs nothing to send. For independent Gaussian coefficients with variances $\sigma_k^2$ and squared error, the best split of a bit budget is reverse water-filling[^waterfill]:
+**Bits from the envelope.** The decoder knows $E_k$, so the bits per bin are computed on both sides for free. For Gaussian bins and squared error, the best split is reverse water-filling[^waterfill]:
 
 $$
 b_k = \max\!\left(0,\ \tfrac12 \log_2 \frac{\sigma_k^2}{\theta}\right), \qquad D_k = \min\!\left(\sigma_k^2,\ \theta\right),
 $$
 
-where the water level $\theta$ is set so that the bits fill the frame. Bins below $\theta$ get no bits and are filled with noise at the envelope level.
+with the water level $\theta$ set so the bits fill the frame; bins below it get noise at the envelope level.
 
 <Glance kind="waterfill" caption="At a glance: levels on a log scale. Each bin gets bits in proportion to its height above the water level θ; the noise is θ where there are bits and the bin itself where there are none." />
 
-
-We use a slightly different rule, $b_k = \operatorname{round}(\gamma \log_2 E_k - \theta)$, clipped to 0…6. Since $\hat X_k - X_k = g E_k (\hat U_k - U_k)$ and a bin with $b_k$ bits has an error variance $\propto 2^{-2 b_k}$, the noise spectrum is
+We use $b_k = \operatorname{round}(\gamma \log_2 E_k - \theta)$, clipped to 0…6. A bin with $b_k$ bits has error $\propto 2^{-2b_k}$, so the noise spectrum is
 
 $$
 \mathbb{E}\,\big|\hat X_k - X_k\big|^2 \;\propto\; g^2 E_k^2\, 2^{-2 b_k} \;\propto\; E_k^{2(1-\gamma)} .
 $$
 
-So $\gamma = 0$ (equal bits) keeps the noise parallel to the speech, $\gamma = 1$ is water-filling and makes it white, and $\gamma > 1$ pushes it lowest under the formants. One number sets the shape of the noise. Our coders use $\gamma = 1.6$.
+$\gamma = 0$ keeps the noise parallel to the speech, $\gamma = 1$ makes it white, and $\gamma > 1$ hides it under the formants. We use $\gamma = 1.6$.
 
 <Glance kind="slope" caption="At a glance: speech envelope (black) and coding noise (orange, dashed) for three slopes γ. The noise follows the speech at γ = 0, is flat at γ = 1, and is lowest under the formants at γ = 1.6, where the valleys are filled up to the envelope." />
 
-
-**Choosing the envelope by its effect.** Closed-loop selection of LPC quantizers is known from CELP coders[^closedlsf]; here it is applied to the MDCT-domain envelope. The decoder uses the envelope three times: to divide the bins, to give them bits, and to set the noise level in bins that get none. So the codebook entry nearest in LSF distance is not always the best one. The encoder takes the 8 nearest entries of each sub-vector, codes the whole frame with each, and keeps the entry whose coded frame is closest to the input.  Only the indices are sent, so it costs no extra bits, and it gains 0.02 PESQ at 16 kbps and 0.07 at 6 kbps.
+**Choosing the envelope by its effect.** The envelope divides the bins, sets their bits and sets the noise level, so the nearest codebook entry is not always the best. As in CELP coders[^closedlsf], the encoder codes the frame with the 8 nearest entries of each group and keeps the best. Only indices are sent: +0.02 PESQ at 16 kbps, +0.07 at 6 kbps.
 
 <CodecPipeline family="Both · MDCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 13 — The LPC envelope applied in the MDCT domain, 16 kbps. Bits per bin follow the envelope and are not sent." />
 
@@ -537,7 +554,7 @@ So $\gamma = 0$ (equal bits) keeps the noise parallel to the speech, $\gamma = 1
 - Pulses gain the most, because the post-filter also smooths their thin, buzzy excitation.
 </Gist>
 
-The decoder already has the filter $A$ and can estimate the pitch $T$. AMR and G.729 use both to shape the output after decoding[^postfilter]. We apply the same chain per 20 ms frame:
+The decoder has the filter $A$ and can estimate the pitch $T$; AMR and G.729 use both after decoding[^postfilter]. Per 20 ms frame:
 
 <Where items={{ 'A(z/\\gamma)': '$A$ with every root pulled toward 0 by $\\gamma$: a flatter copy of the envelope', 'T': 'pitch period, from the decoded signal', 'g': 'comb strength, $0.5\\times$ the voicing' }} />
 
@@ -545,7 +562,16 @@ $$
 H(z) = \frac{A(z/\gamma_n)}{A(z/\gamma_d)} \cdot \frac{1 + g\,z^{-T}}{1 + g}, \qquad \gamma_n = 0.55,\ \gamma_d = 0.70 .
 $$
 
-The first factor is the envelope, flattened twice by different amounts. Its ratio rises at the formants and dips between them, so it deepens the valleys between formants. The second factor is a comb with peaks at the harmonics of $1/T$, which deepens the valleys between harmonics. After the filter, the gain is reset so each frame keeps its energy. A fixed all-pass filter then spreads the phase above 1 kHz, which turns the clicks of a sparse excitation back into a smooth sound[^antisparse]. AMR also adds a tilt correction; on our coders it lowers PESQ, so we leave it out.
+- the first factor rises at the formants and dips between them: deeper valleys between formants;
+- the comb $1 + g z^{-T}$ deepens the valleys between harmonics;
+- the gain is reset so each frame keeps its energy, and a fixed all-pass spreads the phase above 1 kHz, which smooths the clicks of sparse pulses[^antisparse]. AMR's tilt correction lowers PESQ here, so we drop it.
+
+```python
+H = A(z / 0.55) / A(z / 0.70)
+H = H * comb(T, g)      # harmonics
+y = agc(x, filt(H, x))  # same energy
+y = disperse(y)         # all-pass
+```
 
 <table>
   <thead><tr><th>Bitrate</th><th>Bins</th><th>Bins + post</th><th>Pulses</th><th>Pulses + post</th></tr></thead>
@@ -559,7 +585,7 @@ The first factor is the envelope, flattened twice by different amounts. Its rati
   </tbody>
 </table>
 
-A last stage of mastering, the same treatment a voice recording gets, makes the output sound closer to a studio voice. It applies a low cut, a compressor, a very light low-pass and a peak limiter. It also pushes down the noise between harmonics above 2 kHz in voiced frames, the grainy part of coding noise. In vowels it shapes the flat noise fill above 2.5 kHz into the frame's harmonics with a comb at the pitch, which removes the "sss" hiss under vowels while leaving real fricatives, which are unvoiced, untouched. Mastering lowers PESQ by about 0.15, because PESQ penalises any change of timbre, so judge it by ear. We also tried learning a small correction inside the post-filter (a 32 × 32 matrix on each frame's envelope, shared by all speech): it gained at most 0.04 PESQ, so the classic filter stays.
+Mastering then treats the output like a voice recording: low cut, compressor, light low-pass and limiter, plus a comb at the pitch that turns the flat noise fill above 2.5 kHz in vowels into harmonics (no "sss" hiss). It lowers PESQ by about 0.15, since PESQ penalises any change of timbre; judge it by ear.
 
 <Audio src={au('pulses-nb8-raw.wav')} label="Pulses, no post-processing" meta={kb(au('pulses-nb8-raw.wav'), 8)} note={sz(au('pulses-nb8-raw.wav'), 8)} />
 <Audio src={au('pulses-nb8-post.wav')} label="Pulses + post-filter" meta={kb(au('pulses-nb8-post.wav'), 8)} note={sz(au('pulses-nb8-post.wav'), 8)} />
@@ -574,7 +600,7 @@ A last stage of mastering, the same treatment a voice recording gets, makes the 
 - At 16 kHz, Opus leads at every rate: our best coder at 32 kbps (3.76) is still below Opus at 12 kbps (3.92).
 </Gist>
 
-The table puts every coder of this post on shared bitrates at 8 kHz, highest first. Everything else is fixed: 30 envelope bits, the same quantizer and the same allocation slope. Bold marks the best of our coders in each row.
+Every coder at shared bitrates, 8 kHz, highest first; 30 envelope bits, the same quantizer and slope throughout. Bold is our best per row.
 
 <table>
   <thead><tr><th>kbps</th><th>Simple</th><th>MDCT</th><th>MDCT-LPC, bins</th><th>MDCT-LPC, pulses + post</th><th>Standard</th></tr></thead>
@@ -590,19 +616,19 @@ The table puts every coder of this post on shared bitrates at 8 kHz, highest fir
   </tbody>
 </table>
 
-Two comparisons are hidden in that table. The first is block DCT against MDCT, and blurred envelope against LPC envelope, at equal bits:
+Block DCT against MDCT, and blurred against LPC envelope, at equal bits:
 
 <Grid grid={blur.nb} />
 
-The MDCT is worth more than the choice of envelope: it adds 0.7 to 1.3 PESQ. In a block DCT the blur wins, because it follows the leakage between harmonics while the LPC envelope does not. In the MDCT that leakage is gone, and ten poles describe a voice better than 20 band means.
+The MDCT adds 0.7 to 1.3 PESQ, more than the envelope choice. In a block DCT the blur wins, since it follows the leakage between harmonics; in the MDCT the leakage is gone and LPC wins.
 
-The second is how bits move between frames. So far every frame gets the same bits, though a pause needs fewer than an onset. If each frame picks its option $o_t$ to minimise $D_t(o) + \lambda R_t(o)$ for one shared price $\lambda$ per bit, no other split of the same total bits has a lower total distortion[^shoham]. With $\lambda$ found by bisection, this lifts 12 kbps from 3.33 to 3.43.
+Moving bits between frames, by letting each frame minimise $D_t + \lambda R_t$ for one shared price $\lambda$[^shoham], lifts 12 kbps from 3.33 to 3.43.
 
-Our low rates next to AMR and Opus on one 8 kHz clip, with the post-filter and mastering:
+Our low rates next to AMR and Opus, 8 kHz, with post-filter and mastering:
 
 <ListeningBoard narrow title="One clip, low bitrates · 8 kHz" rows={boardNb} />
 
-**16 kHz.** Calls and voice messages today keep the band up to 8 kHz. Frames are still 20 ms, now 320 samples. One gain per frame is not enough here, so the MDCT-LPC coder sends 16 band gains (80 bits) on top of the 30 filter bits. The listening board at the top has every codec; the summary in wideband PESQ:
+**16 kHz.** Frames stay 20 ms (320 samples), and the MDCT-LPC coder adds 16 band gains (80 bits). Wideband PESQ:
 
 <table>
   <thead><tr><th>kbps</th><th>Ours</th><th>Standard</th></tr></thead>
@@ -616,9 +642,7 @@ Our low rates next to AMR and Opus on one 8 kHz clip, with the post-filter and m
   </tbody>
 </table>
 
-The board at the top plays all of them on one clip, our 16, 12 and 8 kbps included.
-
-The classic chain stops here. At 8 kHz, MDCT-domain coding at 24 kbps reaches what AMR does at 12.2. Below that the standards win, because they code the source every 5 ms with a pitch predictor and an algebraic codebook, and a 20 ms transform frame has neither. All numbers are PESQ on a handful of clean sentences: it ranks coders well, but it is no substitute for a listening test.
+The classic chain stops here. At 8 kHz our MDCT coder needs 24 kbps for what AMR does at 12.2; below that, the standards win with a 5 ms pitch predictor and an algebraic codebook, which a 20 ms transform frame lacks. PESQ on a few clean sentences ranks coders well but is no listening test.
 
 ## Neural codecs, and where this coder goes next
 
@@ -628,12 +652,12 @@ The classic chain stops here. At 8 kHz, MDCT-domain coding at 24 kbps reaches wh
 - Our plan: keep the MDCT-LPC envelope and the pulses, and let a small streaming network predict the excitation the bits missed.
 </Gist>
 
-A classic decoder can only output what was sent, plus noise. A neural decoder has learned what speech sounds like, so it can fill in what the bits leave out. There are two families.
+A classic decoder outputs what was sent, plus noise. A neural decoder has learned what speech sounds like and fills in the rest.
 
-- **Model plus network.** LPCNet[^lpcnet] keeps linear prediction: the decoder computes the LPC filter from the sent features and a small recurrent network predicts the source sample by sample. It sounds natural at 1.6 kbps and runs on a phone CPU.
-- **End to end.** SoundStream[^soundstream] and EnCodec[^encodec] learn the encoder and the decoder together, with a residual vector quantizer in between, and are trained with adversarial losses so the output sounds real. EnCodec covers 1.5 to 24 kbps with one model, and Mimi[^mimi] goes down to 1.1 kbps for speech.
+- **Model plus network.** LPCNet[^lpcnet] keeps the LPC filter; a small recurrent network makes the source sample by sample. Natural at 1.6 kbps, on a phone CPU.
+- **End to end.** SoundStream[^soundstream] and EnCodec[^encodec] learn encoder and decoder together with a residual vector quantizer and adversarial losses; EnCodec covers 1.5 to 24 kbps, Mimi[^mimi] reaches 1.1 kbps.
 
-**Our scheme.** The MDCT-domain coder already sends what a network needs: an envelope in 30 bits, a gain and a few pulses per frame. We keep that bitstream and add a small streaming network at the decoder. It takes the decoded envelope and pulses, predicts the excitation the pulses missed, and is followed by a learned post-filter (Fig. 14). Two network types will be compared on one GPU each: a GRU and a recurrent transformer with retention. Both are causal, so the codec stays streaming with 20 ms frames. Training uses a curriculum on how many frames the network runs on its own outputs, short first and then longer. The next part trains it and puts it in a browser call.
+**Our scheme.** Keep the MDCT-LPC bitstream (envelope, gain, pulses) and add a small causal network at the decoder that predicts the excitation the pulses missed, then a learned post-filter (Fig. 14). We will compare a GRU with a recurrent transformer, trained with a curriculum on how many frames the network runs on its own outputs. The next part trains it and puts it in a browser call.
 
 <CodecScheme neural caption="Fig. 14 — The planned neural decoder: the same bitstream, with a small streaming network in place of the hand-made excitation." />
 
