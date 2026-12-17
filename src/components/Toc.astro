@@ -5,8 +5,9 @@
  * Phone: a "Contents" bar that opens into the same list.
  */
 import type { MarkdownHeading } from 'astro';
-interface Props { headings: MarkdownHeading[] }
-const { headings } = Astro.props;
+interface Series { name: string; part: number; parts: { title: string; href?: string }[] }
+interface Props { headings: MarkdownHeading[]; /** optional series list shown above Contents */ series?: Series }
+const { headings, series } = Astro.props;
 
 type Sec = { slug: string; text: string; subs: { slug: string; text: string }[] };
 const secs: Sec[] = [];
@@ -19,6 +20,16 @@ for (const h of headings) {
 {secs.length > 0 && (
   <>
     <nav class="toc" aria-label="Contents" data-toc>
+      {series && (
+        <div class="ser">
+          <span class="eyebrow">Series · {series.part} of {series.parts.length}</span>
+          {series.parts.map((p, i) => {
+            const cur = i + 1 === series.part;
+            const inner = <><span class="sn-i">{String(i + 1).padStart(2, '0')}</span>{p.title}</>;
+            return p.href && !cur ? <a class="sp" href={p.href}>{inner}</a> : <span class:list={['sp', { cur }]} aria-current={cur ? 'page' : undefined}>{inner}</span>;
+          })}
+        </div>
+      )}
       <span class="eyebrow">Contents</span>
       <ol class="secs">
         {secs.map((s) => (
@@ -92,7 +103,14 @@ for (const h of headings) {
   .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; line-height: 1.35; color: var(--muted); transition: color .3s; }
   .toc .bar { flex: 0 0 16px; width: 16px; height: 1px; background: currentColor; transition: width .3s, flex-basis .3s; }
   .toc a:hover, .toc a.active { color: var(--ink); }
-  .toc a.active .bar { flex-basis: 28px; width: 28px; }
+  .toc a.active .bar { flex-basis: 28px; width: 28px; background: var(--accent); }
+  .ser { display: flex; flex-direction: column; margin-bottom: 40px; }
+  .ser .eyebrow { margin-bottom: 8px; }
+  .toc .sp { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; font-size: 13px; color: var(--muted); }
+  .toc a.sp:hover { color: var(--ink); }
+  .toc .sp .sn-i { flex: 0 0 16px; width: 16px; color: #a1a1a6; font-variant-numeric: tabular-nums; }
+  .toc .sp.cur { color: var(--ink); }
+  .toc .sp.cur .sn-i { color: var(--accent); }
 
   /* Subsections of the section being read slide open. */
   .subw { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s ease; }
@@ -105,7 +123,7 @@ for (const h of headings) {
   .toc .subs a.here { color: var(--ink); }
 
   .toc-m { display: none; }
-  /* folds where the post layout drops its contents column */
+  /* The left column only fits from 1320 px (contents 200 + text 760 + notes 220); below that the bar is used. */
   @media (max-width: 1319px) {
     .toc { display: none; }
     /* Sticks under the floating header while reading, showing the current section. */
@@ -122,5 +140,8 @@ for (const h of headings) {
     .toc-m .subs { padding-left: 16px; border-left: 1px solid var(--line, #e5e5ea); }
     .toc-m .subs a { padding: 6px 0; font-size: 15px; color: var(--ink-2); }
     .toc-m .subs a.here { color: var(--ink); }
+  }
+  @media (min-width: 901px) and (max-width: 1319px) {
+    .toc-m { margin: 0 0 48px; padding: 0; }
   }
 </style>

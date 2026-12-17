@@ -46,6 +46,7 @@ export default function rehypeSidenotes() {
       notes.set(id, body);
     });
     if (notes.size === 0) return;
+    const seen = new Set();
 
     // 2. After each <sup><a data-footnote-ref href="#user-content-fn-x">n</a></sup>, insert the note.
     walk(tree, (node, parent) => {
@@ -56,10 +57,14 @@ export default function rehypeSidenotes() {
       const body = notes.get(target);
       if (!body) return;
       const num = (a.children ?? []).map((c) => c.value ?? '').join('');
+      // A reference cited again gets a one-line note (CSS clips it on desktop), so repeats don't
+      // fill the margin and push later notes away from their lines.
+      const again = seen.has(target);
+      seen.add(target);
       const note = {
         type: 'element',
         tagName: 'span',
-        properties: { className: ['sn'], role: 'note', dataN: num },
+        properties: { className: again ? ['sn', 'again'] : ['sn'], role: 'note', dataN: num },
         children: [
           { type: 'element', tagName: 'span', properties: { className: ['sn-n'] }, children: [{ type: 'text', value: num }] },
           ...body.map((b) => inlineify(structuredClone(b))),
