@@ -1,4 +1,4 @@
-"""Data for Fig. 8: gradient descent vs Adam on one tilted valley.
+"""Data for Fig. 8: gradient descent vs Adam on one rotated quadratic.
 
 Run `python make_adam2d.py`; it writes adam2d.json next to the other figure data.
 Both step fields are measured from runs (as in Fig. 5), then split by the Poisson
@@ -13,7 +13,7 @@ from figdata import contours, quantile, save
 from geometry import DEVICE, adam, heavy_ball, integrate_2d, linspace, step_field, tensor
 
 # ----------------------------------------------------------------------------------------
-# Loss: a valley tilted by 20 degrees, 8 times steeper across than along
+# Loss: a quadratic rotated by 20 degrees, Hessian eigenvalues 1 and 0.12
 # ----------------------------------------------------------------------------------------
 TH = math.radians(20)
 C, S = math.cos(TH), math.sin(TH)

@@ -54,7 +54,7 @@ const p2: PlotSpec = {
 };
 const p3: PlotSpec = {
   ...base,
-  ariaLabel: "Adam's arrows split: the closest surface and the swirl left over",
+  ariaLabel: "Adam's arrows split: the closest surface and the rotational part left over",
   series: [frame, ...lines(D.adam.surface, 0.55, 1)],
   arrows: arrows(D.adam.swirl_arrows, 0.9),
 };
@@ -64,7 +64,7 @@ const p3: PlotSpec = {
   panels={[
     {
       title: '1. Gradient descent',
-      sub: `arrows ⟂ contours: swirl ${D.gd.swirl.toFixed(3)}`,
+      sub: `arrows ⟂ contours: rotational fraction ${D.gd.swirl.toFixed(3)}`,
       spec: p1,
     },
     {
@@ -75,15 +75,15 @@ const p3: PlotSpec = {
     },
     {
       title: '3. Adam, split',
-      sub: `contours: closest surface · arrows: swirl ${D.adam.swirl.toFixed(2)}`,
+      sub: `contours: closest surface · arrows: rotational part ${D.adam.swirl.toFixed(2)}`,
       spec: p3,
     },
   ]}
   caption={[
-    'Fig. 5 — A valley tilted by 20° and 8 times steeper across than along.',
+    'Fig. 5 — A quadratic rotated by 20°, with Hessian eigenvalues 1 and 0.12.',
     'Arrows are the average steps measured from 30,000 runs (learning rate 0.02);',
     'paths show 400 steps from one start. Adam rescales each coordinate, so its arrows',
-    'leave the contours at an angle. The closest surface has its valley turned toward',
-    'the diagonal, and the rest circulates around it.',
+    'leave the contours at an angle. The closest surface is a quadratic rotated toward',
+    'the diagonal, and the rotational part circulates around it.',
   ].join(' ')}
 />

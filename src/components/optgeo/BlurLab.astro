@@ -23,7 +23,7 @@ const ells = [
 <figure class="rv acard blurlab">
   <div class="inner">
     <div class="ctl">
-      <button type="button" class="go" aria-label="Roll the ball">
+      <button type="button" class="go" aria-label="Run the descent">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path class="i-play" d="M8 5.5v13l10.5-6.5z" />
           <path
@@ -49,22 +49,22 @@ const ells = [
       class="plot"
       role="img"
       aria-label={[
-        'A loss with small ripples, two medium wells and one wide deep well, its',
-        'blurred copy for the chosen blur width, and a ball descending the blurred',
+        'A loss with small ripples, two medium local minima and one wide global minimum, its',
+        'blurred copy for the chosen blur width, and an iterate descending the blurred',
         'copy',
       ].join(' ')}
     ></svg>
     <p class="mono out" aria-live="polite">
       Pick a blur and press play. Grey: the loss L. Orange: the fixed surface L blurred
-      over ℓ. The ball descends the orange curve.
+      over ℓ. The iterate descends the orange curve.
     </p>
   </div>
   <figcaption class="cap">
     Fig. 3 — One loss, one fixed surface for each blur width ℓ. ℓ = 0 is the loss itself:
-    the ball stops in the first ripple. ℓ = 0.08 removes the ripples on its way, so it
-    stops in a medium well; ℓ = 0.2 removes the first medium well; ℓ = 0.4 leaves only the
-    wide, deep well. ℓ = 1.5 blurs that well too, and the minimum drifts away from the
-    true one. The last two chips shrink ℓ from 1.5 to 0 during the run: slowly, the ball
+    the iterate stops in the first ripple. ℓ = 0.08 removes the ripples on its way, so it
+    stops in a medium local minimum; ℓ = 0.2 removes the first one; ℓ = 0.4 leaves only the
+    wide global minimum. ℓ = 1.5 blurs that one too, and the minimum drifts away from the
+    true one. The last two chips shrink ℓ from 1.5 to 0 during the run: slowly, the iterate
     follows the sharpening surface into the global minimum; fast, it is caught on the way.
   </figcaption>
 </figure>
@@ -157,10 +157,10 @@ const ells = [
     x > 3.6
       ? 'in a small ripple'
       : Math.abs(x - 3) < 0.3 || Math.abs(x - 1.6) < 0.3
-        ? 'in a medium well'
+        ? 'in a medium local minimum'
         : Math.abs(x + 1.5) < 0.45
-          ? 'in the wide, deep well (the global minimum of L is at x = −1.53)'
-          : 'between wells: so much blur that the wide well has smeared out, ' +
+          ? 'in the wide global minimum of L (x = −1.53)'
+          : 'between minima: so much blur that the wide basin has smeared out, ' +
             'and the minimum drifted from the true one at x = −1.53';
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag: string, a: Record<string, string | number>, text?: string) => {
@@ -224,11 +224,11 @@ const ells = [
       // direct labels on the loss: one per size of well
       const lab = (x: number, y: number, t: string, anchor = 'middle') =>
         svg.append(el('text', { x, y, class: 'lab', 'text-anchor': anchor }, t));
-      lab(X(-1.5), Y(L(-1.5)) + 18, 'wide, deep well');
+      lab(X(-1.5), Y(L(-1.5)) + 18, 'global minimum');
       // medium wells and ripples are labelled from the empty space above the middle of
       // the plot
       const ly = Y(2.55);
-      lab(X(1.2), ly, 'medium wells');
+      lab(X(1.2), ly, 'medium local minima');
       svg.append(
         el('line', {
           x1: X(1.2) - 6,
@@ -280,7 +280,7 @@ const ells = [
             el('text', { x: 44 + t.getComputedTextLength() + 10, y, class: 'eq' }, eq),
           );
       };
-      key(20, 'loss', 'loss L', 'ripples + 2 medium + 1 wide well');
+      key(20, 'loss', 'loss L', 'ripples + 2 medium + 1 wide minimum');
       if (mode)
         key(
           small ? 58 : 42,
@@ -298,7 +298,7 @@ const ells = [
     };
     const status = (done: boolean) => {
       const n = minima(f).length;
-      const wells = `${n} well${n === 1 ? '' : 's'}`;
+      const wells = `${n} local minim${n === 1 ? 'um' : 'a'}`;
       const xe = xs[xs.length - 1];
       if (mode) {
         out.textContent = done

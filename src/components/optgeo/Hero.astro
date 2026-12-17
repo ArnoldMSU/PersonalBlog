@@ -41,7 +41,7 @@ const base = {
 const left: PlotSpec = {
   ...base,
   ariaLabel: [
-    'Gradient descent from x = 4.5 stops in the first small well; the surface it',
+    'Gradient descent from x = 4.5 stops in the first narrow local minimum; the surface it',
     'descends is the loss itself',
   ].join(' '),
   series: [{ x: data.x, y: gd.phi }],
@@ -50,12 +50,12 @@ const left: PlotSpec = {
     { x: gd.end, y: Lf(gd.end) + lift, r: 6 },
   ],
   labels: [
-    { x: gd.end, y: Lf(gd.end) + lift, text: 'stops in the first well', prefer: 'left' },
+    { x: gd.end, y: Lf(gd.end) + lift, text: 'stops in the first local minimum', prefer: 'left' },
     {
       x: 0,
       y: 7.5,
       text: `rebuilt surface = L`,
-      sub: `the same ${gd.minima.length} wells`,
+      sub: `the same ${gd.minima.length} local minima`,
       prefer: 'above',
     },
   ],
@@ -64,7 +64,7 @@ const right: PlotSpec = {
   ...base,
   ariaLabel: [
     'Heavy ball from x = 4.5 reaches the bottom; the surface it descends is a',
-    'smooth bowl without the small wells',
+    'smooth bowl without the narrow local minima',
   ].join(' '),
   series: [
     { x: fineX, y: fineX.map(Lf), style: 'dashed', opacity: 0.4, width: 1.3 },
@@ -91,7 +91,7 @@ const right: PlotSpec = {
       x: 0,
       y: 8.5,
       text: 'rebuilt surface',
-      sub: `${hb.minima.length} well, no ripples`,
+      sub: `${hb.minima.length} minimum, no ripples`,
       prefer: 'above',
     },
   ],
@@ -113,7 +113,7 @@ const right: PlotSpec = {
   caption={[
     'Fig. 1 — Same loss, same start. Left: gradient descent. Right: heavy ball.',
     "Each solid curve is the surface rebuilt from that optimizer's steps alone.",
-    'Momentum descends a smooth bowl, so the small wells are not there for it (the',
+    'Momentum descends a smooth bowl, so the narrow local minima are not there for it (the',
     'heavy-ball curve is lightly smoothed for display).',
   ].join(' ')}
 />

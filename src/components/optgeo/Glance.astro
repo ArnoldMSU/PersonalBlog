@@ -58,7 +58,7 @@ if (of === 'split') {
   panels = [
     {
       title: '`g`: measured steps',
-      sub: 'Adam on a tilted valley',
+      sub: 'Adam on a rotated quadratic',
       spec: { ...base, series: [frame], arrows: arr(g) },
     },
     {
@@ -70,14 +70,14 @@ if (of === 'split') {
     {
       op: '+',
       accent: true,
-      title: '`r`: the swirl',
+      title: '`r`: the rotational part',
       sub: `‖r‖/‖g‖ = ${A.adam.swirl.toFixed(2)}: no surface explains it`,
       spec: { ...base, series: [frame], arrows: arr(r) },
     },
   ];
   caption = [
-    'Proposition 3 at a glance — any step field is a surface part plus a swirl part,',
-    'and their squared sizes add up. For gradient descent the swirl is zero.',
+    'Proposition 3 at a glance — any step field is a gradient part plus a rotational part,',
+    'and their squared sizes add up. For gradient descent the rotational part is zero.',
   ].join(' ');
 }
 
@@ -134,13 +134,13 @@ if (of === 'first-order') {
       first,
       'First order',
       'L + ℓ‖∇L‖: SAM, and momentum for small ℓ',
-      'all 3 wells of L stay',
+      'all 3 local minima of L stay',
     ),
-    panel(blur, 'Full blur', 'k_ℓ * L: momentum at the same ℓ = 0.4', 'only the middle well is left'),
+    panel(blur, 'Full blur', 'k_ℓ * L: momentum at the same ℓ = 0.4', 'only the middle minimum is left'),
   ];
   caption = [
-    'Proposition 1 at a glance — a first-order correction only steepens the walls, so',
-    'every well survives (it also adds kinks at the tops). Removing a well takes the full',
+    'Proposition 1 at a glance — a first-order correction only steepens each basin, so',
+    'every local minimum survives (it also adds kinks at the maxima). Removing one takes the full',
     'average over a length ℓ.',
   ].join(' ');
 }
@@ -167,12 +167,12 @@ if (of === 'blur') {
   panels = [
     {
       title: '1. velocity = weighted past gradients',
-      sub: `weights (1−β)βʲ behind the ball, β = ${beta}`,
+      sub: `weights (1−β)βʲ behind the iterate, β = ${beta}`,
       spec: {
         x: [-4.1, 0.4],
         y: [0, 0.24],
         aspect: 1.6,
-        xAxis: { ends: ['behind', 'ball'] },
+        xAxis: { ends: ['behind', 'iterate'] },
         bars,
         barWidth: 4,
         series: [curve(rs, dens, { style: 'dashed', width: 1.4 })],
@@ -208,8 +208,8 @@ if (of === 'blur') {
   ];
   caption = [
     'Proposition 2 at a glance — the velocity weights decay like e^(−r/ℓ) along the',
-    'path, so a ball feels the loss averaged over a length ℓ behind it. Averaged over',
-    'all directions this is one blurred loss, which here has no ripple wells left.',
+    'path, so the iterate feels the loss averaged over a length ℓ behind it. Averaged over',
+    'all directions this is one blurred loss, which here has no ripple minima left.',
   ].join(' ');
 }
 

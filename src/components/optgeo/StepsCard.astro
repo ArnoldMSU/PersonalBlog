@@ -11,13 +11,13 @@ const rows = [
     name: 'Gradient descent',
     step: 'x \\leftarrow x - h\\,\\nabla L',
     surface: 'L + \\tfrac h4\\lVert\\nabla L\\rVert^2',
-    gives: 'Follows the normals of L. Stops in the first well it meets.',
+    gives: 'Follows the normals of L. Stops in the first local minimum it meets.',
   },
   {
     name: 'Heavy ball',
     step: 'v \\leftarrow \\beta v + \\nabla L,\\ \\ x \\leftarrow x - h v',
     surface: 'k_\\ell * L,\\ \\ \\ell \\approx \\tfrac{s}{1-\\beta}',
-    gives: 'Blurs L over its own step length. The blur shrinks as the ball slows.',
+    gives: 'Blurs L over its own step length. The blur shrinks as the iterate slows.',
   },
   {
     name: 'SAM',
@@ -29,7 +29,7 @@ const rows = [
     name: 'Adam',
     step: 'x \\leftarrow x - \\eta\\,m/\\sqrt{s}',
     surface: '\\tfrac12 x^\\top \\tfrac{PH+HP}{2}\\,x',
-    gives: 'Equal step per coordinate. Least-squares surface: a turned valley plus a swirl; exact only if PH = HP.',
+    gives: 'Equal step per coordinate. Least-squares surface: a rotated quadratic plus a rotational part; exact only if PH = HP.',
   },
   {
     name: 'Blur (ours)',
