@@ -972,6 +972,203 @@ class BlurDCT(DCTLPC):
         return self.smooth(ctx["env"])
 
 
+class Pulses:
+    """Sparse pulses in place of the bin-by-bin coding of the flat spectrum U.
+
+    Dividing by the envelope leaves U close to a regular comb, and the cosine transform
+    of a comb is a few pulses, one every pitch period. So the coder sends the flat
+    spectrum as a pulse signal p with X ≈ g·E·(B p): B maps pulses to coefficients.
+    With domain="time" the pulses live on the 2N samples the frame was cut from
+    (B = MDCT of the windowed samples); with domain="folded" on N positions (B = the
+    DCT-IV, its own inverse).
+
+    The pulse signal is one optional pitch train (period T, phase φ: 7 + 8 bits, all
+    pulses one amplitude) plus K single pulses. Single positions are either interleaved
+    tracks (position j in track j mod T, as in ACELP) or one set of K out of P,
+    numbered in ⌈log2 C(P, K)⌉ bits. Every amplitude gets `amp_bits` (sign included)
+    against one scale per frame; a noise level covers what the pulses miss. K is the
+    largest count that fits the bits.
+
+    Pulses are chosen by analysis by synthesis on the frame itself: the train with the
+    best correlation, then one pulse at a time, each step refitting all amplitudes by
+    least squares. Mix this class in before a DCTLPC coder.
+    """
+
+    T_MIN, T_BITS, PHASE_BITS = 20, 7, 8
+
+    def __init__(
+        self,
+        tracks: int = 0,
+        amp_bits: int = 3,
+        scale_quant: Quantizer | None = None,
+        noise_bits: int = 3,
+        domain: str = "time",
+        train: bool = True,
+        **kw,
+    ):
+        super().__init__(**kw)
+        self.tracks, self.amp_bits, self.noise_bits = tracks, amp_bits, noise_bits
+        self.scale_quant, self.domain, self.train = scale_quant, domain, train
+
+    def basis(self):
+        """B (N × P): coefficients of a unit pulse at each of the P positions."""
+        N = self.hop
+        if self.domain == "folded" or self.transform == "dct":
+            return _dct4(N)
+        win, C = self.mdct()
+        return C * win
+
+    def positions(self):
+        return self.basis().shape[1]
+
+    def pulse_bits(self, K):
+        """Bits of the train and K pulses: positions plus amplitudes."""
+        P = self.positions()
+        if self.tracks:
+            pos = K * math.ceil(math.log2(P // self.tracks))
+        else:
+            pos = math.ceil(math.log2(math.comb(P, K))) if K else 0
+        head = self.T_BITS + self.PHASE_BITS + self.amp_bits if self.train else 0
+        return head + pos + K * self.amp_bits
+
+    def count(self, rate):
+        """The largest K whose pulses, scale and noise level fit the budget."""
+        free = self.budget(rate) - self.scale_quant.bits - self.noise_bits
+        K = 0
+        while self.pulse_bits(K + 1) <= free and K < self.positions() // 2:
+            K += 1
+        if self.tracks:  # the same count in every track
+            K -= K % self.tracks
+        return K
+
+    def amp_levels(self, a):
+        """Midrise amplitude levels in (−1, 1]: top level 1, sign included."""
+        step = 1 / (2 ** (self.amp_bits - 1) - 0.5)
+        return _midrise(a, self.amp_bits, step).clamp(-1, 1)
+
+    def trains(self):
+        """Every pitch train as a 0/1 matrix (P × count), with its (T, φ)."""
+        P = self.positions()
+        cols, keys = [], []
+        for T in range(self.T_MIN, self.T_MIN + 2**self.T_BITS):
+            for phase in range(min(T, 2**self.PHASE_BITS)):
+                cols.append(torch.arange(phase, P, T))
+                keys.append((T, phase))
+        M = torch.zeros(P, len(cols), dtype=DTYPE, device=device())
+        for i, c in enumerate(cols):
+            M[c, i] = 1.0
+        return M, keys
+
+    def pursuit(self, X, L, K):
+        """Atoms (frames, N, count) and amplitudes: the train first, then K pulses."""
+        n, N = X.shape
+        A = L[:, :, None] * self.basis()[None]  # atom j of frame t: A[t, :, j]
+        P = A.shape[2]
+        norm = A.pow(2).sum(1) + 1e-12
+        atoms = torch.zeros(n, N, 0, dtype=DTYPE, device=X.device)
+        if self.train:
+            M, _ = self.trains()
+            c = torch.einsum("tk,tkj->tj", X, A) @ M
+            rough = c**2 / (norm @ M)  # cross terms left out
+            top = rough.topk(16, 1).indices
+            exact = torch.einsum("tkj,jtc->tkc", A, M[:, top])
+            score = (torch.einsum("tk,tkc->tc", X, exact) ** 2) / (
+                exact.pow(2).sum(1) + 1e-12
+            )
+            best = top.gather(1, score.argmax(1, keepdim=True))[:, 0]
+            atoms = A @ M[:, best].T[:, :, None]
+            self._train = best
+        taken = torch.zeros(n, P, dtype=torch.bool, device=X.device)
+        T = max(self.tracks, 1)
+        per = torch.zeros(n, T, device=X.device)
+        track = torch.arange(P, device=X.device) % T
+        cap = K // self.tracks if self.tracks else K
+        support = torch.zeros(n, 0, dtype=torch.long, device=X.device)
+        r = X
+        if atoms.shape[2]:
+            amp = torch.linalg.lstsq(atoms, X[:, :, None]).solution[..., 0]
+            r = X - (atoms @ amp[:, :, None])[..., 0]
+        rows = torch.arange(n, device=X.device)
+        for _ in range(K):
+            score = torch.einsum("tk,tkj->tj", r, A) ** 2 / norm
+            score = score.masked_fill(taken | (per[:, track] >= cap), -1.0)
+            j = score.argmax(1)
+            taken[rows, j] = True
+            per[rows, track[j]] += 1
+            support = torch.cat([support, j[:, None]], 1)
+            atoms = torch.cat([atoms, A[rows, :, j][:, :, None]], 2)
+            amp = torch.linalg.lstsq(atoms, X[:, :, None]).solution[..., 0]
+            r = X - (atoms @ amp[:, :, None])[..., 0]
+        return atoms, amp, support
+
+    def code(self, X, E, rate):
+        U = X / E
+        g = self.gain_quant.decode(self.gain_quant.encode(self._band_rms(U) + 1e-9))
+        G = g[:, self.band_of()]
+        L = G * E  # level of every bin
+        n, N = X.shape
+        p = torch.zeros(n, self.positions(), dtype=DTYPE, device=X.device)
+        K = self.count(rate)
+        if K or self.train:
+            atoms, amp, support = self.pursuit(X, L, K)
+            lv = self.amp_levels(amp / (amp.abs().amax(1, keepdim=True) + 1e-12))
+            shape = (atoms @ lv[:, :, None])[..., 0]
+            s = (X * shape).sum(1) / (shape.pow(2).sum(1) + 1e-12)  # best scale
+            sq = self.scale_quant.decode(self.scale_quant.encode(s.clamp(min=1e-6)))
+            amps = sq[:, None] * lv
+            if self.train:
+                M, _ = self.trains()
+                p = p + amps[:, :1] * M[:, self._train].T
+                amps = amps[:, 1:]
+            p = p.scatter_add(1, support, amps)
+        V = p @ self.basis().T  # flat spectrum made by the pulses
+        rest = (U / G - V).pow(2).mean(1).sqrt()
+        top = max(2**self.noise_bits - 1, 1)
+        rho = torch.round(rest.clamp(0, 1) * top) / top * bool(self.noise_bits)
+        return g, p, rho, L * V, L
+
+    def frame_error(self, X, E, rate):
+        _, _, rho, Xq, L = self.code(X, E, rate)
+        noise = (self.noise_fill * rho[:, None] * L) ** 2
+        return ((X - Xq) ** 2).sum(1) + noise.sum(1)
+
+    def params(self):
+        head = super().params()[:-1]
+        return head + [Param("u", None), Param("rho", None)]
+
+    def wire_bits(self, name, streams):
+        if name == "u":
+            K = self.count(streams.rate)
+            return self.pulse_bits(K) + self.scale_quant.bits
+        if name == "rho":
+            return self.noise_bits
+        return super().wire_bits(name, streams)
+
+    def analyze(self, ctx: Context):
+        raw = self.frames(ctx["signal"])
+        X = self.forward(raw)
+        E = self.encode_envelope(ctx, raw, X)
+        g, p, rho = self.code(X, E, ctx.rate)[:3]
+        ctx["g"], ctx["u"], ctx["rho"], ctx["envelope"] = g, p, rho, E
+
+    def synthesize(self, ctx: Context):
+        N, n = self.hop, len(ctx["g"])
+        g = ctx["g"].reshape(n, self.bands)
+        E = self.decoded_envelope(ctx)
+        G = g[:, self.band_of()]
+        z = _randn(_gen(self.seed), n, N)
+        V = ctx["u"] @ self.basis().T + self.noise_fill * ctx["rho"][:, None] * z
+        ctx["signal"] = self.inverse(G * E * V, ctx["n_samples"])
+
+
+class PulseLPC(Pulses, DCTLPC):
+    """MDCT-domain LPC with the flat spectrum sent as sparse pulses."""
+
+
+class PulseBlur(Pulses, BlurDCT):
+    """The blurred-|DCT| envelope with the flat spectrum sent as sparse pulses."""
+
+
 class RDLPC(DCTLPC):
     """MDCT-domain LPC whose bits are chosen per frame by rate-distortion optimization.
 

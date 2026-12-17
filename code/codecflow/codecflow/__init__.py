@@ -5,6 +5,8 @@ from .quant import LAR, LogUniform, LSFSplitVQ, MuLaw, SplitVQ, Uniform
 from .stages import (
     ADPCM,
     DCTLPC,
+    PulseBlur,
+    PulseLPC,
     LPC,
     PCM,
     RDLPC,
@@ -47,6 +49,8 @@ __all__ = [
     "MDCTCoder",
     "ResidualCoder",
     "DCTLPC",
+    "PulseBlur",
+    "PulseLPC",
     "RDLPC",
     "Wavelet",
     "AdaptiveDelta",
