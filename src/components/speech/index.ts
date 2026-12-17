@@ -13,3 +13,4 @@ export { default as WaveletSplit } from './WaveletSplit.astro';
 export { default as QuantizerView } from './QuantizerView.astro';
 export { default as TransformFrame } from './TransformFrame.astro';
 export { default as GistSketch } from './GistSketch.astro';
+export { default as Glance } from './Glance.astro';

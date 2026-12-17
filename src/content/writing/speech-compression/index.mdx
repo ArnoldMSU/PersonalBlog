@@ -10,7 +10,7 @@ coverCaption: Fig. 1 — Speech spectra over time. Harmonics ride on the vocal-t
 tags: [Speech compression, Signal processing, Codecs]
 ---
 
-import { CodecPipeline, SourceSwap, LanguageGrid, FrameViews, Spectrogram, SourceFilter, VowelSynth, CodecTable, DeltaLoop } from '../../../components/speech';
+import { CodecPipeline, SourceSwap, LanguageGrid, FrameViews, Spectrogram, SourceFilter, VowelSynth, CodecTable, DeltaLoop, Glance } from '../../../components/speech';
 import { WaveletSplit, QuantizerView, TransformFrame, GistSketch } from '../../../components/speech';
 import TSourceFilter from '../../../components/write-up-template/SourceFilter.astro';
 import visuals from './data/visuals.json';
@@ -235,6 +235,8 @@ $$
 
 which is $L/N$ times the worst-case error $\frac{1}{2^b-1}$ of a plain $b$-bit quantizer on $[-1, 1]$.
 
+<Glance kind="delta" caption="At a glance: what the quantizer sees is one signal step plus the last error. Both fit inside its range, so the new error is again at most Δ/2." />
+
 </Theorem>
 <Proof>
 
@@ -243,6 +245,8 @@ By definition $\varepsilon_n = (x_n - \hat x_{n-1}) - Q(x_n - \hat x_{n-1})$, an
 </Proof>
 
 The gain is the factor $L/N$, a bound on the step between neighbouring samples of a signal of amplitude 1. A full-scale sine of frequency $f_0$ sampled at $f_s$ has $L/N = 2\pi f_0/f_s$. At 200 Hz and 8 kHz that is 0.16, a gain of 16 dB. In the lowest wavelet band, which is sampled at 1 kHz, the same sine gives 1.26 and no gain at all. Wavelet bands are critically sampled (each band is decimated to its own Nyquist rate), so the proposition predicts little gain, and that is what we measure: on the low band, the delta loop matches plain adaptive quantization at 26.5 and 31.6 kbps and is slightly worse at 23.5 kbps.
+
+<Glance kind="lipschitz" caption="At a glance: the same 200 Hz sine. At 8 kHz neighbouring samples are close, so differences are small; in the 1 kHz band they are as large as the signal." />
 
 | Bits per band | Bitrate | PESQ, plain | PESQ, delta on low band |
 |---|---|---|---|
@@ -285,6 +289,8 @@ $$
 
 where $D_k$ is the distortion of coefficient $k$. The noise is white at level $\theta$ wherever the spectrum is above $\theta$, and coefficients below $\theta$ get no bits. We use the band energies as $\sigma_k^2$, round $R_k$ to an integer, choose $\theta$ so that the bits fit the frame, and fill the bands that got none with noise at their energy.
 
+<Glance kind="waterfill" caption="At a glance: band energies on a log scale. Each band gets bits in proportion to its height above the water level θ; the noise is θ where there are bits and the band itself where there are none." />
+
 <CodecPipeline family="Transform coder · MDCT" data={audio.pipelines.transform} caption="Fig. 10 — The MDCT coder at 16 kbps. The quantized stage plays without noise fill, so you can hear the holes it covers." />
 
 <RepoCode path="code/speech-compression/make_assets.py" lines="55-62" title="The MDCT codec" />
@@ -312,7 +318,11 @@ $$
 \mathbb{E}\,\big|\hat X_k - X_k\big|^2 = g^2 E_k^2\, \sigma_k^2 .
 $$
 
-With the same number of bits in every bin, $\sigma_k$ is constant and the noise spectrum is a copy of the envelope, at a fixed distance under the speech. Giving bin $k$ a share $b_k = \gamma \log_2 E_k - \theta$ of the bits, with $\sigma_k^2 \propto 2^{-2b_k}$, turns the noise into $E_k^{2(1-\gamma)}$. So $\gamma = 0$ keeps the noise parallel to the speech, $\gamma = 1$ is reverse water-filling and makes it white, and values in between flatten it part of the way. The shape is set by one number. Our codec uses $\gamma = 1.6$ and at most 6 bits per bin: it spends the bits under the formants and fills the valleys with noise at the envelope level. Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 the noise over a whole sentence.
+With the same number of bits in every bin, $\sigma_k$ is constant and the noise spectrum is a copy of the envelope, at a fixed distance under the speech. Giving bin $k$ a share $b_k = \gamma \log_2 E_k - \theta$ of the bits, with $\sigma_k^2 \propto 2^{-2b_k}$, turns the noise into $E_k^{2(1-\gamma)}$. So $\gamma = 0$ keeps the noise parallel to the speech, $\gamma = 1$ is reverse water-filling and makes it white, and values in between flatten it part of the way. The shape is set by one number. Our codec uses $\gamma = 1.6$ and at most 6 bits per bin: it spends the bits under the formants and fills the valleys with noise at the envelope level.
+
+<Glance kind="slope" caption="At a glance: speech envelope (solid) and coding noise (dashed) for three slopes γ. The noise follows the speech at γ = 0, is flat at γ = 1, and is lowest under the formants at γ = 1.6, where the valleys are filled up to the envelope." />
+
+Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 the noise over a whole sentence.
 
 <TransformFrame data={visuals.frames} caption="Fig. 11 — One 20 ms frame inside each transform coder. Thick: the level the coder uses (sent band energies, or the LPC envelope from 41 bits). Dashed: the coding noise. Bars: bits per bin; bins with none are noise-filled." />
 
