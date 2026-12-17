@@ -8,7 +8,7 @@
  */
 
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
-export interface Series { x: number[]; y: (number | null)[]; style?: LineStyle; width?: number; opacity?: number; legend?: string; fill?: boolean; /** the point of the chart: orange, 3.5 px. Use on one series at most. */ accent?: boolean; /** light grey context line (spectrum, reference curves) */ soft?: boolean }
+export interface Series { x: number[]; y: (number | null)[]; /** straight segments instead of a smooth curve (step plots) */ sharp?: boolean; style?: LineStyle; width?: number; opacity?: number; legend?: string; fill?: boolean; /** the point of the chart: orange, 3.5 px. Use on one series at most. */ accent?: boolean; /** light grey context line (spectrum, reference curves) */ soft?: boolean }
 export interface Pt { x: number; y: number; r?: number; opacity?: number; hollow?: boolean; /** orange dot with a white ring */ accent?: boolean }
 export interface Label { x: number; y: number; text: string; accent?: boolean; sub?: string; kind?: 'note' | 'tag'; prefer?: 'right' | 'left' | 'above' | 'below'; /** drop on narrow screens when the plot is too crowded */ phone?: boolean }
 /** Vertical capsule bar from 0 to y (DCT coefficients, spectra as lines). */
@@ -130,11 +130,32 @@ export function render(host: HTMLElement, spec: PlotSpec) {
   for (const s of spec.series ?? []) {
     let d = '', pen = false, lx = 0, ly = 0;
     const top = pad.t, bot = H - pad.b;
+    // Curves are drawn as smooth cubic Béziers through the data points (Catmull-Rom
+    // tangents), never as straight segments, so they look drawn, not plotted. Each
+    // unbroken run of points becomes one path piece; `sharp: true` keeps straight lines.
+    const runs: [number, number][][] = [];
+    s.x.forEach((xv, i) => {
+      const yv = s.y[i];
+      if (yv == null || !Number.isFinite(yv)) { if (runs.length && runs[runs.length - 1].length) runs.push([]); return; }
+      if (!runs.length) runs.push([]);
+      runs[runs.length - 1].push([X(xv), Y(Math.max(spec.y[0] - 1e3, Math.min(spec.y[1] + 1e3, yv)))]);
+    });
+    const f = (v: number) => v.toFixed(2);
+    for (const r of runs) {
+      if (!r.length) continue;
+      d += `M${f(r[0][0])} ${f(r[0][1])}`;
+      for (let i = 1; i < r.length; i++) {
+        const p0 = r[Math.max(0, i - 2)], p1 = r[i - 1], p2 = r[i], p3 = r[Math.min(r.length - 1, i + 1)];
+        if (s.sharp || r.length < 3) { d += `L${f(p2[0])} ${f(p2[1])}`; continue; }
+        const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+        d += `C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(p2[0])} ${f(p2[1])}`;
+      }
+    }
+    pen = false;
     s.x.forEach((xv, i) => {
       const yv = s.y[i];
       if (yv == null || !Number.isFinite(yv)) { pen = false; return; }
       const px = X(xv), py = Y(Math.max(spec.y[0] - 1e3, Math.min(spec.y[1] + 1e3, yv)));
-      d += `${pen ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`;
       // obstacles every ~4 px along the drawn segment, so steep parts are covered too
       const n = pen ? Math.max(1, Math.ceil(Math.hypot(px - lx, py - ly) / 4)) : 1;
       for (let j = 1; j <= n; j++) {
