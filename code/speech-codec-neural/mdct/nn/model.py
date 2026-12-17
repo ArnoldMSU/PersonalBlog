@@ -21,8 +21,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-N = 160
-FEAT = 3 * N + 1
+N = 160          # bins per 20 ms frame at 8 kHz; 320 at 16 kHz, 480 at 24 kHz
 
 
 # ----------------------------------------------------------------------------- MDCT
@@ -145,29 +144,35 @@ class Mastering(nn.Module):
 # ----------------------------------------------------------------------------- full model
 SIZES = {
     "gru": dict(d=512, layers=2),
+    "gru-M": dict(d=768, layers=2),
+    "gru-L": dict(d=1024, layers=3),
     "retention": dict(d=256, layers=6, heads=4),
+    "retention-M": dict(d=384, layers=8, heads=6),
+    "retention-L": dict(d=512, layers=10, heads=8),
 }
 
 
 class ExcitationNet(nn.Module):
-    def __init__(self, arch="gru", mastering=True):
+    def __init__(self, arch="gru", mastering=True, n=N, bands=1):
         super().__init__()
         cfg = SIZES[arch]
         d = cfg["d"]
-        self.inp = nn.Sequential(nn.Linear(FEAT, d), nn.GELU(), nn.Linear(d, d))
-        self.body = GRUBackbone(**cfg) if arch == "gru" else RetentionBackbone(**cfg)
-        self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, N))
+        self.n, self.bands = n, bands
+        self.inp = nn.Sequential(nn.Linear(3 * n + bands, d), nn.GELU(), nn.Linear(d, d))
+        self.body = GRUBackbone(**cfg) if arch.startswith("gru") else RetentionBackbone(**cfg)
+        self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, n))
         nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
-        self.master = Mastering(d) if mastering else None
-        win, C = mdct_mats()
+        self.master = Mastering(d, n) if mastering else None
+        win, C = mdct_mats(n)
         self.register_buffer("win", win); self.register_buffer("C", C)
 
     def bins(self, feats, state=None):
         """feats (B, T, 481) -> MDCT bins X_hat (B, T, N), new state."""
-        logE, u, m, logg = feats.split([N, N, N, 1], -1)
+        n = self.n
+        logE, u, m, logg = feats.split([n, n, n, self.bands], -1)
         h, state = self.body(self.inp(feats), state)
         U = u * m + self.head(h)                          # residual excitation
-        X = torch.exp(logE + logg) * U
+        X = torch.exp(logE + logg.repeat_interleave(n // self.bands, -1)) * U
         if self.master is not None:
             X = self.master.spectral(X, h)
         return X, state
@@ -178,9 +183,11 @@ class ExcitationNet(nn.Module):
         return self.master.waveform(y) if self.master is not None else y
 
 
-def dsp_decode(feats, win, C, noise=0.3, seed=0):
+def dsp_decode(feats, win, C, noise=0.3, seed=0, bands=1):
     """The DSP decoder on the same features (noise in the empty bins), for reference."""
-    logE, u, m, logg = feats.split([N, N, N, 1], -1)
+    n = C.shape[0]
+    logE, u, m, logg = feats.split([n, n, n, bands], -1)
+    logg = logg.repeat_interleave(n // bands, -1)
     gen = torch.Generator(device=feats.device).manual_seed(seed)
     z = torch.randn(u.shape, generator=gen, device=feats.device) * noise
     return imdct_ola(torch.exp(logE + logg) * torch.where(m > 0, u, z), win, C)

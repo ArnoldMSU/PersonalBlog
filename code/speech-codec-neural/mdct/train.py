@@ -12,7 +12,7 @@ from pathlib import Path
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
-from nn.data import Segments, N
+from nn.data import Segments
 from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_loss,
                        lsgan_g_loss, multires_stft_loss)
 from nn.model import ExcitationNet, count_params, dsp_decode
@@ -24,7 +24,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--arch", default="gru", choices=["gru", "retention"])
+    ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, retention, retention-M, retention-L")
     ap.add_argument("--no-mastering", action="store_true")
     ap.add_argument("--steps", type=int, default=100000)
     ap.add_argument("--gan-start", type=int, default=40000)
@@ -44,7 +44,10 @@ def main():
                for t in a.seg_schedule.split(",")]
     t_max = max(t for t, _ in sched_T)
 
-    net = ExcitationNet(a.arch, mastering=not a.no_mastering).to(dev)
+    ds = Segments(a.data, t_max)
+    N, fs = ds.hop, ds.cfg["fs"]
+    net = ExcitationNet(a.arch, not a.no_mastering, N, ds.bands).to(dev)
+    scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
     disc = MultiScaleSTFTDiscriminator().to(dev)
     opt_g = torch.optim.AdamW(net.parameters(), a.lr, betas=(0.8, 0.99))
     opt_d = torch.optim.AdamW(disc.parameters(), a.lr, betas=(0.8, 0.99))
@@ -56,7 +59,7 @@ def main():
         opt_g.load_state_dict(ck["opt_g"]); opt_d.load_state_dict(ck["opt_d"]); step = ck["step"]
         for _ in range(step):
             sched.step()
-    dl = torch.utils.data.DataLoader(Segments(a.data, t_max), a.batch, num_workers=a.workers,
+    dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers,
                                      persistent_workers=a.workers > 0)
     tb = SummaryWriter(out / "tb")
     (out / "config.json").write_text(json.dumps(vars(a) | {"params": count_params(net)}, indent=1))
@@ -76,7 +79,7 @@ def main():
         if gan:
             loss_d = lsgan_d_loss(disc(audio), disc(y.detach()))
             opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
-        loss_rec = multires_stft_loss(audio, y, STFT_8K) + (audio - y).abs().mean()
+        loss_rec = multires_stft_loss(audio, y, scales) + (audio - y).abs().mean()
         loss = 45 * loss_rec if gan else loss_rec
         if gan:
             d_real, d_fake = disc(audio), disc(y)
@@ -87,7 +90,7 @@ def main():
         if step % a.log_every == 0:
             sps = a.log_every / (time.time() - t0); t0 = time.time()
             with torch.no_grad():
-                base = multires_stft_loss(audio, dsp_decode(feats, net.win, net.C), STFT_8K).item()
+                base = multires_stft_loss(audio, dsp_decode(feats, net.win, net.C, bands=ds.bands), scales).item()
             tb.add_scalar("loss/rec", loss_rec.item(), step); tb.add_scalar("loss/dsp_baseline", base, step)
             tb.add_scalar("curriculum/rollout_frames", T, step); tb.add_scalar("speed/steps_per_s", sps, step)
             if gan:
@@ -96,7 +99,7 @@ def main():
                   f"{'gan ' if gan else ''}{sps:.2f} steps/s", flush=True)
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
-                            opt_d=opt_d.state_dict(), step=step, arch=a.arch,
+                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=ds.cfg,
                             mastering=not a.no_mastering), out / "last.pt")
 
 

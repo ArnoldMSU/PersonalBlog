@@ -10,7 +10,7 @@ import soundfile as sf
 import torch
 from scipy.signal import resample_poly
 
-from features import HOP, SR, coder, encode
+from features import coder, config, encode
 from nn.model import ExcitationNet
 
 ap = argparse.ArgumentParser()
@@ -21,7 +21,9 @@ ap.add_argument("--out", required=True)
 a = ap.parse_args()
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
 ck = torch.load(a.ckpt, map_location="cpu")
-net = ExcitationNet(ck["arch"], ck["mastering"]); net.load_state_dict(ck["net"]); net.eval()
+cfg = config(a.rate); SR = cfg["fs"]
+net = ExcitationNet(ck["arch"], ck["mastering"], cfg["hop"], cfg["bands"])
+net.load_state_dict(ck["net"]); net.eval()
 stage = coder(a.rate)
 try:
     from pesq import pesq
@@ -34,7 +36,7 @@ for p in a.clips:
     x, sr = sf.read(p, dtype="float32")
     x = resample_poly(x, SR, sr) if sr != SR else x
     x = 0.5 * x / np.abs(x).max()
-    f, y_dsp = encode(stage, x.astype(np.float64))
+    f, y_dsp = encode(stage, x.astype(np.float64), SR)
     with torch.no_grad():
         y = net(torch.from_numpy(f)[None]).numpy()[0]      # samples 0 .. (T-1)·N
     L = min(len(x), len(y))
@@ -43,7 +45,7 @@ for p in a.clips:
     for tag, z in (("dsp", y_dsp[:L]), ("net", y[:L])):
         sf.write(out / f"{name}__{a.rate}_{tag}.wav", z, SR)
         if pesq:
-            r[f"pesq_{tag}"] = round(float(pesq(SR, x[:L], z, "nb")), 3)
+            r[f"pesq_{tag}"] = round(float(pesq(SR, x[:L], z, "wb" if SR == 16000 else "nb")), 3)
         r[f"stoi_{tag}"] = round(float(stoi(x[:L], z, SR)), 3)
     sf.write(out / f"{name}__orig.wav", x[:L], SR)
     rows.append(r); print(r, flush=True)
