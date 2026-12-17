@@ -43,9 +43,9 @@ export const site = {
     category: 'Research',
     title: 'What surface does',
     titleMuted: 'your optimizer descend?',
-    excerpt: 'Every optimizer follows the normals of some surface. Momentum descends a blurred copy of the loss, and the blur shrinks as training goes on.',
+    excerpt: 'Gradient descent follows the normals of the loss surface. Every optimizer changes those normals, so it walks on a different surface. For momentum that surface is a blurred copy of the loss.',
     cover: '/images/upcoming/optimizer-geometry.svg',
-    coverAlt: 'A rippled loss curve with a ball stuck in its first well, and a smooth curve along which a second ball rolls to the bottom.',
+    coverAlt: 'A wireframe surface that morphs a rippled loss in front into a smooth orange bowl at the back, with a path sliding down the smooth bowl into the deepest well.',
   } as { slug: string; category: string; title: string; titleMuted?: string; excerpt: string; cover: string; coverAlt: string } | null,
 
   /** Custom cursor (white ring with difference blend) on devices with a mouse. */
