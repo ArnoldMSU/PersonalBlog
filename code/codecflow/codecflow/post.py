@@ -127,6 +127,7 @@ def postprocess(
     hop_ms: float = 20.0,
     learned: dict | None = None,
 ) -> torch.Tensor:
+    # region: postfilter
     S, H, feats, sh = analysis(y, rate, order, gn, gd, tilt, pitch, hop_ms)
     if learned is not None:
         H = H * torch.exp(learned_curve(feats, learned, H.shape[1]))
@@ -137,6 +138,7 @@ def postprocess(
     if disperse:
         h = dispersion(rate)
         out = dsp.fir(h, out) * (h.pow(2).sum().rsqrt())
+    # endregion
     return out
 
 

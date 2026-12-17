@@ -175,13 +175,7 @@ with 8 bits. A fixed step in $F$ is a step proportional to $|x|$ in $x$ (for $|x
   </Panels>
 </Figure>
 
-```python
-y = sign(x) * log1p(mu * abs(x))
-y = y / log1p(mu)        # F(x)
-q = round(y * 127)       # sent, 8 bits
-y = abs(q / 127)         # decoder
-x = sign(q) * expm1(y * log1p(mu)) / mu
-```
+<RepoCode path="code/speech-compression/examples/mulaw.py" title="μ-law in codecflow" />
 
 <Audio src={au('board-nb-mulaw.wav')} label="μ-law, 8 bits per sample" meta={kb(au('board-nb-mulaw.wav'), 64)} note={sz(au('board-nb-mulaw.wav'), 64)} />
 
@@ -191,18 +185,7 @@ x = sign(q) * expm1(y * log1p(mu)) / mu
 2. **Quantize each band by its loudness.** The low bands carry the voice's energy; the high bands are quiet and carry the detail, so a few bits are enough there. Every 20 ms each band sends its RMS $\sigma_j$ in 5 bits; its step follows $\sigma_j$, and its bits are $b_j = \operatorname{round}(\log_2 \sigma_j - \theta)$, with $\theta$ set so the frame fits the budget. At 24 kbps this gives PESQ 3.28, against 2.86 with equal bits. Fig. 5 plays each band.
 3. **Or code differences, in a closed loop.** Neighbouring samples are close, so sending $x_n - x_{n-1}$ looks cheaper. But if the decoder adds up quantized differences, it adds up their errors too, and drifts (Fig. 6). The closed loop quantizes the difference from the decoder's own last value, $q_n = Q(x_n - \hat x_{n-1})$, so each step also corrects the last error. Proposition 1, the classic DPCM result[^dpcm], says when this never overloads.
 
-```python
-bands = wavelet(x, "db5", levels=3)
-for band in frames(bands, ms=20):
-    s = rms(band)          # sent, 5 bits
-    b = round(log2(s) - theta)
-    q = Q(band / s, b)     # sent
-# closed loop on one band
-prev = 0.0
-for x_n in band:
-    q = Q(x_n - prev)      # sent
-    prev = prev + q        # = decoder
-```
+<RepoCode path="code/speech-compression/examples/wax.py" title="WAX in codecflow" />
 
 <WaveletSplit data={visuals.wavelet} caption="Fig. 4 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 20 ms of a vowel and its four bands; each dot is one coefficient that is sent." />
 
@@ -300,15 +283,7 @@ a Toeplitz system in the autocorrelation, solved in $O(p^2)$ by the Levinson–D
 
 The LPC-10 vocoder[^lpc10] throws the residual away and sends only the filter, the pitch and the gain: 54 bits per 22.5 ms, 2.4 kbps. The decoder makes up pulses or noise. Every word survives, but the voice is buzzy, because a real source is never only pulses or only noise.
 
-```python
-r = autocorr(frame * win, p)
-a, k = levinson(r, p)    # filter, sent
-T = pitch(frame)         # 0 if unvoiced
-G = rms(residual(frame, a))
-# decoder
-e = train(T) if T else noise()
-y = synth(G, a, e)       # 1/A(z)
-```
+<RepoCode path="code/speech-compression/examples/vocoder.py" title="The vocoder in codecflow" />
 
 <CodecPipeline family="Model-based coder · LPC vocoder" data={audio.pipelines.parametric} caption="Fig. 9 — The LPC vocoder at 2.4 kbps. Press play on a stage to hear the signal at that point." />
 
@@ -411,18 +386,9 @@ The idea rests on one fact, used twice: the cosine transform of a periodic seque
 - $K$ single pulses: positions as one set of $K$ out of $P$, $\lceil \log_2 \binom{P}{K} \rceil$ bits, and 3 bits per amplitude; $K$ is the largest count that fits;
 - the search is greedy analysis by synthesis, as in CELP[^celp]: best train first, then one pulse at a time, refitting all amplitudes by least squares, with the error weighted by $E_k^{-1/2}$ so pulses go where noise would be heard.
 
-<Where items={{ 'P': 'pulse positions per frame (time samples of the window)', 'K': 'single pulses per frame', 'A': 'the MDCT of a unit pulse at each position, times the envelope', 'T': 'pitch period of the train, in samples' }} />
+<Where items={{ 'P': 'pulse positions per frame (time samples of the window)', 'K': 'single pulses per frame', 'T': 'pitch period of the train, in samples' }} />
 
-```python
-r = X                 # left to code
-for _ in range(K):
-    score = (r @ A) ** 2 / norm
-    score[taken] = -1     # one per place
-    taken[score.argmax()] = True
-    atoms = A[:, taken]
-    amp = lstsq(atoms, X) # refit all
-    r = X - atoms @ amp
-```
+<RepoCode path="code/speech-compression/examples/mdct_lpc.py" title="MDCT-domain LPC with pulses, post-filter and mastering" />
 
 Alone, the pulse coder scores 0.2 to 0.5 PESQ below coding every bin: a sparse excitation sounds thin and buzzy, a known CELP artifact[^antisparse]. The post-filter below fixes exactly that, and then the pulses win at every rate. Listen in the post-processing section.
 
@@ -496,12 +462,7 @@ Symmetry gives $w_{2N-1-n} = w_n$ and $w_{N+n} = w_{N-1-n}$, so the second brack
 
 The sine window meets both conditions. Orthogonality also means a coefficient error reaches the signal with the same energy, so bits can be allocated on the coefficients.
 
-```python
-fr = x.unfold(0, 2 * N, N) * win
-X = fr @ C.T            # N per frame, sent
-y = win * (X @ C)       # decoder
-y = overlap_add(y, N)   # aliases cancel
-```
+<RepoCode path="code/speech-compression/examples/mdct.py" title="An MDCT coder in codecflow" />
 
 ### MDCT-domain LPC
 
@@ -544,7 +505,7 @@ $\gamma = 0$ keeps the noise parallel to the speech, $\gamma = 1$ makes it white
 
 <CodecPipeline family="Both · MDCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 13 — The LPC envelope applied in the MDCT domain, 16 kbps. Bits per bin follow the envelope and are not sent." />
 
-<RepoCode path="code/codecflow/codecflow/stages.py" region="dctlpc-decoder" title="The decoder: X = g · E · U, then the inverse MDCT" />
+<RepoCode path="code/speech-compression/examples/bins.py" title="MDCT-domain LPC in codecflow" />
 
 ### Post-processing: free quality at the decoder
 
@@ -567,12 +528,7 @@ $$
 - the comb $1 + g z^{-T}$ deepens the valleys between harmonics[^postfilter];
 - the gain is reset so each frame keeps its energy, and a fixed all-pass spreads the phase above 1 kHz, which smooths the clicks of sparse pulses[^antisparse]. AMR's tilt correction lowers PESQ here, so we drop it.
 
-```python
-H = A(z / 0.55) / A(z / 0.70)
-H = H * comb(T, g)      # harmonics
-y = agc(x, filt(H, x))  # same energy
-y = disperse(y)         # all-pass
-```
+<RepoCode path="code/codecflow/codecflow/post.py" region="postfilter" title="The post-filter chain" />
 
 <table>
   <thead><tr><th>Bitrate</th><th>Bins</th><th>Bins + post</th><th>Pulses</th><th>Pulses + post</th></tr></thead>
@@ -651,6 +607,8 @@ A classic decoder outputs what was sent, plus noise. A neural decoder has learne
 **Our scheme.** Keep the MDCT-LPC bitstream (envelope, gain, pulses) and add a small causal network at the decoder that predicts the excitation the pulses missed, then a learned post-filter (Fig. 14). We will compare a GRU with a recurrent transformer, trained with a curriculum on how many frames the network runs on its own outputs. The next part trains it and puts it in a browser call.
 
 <CodecScheme neural caption="Fig. 14 — The planned neural decoder: the same bitstream, with a small streaming network in place of the hand-made excitation." />
+
+**Try it in a call.** The pulse coder at 8, 12 and 16 kbps (with post-filter and mastering), WAX and μ-law run in the browser at [solodskikh.dev/call](/call/): the codecflow code ported to C and compiled to WebAssembly, bit for bit the same output as the PyTorch version. WebRTC cannot carry a custom codec, so each 20 ms frame goes as a packet over an unreliable data channel; Opus is there for comparison. The encoder takes 1.3 ms per 20 ms frame. Code: [`code/speech-compression/call`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression/call).
 
 Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression) and the framework [`code/codecflow`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/codecflow).
 

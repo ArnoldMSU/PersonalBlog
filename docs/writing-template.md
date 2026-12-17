@@ -97,8 +97,9 @@ on writing. Go through it before sending a draft.
     idea is used, so the notes do not pile up and slide down the page. Check on desktop that every note
     starts within a line or two of its anchor.
 15. **Every codec (or method) part has one short shape.** Main idea in two or three sentences, an
-    optional small proposition, a short code sketch of how it is built (lines under 40 characters, so it
-    fits a phone), the intuition as a figure, and an audio (or result) example of it working. Nothing
+    optional small proposition, the real code that builds it with the post's framework (imports,
+    the chain of stages, encode/decode, printed kbps and quality; a runnable file under
+    code/<post>/examples/ shown with <RepoCode>, at most 44 columns so it fits a phone), the intuition as a figure, and an audio (or result) example of it working. Nothing
     more: no second example, no history beyond one line.
 16. **Side topics: schematic plus a strict statement, proof by citation.** A topic the reader should know
     but that is not the post's contribution (for example line spectral frequencies) gets one figure, a
