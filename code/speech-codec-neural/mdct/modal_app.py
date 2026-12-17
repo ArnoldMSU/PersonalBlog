@@ -14,7 +14,9 @@ V = "/vol"
 RUNS = f"{V}/mdct/runs"
 image = (modal.Image.debian_slim(python_version="3.11")
          .apt_install("libsndfile1")
-         .pip_install("torch==2.5.1", "numpy<2", "scipy", "soundfile", "pystoi", "tensorboard",
+         # torch 2.9.1 + CUDA 12.8: older builds have no kernels for Blackwell (RTX PRO 6000)
+         .pip_install("torch==2.9.1", index_url="https://download.pytorch.org/whl/cu128")
+         .pip_install("numpy<2", "scipy", "soundfile", "pystoi", "tensorboard",
                       "pyarrow<20", "huggingface_hub", "setuptools>=77",
                       "torchmetrics", "librosa", "onnxruntime", "requests")
          .run_commands("pip install --no-build-isolation pesq")
