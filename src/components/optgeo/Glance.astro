@@ -43,8 +43,7 @@ if (of === 'split') {
         ? []
         : [{ x, y, dx: (-u / m) * 0.45, dy: (-v / m) * 0.45, opacity: 0.8 }],
     );
-  const sq = (f: number[][]) => f.reduce((s, p) => s + p[2] * p[2] + p[3] * p[3], 0);
-  const share = Math.round((100 * sq(r)) / sq(g));
+  const share = Math.round(100 * A.adam.swirl ** 2); // swirl = norm ratio, as in Fig. 8
   const base = {
     x: [a, b] as [number, number],
     y: [a, b] as [number, number],
@@ -58,18 +57,21 @@ if (of === 'split') {
   }));
   panels = [
     {
-      title: 'g: the measured steps',
+      title: '`g`: measured steps',
       sub: 'Adam on a tilted valley',
       spec: { ...base, series: [frame], arrows: arr(g) },
     },
     {
-      title: '= ∇Φ⋆: a surface',
+      op: '=',
+      title: '`∇Φ⋆`: a surface',
       sub: `${100 - share}% of ‖g‖², the rest ${share}%`,
       spec: { ...base, series: [frame, ...contours], arrows: arr(grad) },
     },
     {
-      title: '+ r: the swirl',
-      sub: `‖r‖/‖g‖ = ${(Math.sqrt(share / 100)).toFixed(2)}: no surface explains it`,
+      op: '+',
+      accent: true,
+      title: '`r`: the swirl',
+      sub: `‖r‖/‖g‖ = ${A.adam.swirl.toFixed(2)}: no surface explains it`,
       spec: { ...base, series: [frame], arrows: arr(r) },
     },
   ];
@@ -144,7 +146,7 @@ if (of === 'blur') {
   panels = [
     {
       title: '1. velocity = weighted past gradients',
-      sub: `weights (1−β)βʲ at positions behind the ball, β = ${beta}`,
+      sub: `weights (1−β)βʲ behind the ball, β = ${beta}`,
       spec: {
         x: [-4.1, 0.4],
         y: [0, 0.24],
@@ -165,7 +167,7 @@ if (of === 'blur') {
       },
     },
     {
-      title: '2. averaged over directions: k_ℓ * L',
+      title: '2. averaged over directions: `k_ℓ * L`',
       sub: 'the steps are normals of this one surface',
       spec: {
         x: [-2.3, 2.3],
@@ -204,7 +206,7 @@ if (of === 'ripples') {
   const l2 = Math.sqrt(((A * w * w) / c - 1) / (w * w));
   panels = [
     {
-      title: '1. the blurred loss at three ℓ',
+      title: '1. the blurred loss at three `ℓ`',
       sub: 'ripples shrink by 1/(1+ω²ℓ²); the bowl only shifts',
       spec: {
         x: [-1.35, 1.35],
@@ -231,7 +233,7 @@ if (of === 'ripples') {
       },
     },
     {
-      title: '2. the ripple strength B(ℓ)',
+      title: '2. the ripple strength `B(ℓ)`',
       sub: 'two thresholds: one critical point, then convex',
       spec: {
         x: [0, 1],

@@ -1,15 +1,21 @@
 ---
 /**
- * Several <Plot> panels side by side under one caption, drawn by src/lib/plot.ts at the
- * real pixel size
- * of each panel (text never scaled, labels placed without overlaps). One column on phones
- * unless phoneCols.
+ * Plot panels in one figure card, in the design kit's style (same look as <Figure> with
+ * <Panel>s): legend at the top, uppercase panel labels, optional operators between
+ * panels ("=", "+"), caption inside the card. Plots are drawn by src/lib/plot.ts at the
+ * real pixel size of each panel.
+ *
+ * Specs are normalized to the kit: faint lines become the grey context style (`soft`),
+ * and the thin frames around 2D panels are dropped.
+ * Title text inside `backticks` keeps its case (math such as `k_ℓ * L`).
  */
 import type { PlotSpec, LineStyle } from '../../lib/plot';
 export interface Panel {
   title?: string;
   sub?: string;
   spec: PlotSpec;
+  accent?: boolean;
+  op?: string;
 }
 interface Props {
   panels: Panel[];
@@ -19,68 +25,70 @@ interface Props {
   legend?: { label: string; style?: LineStyle | 'point' | 'hollow'; accent?: boolean }[];
 }
 const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.props;
+
+const isFrame = (s: any) =>
+  s.x.length === 5 && s.x[0] === s.x[4] && s.y[0] === s.y[4] && (s.opacity ?? 1) <= 0.2;
+const kit = (spec: PlotSpec): PlotSpec => ({
+  ...spec,
+  series: (spec.series ?? [])
+    .filter((s) => !isFrame(s))
+    .map((s) => {
+      if (s.accent || (s.opacity ?? 1) >= 1) return s;
+      const { opacity, width, ...rest } = s;
+      return { ...rest, soft: true };
+    }),
+});
+const parts = (t: string) => t.split('`').map((text, i) => ({ text, math: i % 2 === 1 }));
+const wide = cols > 1;
 ---
 
-<figure class="rv pn">
-  <div class="row" style={`--cols:${cols};--pcols:${phoneCols}`}>
-    {panels.map((p) => {
-      const a = p.spec.aspect ?? 1.4,
-        ap = p.spec.aspectPhone ?? a;
-      return (
-        <div class="card">
-          {p.title && <p class="mono h">{p.title}</p>}
-          <div
-            class="host"
-            data-plot={JSON.stringify(p.spec)}
-            style={`--a:${a};--ap:${ap}`}
-          ></div>
-          {p.sub && <p class="mono s">{p.sub}</p>}
-        </div>
-      );
-    })}
-  </div>
-  <slot />
+<figure class="rv acard pn" style={`--cols:${cols};--pcols:${phoneCols}`}>
   {legend && (
-    <ul class="legend mono">
+    <ul class="lgd mono">
       {legend.map((l) => (
-        <li>
+        <li class:list={{ ac: l.accent }}>
           {l.style === 'point' || l.style === 'hollow' ? (
-            <svg width="14" height="14" aria-hidden="true">
-              <circle
-                cx="7"
-                cy="7"
-                r="4.5"
-                fill={l.style === 'point' ? '#1d1d1f' : '#fff'}
-                stroke="#1d1d1f"
-                stroke-width="1.5"
-              />
-            </svg>
+            <i class:list={['dt', { hl: l.style === 'hollow' }]} />
           ) : (
-            <svg width="28" height="10" aria-hidden="true">
-              <line
-                x1="1"
-                y1="5"
-                x2="27"
-                y2="5"
-                stroke={l.accent ? '#e8682a' : '#1d1d1f'}
-                stroke-width={l.accent ? 3.5 : l.style && l.style !== 'solid' ? 1.6 : 2.2}
-                stroke-dasharray={
-                  l.style === 'dashed'
-                    ? '6 5'
-                    : l.style === 'dotted'
-                      ? '1.5 4'
-                      : undefined
-                }
-                stroke-linecap="round"
-              />
-            </svg>
+            <i class:list={['ln', l.style && l.style !== 'solid' ? l.style : '']} />
           )}
           {l.label}
         </li>
       ))}
     </ul>
   )}
-  <figcaption class="mono">{caption}</figcaption>
+  <div class:list={['row', { wide }]}>
+    {panels.map((p) => {
+      const a = p.spec.aspect ?? 1.4,
+        ap = p.spec.aspectPhone ?? a;
+      return (
+        <>
+          {p.op && (
+            <span class="op" aria-hidden="true">
+              {p.op}
+            </span>
+          )}
+          <div class="pc">
+            {p.title && (
+              <span class:list={['pl', 'mono', { accent: p.accent }]}>
+                {parts(p.title).map((q) =>
+                  q.math ? <span class="nc">{q.text}</span> : q.text,
+                )}
+              </span>
+            )}
+            <div
+              class="host"
+              data-plot={JSON.stringify(kit(p.spec))}
+              style={`--a:${a};--ap:${ap}`}
+            />
+            {p.sub && <span class="ps mono">{p.sub}</span>}
+          </div>
+        </>
+      );
+    })}
+  </div>
+  <slot />
+  <figcaption class="cap">{caption}</figcaption>
 </figure>
 <script>
   import { mountAll } from '../../lib/plot';
@@ -88,35 +96,88 @@ const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.p
 </script>
 <style>
   .pn {
-    margin: 48px 0;
+    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+  }
+  .lgd {
+    list-style: none;
+    margin: 0 0 24px;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+  }
+  .lgd li {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ink-2);
+  }
+  .lgd .dt {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  .lgd .dt.hl {
+    background: #fff;
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
+  .lgd .ln {
+    width: 16px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ink);
+  }
+  .lgd .ln.dashed {
+    background: repeating-linear-gradient(90deg, var(--ink) 0 5px, transparent 5px 8px);
+  }
+  .lgd .ln.dotted {
+    background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 5px);
+  }
+  .lgd .ac .dt,
+  .lgd .ac .ln {
+    background: var(--accent);
   }
   .row {
-    display: grid;
-    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-    gap: 12px;
-  }
-  .card {
-    border-radius: 20px;
-    background: #fff;
-    padding: 14px 12px 12px;
+    display: flex;
+    align-items: stretch;
+    gap: 16px;
     min-width: 0;
+  }
+  .pc {
+    min-width: 0;
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 12px;
   }
-  .h {
-    margin: 0 4px;
-    font-size: 12px;
-    color: var(--ink);
-  }
-  .s {
-    margin: 0 4px;
+  .pl {
     font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--ink-2);
+  }
+  .pl.accent {
+    color: var(--accent);
+  }
+  .nc {
+    text-transform: none;
+  }
+  .ps {
+    font-size: 11px;
     line-height: 1.5;
+    color: var(--ink-2);
+  }
+  .op {
+    flex: 0 0 auto;
+    align-self: center;
+    font-size: 20px;
+    color: var(--muted);
   }
   .host {
     width: 100%;
@@ -126,40 +187,22 @@ const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.p
     width: 100%;
     height: 100%;
   }
-  .legend {
-    list-style: none;
-    margin: 0;
-    padding: 0 4px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 20px;
-  }
-  .legend li {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--ink-2);
-  }
-  figcaption {
-    font-size: 12px;
-    color: var(--ink-2);
-    line-height: 1.5;
-  }
   @media (max-width: 900px) {
+    .pn {
+      padding: 20px 12px;
+    }
     .row {
-      grid-template-columns: repeat(var(--pcols), minmax(0, 1fr));
+      flex-wrap: wrap;
+    }
+    .pc {
+      flex: 1 1 calc(100% / var(--pcols) - 16px);
+    }
+    .row.wide .op {
+      flex-basis: 100%;
+      text-align: center;
     }
     .host {
       aspect-ratio: var(--ap);
-    }
-    .h {
-      font-size: 13px;
-    }
-    .s {
-      font-size: 12px;
     }
   }
 </style>

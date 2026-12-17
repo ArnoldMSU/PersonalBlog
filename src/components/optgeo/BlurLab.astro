@@ -20,8 +20,8 @@ const ells = [
 ];
 ---
 
-<figure class="rv blurlab">
-  <div class="card dots white">
+<figure class="rv acard blurlab">
+  <div class="inner">
     <div class="ctl">
       <button type="button" class="go" aria-label="Roll the ball">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -55,11 +55,11 @@ const ells = [
       ].join(' ')}
     ></svg>
     <p class="mono out" aria-live="polite">
-      Pick a blur and press play. Grey: the loss L. Black: the fixed surface L blurred
-      over ℓ. The ball descends the black curve.
+      Pick a blur and press play. Grey: the loss L. Orange: the fixed surface L blurred
+      over ℓ. The ball descends the orange curve.
     </p>
   </div>
-  <figcaption class="mono">
+  <figcaption class="cap">
     Fig. 4 — One loss, one fixed surface for each blur width ℓ. ℓ = 0 is the loss itself:
     the ball stops in the first ripple. ℓ = 0.08 removes the ripples on its way, so it
     stops in a medium well; ℓ = 0.2 removes the first medium well; ℓ = 0.4 leaves only the
@@ -260,7 +260,7 @@ const ells = [
       let lo = Infinity;
       for (let u = uL; u <= XMAX; u += 0.01) lo = Math.min(lo, L(u), at(f, u));
       rt.setAttribute('y', String(Math.min(H - pb - 8, Y(lo) + 18)));
-      // the ball and its trail on the black curve
+      // the ball and its trail on the orange curve
       const i = Math.min(k, xs.length - 1);
       if (started)
         for (let j = 0; j < i; j += 60)
@@ -309,8 +309,8 @@ const ells = [
       }
       out.textContent = done
         ? `ℓ = ${ell}: stopped at x = ${xe.toFixed(2)}, ${kind(xe)}. ` +
-          `The black curve has ${wells}.`
-        : `ℓ = ${ell}: the black curve has ${wells} ` +
+          `The orange curve has ${wells}.`
+        : `ℓ = ${ell}: the orange curve has ${wells} ` +
           `(the loss has ${minima(Lgrid).length}). Rolling…`;
     };
     const frame = () => {
@@ -364,17 +364,19 @@ const ells = [
 </script>
 <style>
   .blurlab {
-    margin: 48px 0;
+    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
   }
-  .card {
-    border-radius: 24px;
-    padding: 16px;
+  .inner {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 16px;
+  }
+  @media (max-width: 900px) {
+    .blurlab {
+      padding: 20px 12px;
+    }
   }
   .ctl {
     display: flex;
@@ -433,17 +435,17 @@ const ells = [
     display: block;
   }
   .plot :global(.ax) {
-    stroke: rgba(29, 29, 31, 0.3);
+    stroke: #d2d2d7;
     stroke-width: 1;
   }
   .plot :global(.tk) {
-    font: 400 11px var(--mono);
-    fill: var(--ink-2);
+    font: 400 11px var(--sans);
+    fill: #a1a1a6;
   }
   .plot :global(.loss) {
     fill: none;
-    stroke: rgba(29, 29, 31, 0.38);
-    stroke-width: 1.5;
+    stroke: #b8b8bd;
+    stroke-width: 1.25;
   }
   .plot :global(.surf) {
     fill: none;
@@ -480,10 +482,6 @@ const ells = [
     font-size: 12px;
     color: var(--ink);
     min-height: 3em;
-  }
-  figcaption {
-    font-size: 12px;
-    color: var(--ink-2);
   }
   @media (max-width: 600px) {
     .plot {

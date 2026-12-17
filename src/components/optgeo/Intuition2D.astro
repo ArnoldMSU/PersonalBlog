@@ -16,7 +16,7 @@ const lineD = (ln: number[][]) =>
   ln.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join('');
 const cols = [
   { key: 'gd', title: 'Without momentum', note: 'stuck in the first wells' },
-  { key: 'hb', title: 'With momentum, β = 0.9', note: 'roll past the outer wells' },
+  { key: 'hb', title: 'With momentum, `β = 0.9`', note: 'roll past the outer wells' },
 ];
 const MW = 300,
   MH = 210;
@@ -93,8 +93,8 @@ const top = cols.map((c) => {
     {cols.map((c) => {
       const m = D.meshes[c.key];
       return (
-        <div class="card dots white">
-          <p class="mono h">Surface rebuilt from its steps</p>
+        <div class="card">
+          <span class="pl mono">Surface rebuilt from its steps</span>
           <svg
             viewBox={`0 0 ${MW} ${MH}`}
             role="img"
@@ -129,13 +129,15 @@ const top = cols.map((c) => {
   }
   .grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 32px;
   }
   .card {
-    border-radius: 20px;
-    padding: 12px 8px 10px;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
   .h {
     margin: 0 6px 6px;
@@ -173,9 +175,15 @@ const top = cols.map((c) => {
     stroke-width: 1.2;
   }
   .en {
-    fill: #1d1d1f;
+    fill: #e8682a;
     stroke: #fff;
-    stroke-width: 1.2;
+    stroke-width: 1.5;
+  }
+  .pl {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
   }
   .goal {
     fill: none;
@@ -185,7 +193,7 @@ const top = cols.map((c) => {
   }
   .q {
     fill: #fff;
-    stroke: rgba(29, 29, 31, 0.7);
+    stroke: #86868b;
     stroke-width: 0.6;
   }
   figcaption {

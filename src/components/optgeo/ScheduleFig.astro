@@ -57,10 +57,10 @@ const spec: PlotSpec = {
 };
 ---
 
-<figure class="rv sf">
+<figure class="rv acard sf">
   <div class="row">
     <div class="card">
-      <p class="mono h">1D loss of Fig. 4: starts that reach the global minimum</p>
+      <span class="pl mono">1D loss of Fig. 4: starts that reach the global minimum</span>
       <div class="tbl">
         {bars.map((b) => (
           <>
@@ -77,12 +77,12 @@ const spec: PlotSpec = {
       <p class="mono s">401 starts, β = 0.9, best setting of each from a small grid</p>
     </div>
     <div class="card">
-      <p class="mono h">MLP on Fashion-MNIST: test accuracy, 10 seeds</p>
+      <span class="pl mono">MLP on Fashion-MNIST: test accuracy, 10 seeds</span>
       <div class="host" data-plot={JSON.stringify(spec)}></div>
       <p class="mono s">one dot per seed · dashed: 89.5%</p>
     </div>
   </div>
-  <figcaption class="mono">
+  <figcaption class="cap">
     Fig. 9 — Setting the blur length directly. Left: shrinking ℓ from 2 to 0 takes 91% of
     starts to the global minimum; normalizing alone gives 55%, heavy ball 27%. Right: on a
     small network the same schedule gains 0.3 points over SGD with momentum, both tuned on
@@ -95,20 +95,22 @@ const spec: PlotSpec = {
 </script>
 <style>
   .sf {
-    margin: 48px 0;
+    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+  }
+  .pl {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
   }
   .row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 24px;
   }
   .card {
-    border-radius: 20px;
-    background: #fff;
-    padding: 14px 12px 12px;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -174,12 +176,10 @@ const spec: PlotSpec = {
     width: 100%;
     height: 100%;
   }
-  figcaption {
-    font-size: 12px;
-    color: var(--ink-2);
-    line-height: 1.5;
-  }
   @media (max-width: 900px) {
+    .sf {
+      padding: 20px 12px;
+    }
     .row {
       grid-template-columns: minmax(0, 1fr);
     }

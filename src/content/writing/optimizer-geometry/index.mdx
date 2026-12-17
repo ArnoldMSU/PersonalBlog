@@ -274,11 +274,11 @@ L(x) &= 0.15\,x^2 + 0.12\,(1 - \cos 12x) \\
 \end{aligned}
 $$
 
-It is a bowl with ripples, two medium wells at $x = 3$ and $x = 1.6$, and one wide well whose bottom, at $x = -1.53$, is the global minimum. There are 18 wells in total. The black curve is $L_\ell$, and the ball does plain gradient descent on it from the right. The schedule is set by hand here, to isolate its effect.
+It is a bowl with ripples, two medium wells at $x = 3$ and $x = 1.6$, and one wide well whose bottom, at $x = -1.53$, is the global minimum. There are 18 wells in total. The orange curve is $L_\ell$, and the ball does plain gradient descent on it from the right. The schedule is set by hand here, to isolate its effect.
 
 <BlurLab />
 
-With a fixed blur the ball stops at $x = 4.10$ in a ripple for $\ell = 0$ (18 wells), at $2.98$ in the first medium well for $\ell = 0.08$ (9 wells), at $1.52$ in the second for $\ell = 0.2$ (5 wells), and at $-1.23$ in the wide well for $\ell = 0.4$ (1 well). At $\ell = 1.5$ there is still one well, but its minimum has drifted to $x = -0.42$: too much blur. None of these is the global minimum of $L$. The slow schedule shrinks $\ell$ linearly from 1.5 to 0 over 3,000 steps of size 0.01. The black curve sharpens as the ball rolls, and the ball ends at $x = -1.53$, the global minimum. The fast schedule does the same over 400 steps, and the ball is caught at $x = 1.57$ in the second medium well.
+With a fixed blur the ball stops at $x = 4.10$ in a ripple for $\ell = 0$ (18 wells), at $2.98$ in the first medium well for $\ell = 0.08$ (9 wells), at $1.52$ in the second for $\ell = 0.2$ (5 wells), and at $-1.23$ in the wide well for $\ell = 0.4$ (1 well). At $\ell = 1.5$ there is still one well, but its minimum has drifted to $x = -0.42$: too much blur. None of these is the global minimum of $L$. The slow schedule shrinks $\ell$ linearly from 1.5 to 0 over 3,000 steps of size 0.01. The orange curve sharpens as the ball rolls, and the ball ends at $x = -1.53$, the global minimum. The fast schedule does the same over 400 steps, and the ball is caught at $x = 1.57$ in the second medium well.
 
 ### 2D: the rebuilt surface matches the blurred loss
 
