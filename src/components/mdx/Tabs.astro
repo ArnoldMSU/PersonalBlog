@@ -1,0 +1,45 @@
+---
+/**
+ * A figure card with a segmented switch on top: the same figure for several inputs.
+ * Each direct child is one tab's content (usually <Panel>s with bare <Plot>s).
+ *   <Tabs labels={['Vowel, male', 'Vowel, female', '/s/ hiss']} meta={['F₀ ≈ 138 Hz', 'F₀ ≈ 220 Hz', 'unvoiced']} caption="Fig. 1 — …">
+ *     <div>…male…</div><div>…female…</div><div>…hiss…</div>
+ *   </Tabs>
+ */
+interface Props { labels: string[]; meta?: string[]; caption?: string; id?: string }
+const { labels, meta = [], caption, id } = Astro.props;
+---
+<figure class="rv tabs acard" id={id} data-tabs>
+  <div class="hd">
+    <div class="seg" role="tablist">{labels.map((l, i) => <button type="button" role="tab" aria-selected={i === 0 ? 'true' : 'false'} data-i={i}>{l}</button>)}</div>
+    {meta.length > 0 && <span class="meta mono" data-meta={JSON.stringify(meta)}>{meta[0]}</span>}
+  </div>
+  <div class="body"><slot /></div>
+  {caption && <figcaption class="cap">{caption}</figcaption>}
+</figure>
+<script>
+  document.querySelectorAll<HTMLElement>('[data-tabs]').forEach((t) => {
+    const panes = [...t.querySelector('.body')!.children] as HTMLElement[];
+    const metaEl = t.querySelector<HTMLElement>('[data-meta]');
+    const meta = metaEl ? (JSON.parse(metaEl.dataset.meta!) as string[]) : [];
+    const show = (i: number) => {
+      panes.forEach((p, j) => (p.hidden = j !== i));
+      t.querySelectorAll('[role=tab]').forEach((b, j) => b.setAttribute('aria-selected', String(j === i)));
+      if (metaEl) metaEl.textContent = meta[i] ?? '';
+      window.dispatchEvent(new Event('resize'));
+    };
+    t.querySelectorAll<HTMLButtonElement>('[role=tab]').forEach((b) => b.addEventListener('click', () => show(+b.dataset.i!)));
+    show(0);
+  });
+</script>
+<style>
+  .tabs { padding: 24px; }
+  .hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 24px; }
+  .seg { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: #f2f2f4; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .seg button { flex: 0 0 auto; padding: 8px 16px; border: 0; border-radius: 999px; background: none; font: 500 13px var(--sans); color: var(--ink); cursor: pointer; white-space: nowrap; }
+  .seg button[aria-selected='true'] { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .06); }
+  .meta { font-size: 11px; color: var(--ink-2); }
+  .body > :global([hidden]) { display: none !important; }
+  .body > :global(*) { display: flex; flex-direction: column; gap: 32px; }
+  @media (max-width: 900px) { .tabs { padding: 20px 12px; } .seg button { padding: 8px 12px; font-size: 12px; } }
+</style>

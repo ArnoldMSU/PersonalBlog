@@ -10,12 +10,20 @@
  */
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
-interface Props { src?: ImageMetadata | string; alt?: string; caption?: string; ratio?: string; bleed?: boolean; size?: 'body' | 'wide' | 'margin'; plain?: boolean }
-const { src, alt = '', caption, ratio, size = 'body', plain = false } = Astro.props;
+interface LegendItem { label: string; style?: 'dot' | 'line'; accent?: boolean }
+interface Props { src?: ImageMetadata | string; alt?: string; caption?: string; ratio?: string; bleed?: boolean; size?: 'body' | 'wide' | 'margin'; plain?: boolean; /** audio clip: a play button in the figure's header */ audio?: string; legend?: LegendItem[] }
+const { src, alt = '', caption, ratio, size = 'body', plain = false, audio, legend } = Astro.props;
 const margin = size === 'margin';
-const sizes = margin ? '(max-width: 999px) 100vw, 208px' : '(max-width: 900px) 100vw, 880px';
+const sizes = margin ? '(max-width: 1079px) 100vw, 220px' : '(max-width: 900px) 100vw, 760px';
 ---
-<figure class:list={['rv', 'fig', { acard: !margin, mn: margin, plain }]}>
+<figure class:list={['rv', 'fig', { acard: !margin, mn: margin, plain }]} data-figau={audio ? '' : undefined}>
+  {(audio || legend) && (
+    <div class="fh">
+      {audio && <button type="button" class="fp" aria-label="Play"><svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor" /></svg><svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg></button>}
+      {legend && <ul class="lgd mono">{legend.map((l) => <li class:list={{ ac: l.accent }}>{l.style === 'line' ? <i class="ln"></i> : <i class="dt"></i>}{l.label}</li>)}</ul>}
+      {audio && <audio preload="none" src={audio}></audio>}
+    </div>
+  )}
   <div class="media" style={ratio ? `aspect-ratio:${ratio}` : undefined}>
     {src
       ? typeof src === 'string'
@@ -25,18 +33,38 @@ const sizes = margin ? '(max-width: 999px) 100vw, 208px' : '(max-width: 900px) 1
   </div>
   {caption && <figcaption class="cap">{caption}</figcaption>}
 </figure>
+<script>
+  document.querySelectorAll<HTMLElement>('[data-figau]').forEach((f) => {
+    const a = f.querySelector('audio'), b = f.querySelector('.fp');
+    if (!a || !b) return;
+    b.addEventListener('click', () => { if (a.paused) { document.querySelectorAll('audio').forEach((o) => o !== a && o.pause()); a.play(); } else a.pause(); });
+    a.addEventListener('play', () => f.classList.add('playing'));
+    a.addEventListener('pause', () => f.classList.remove('playing'));
+  });
+</script>
 <style>
+  .fh { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 24px; }
+  .fp { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--ink); color: #fff; display: grid; place-items: center; cursor: pointer; }
+  .fp svg { width: 14px; height: 14px; }
+  .i-pause, .playing .i-play { display: none; }
+  .playing .i-pause { display: block; }
+  .lgd { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+  .lgd li { margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+  .lgd .dt { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+  .lgd .ln { width: 16px; height: 2px; border-radius: 1px; background: var(--ink); }
+  .lgd .ac .dt, .lgd .ac .ln { background: var(--accent); }
   .fig { display: flex; flex-direction: column; }
   .acard { padding: 24px; }
   .acard.plain { padding: 0; overflow: hidden; }
   .acard.plain figcaption { padding: 0 24px 20px; }
   .media { min-width: 0; border-radius: 16px; overflow: hidden; }
+  .media:not(:has(img)) { overflow: visible; }
   .plain .media { border-radius: 0; }
   .media :global(img) { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 0 !important; margin: 0 !important; }
   .media :global(svg) { display: block; max-width: 100%; }
   .mn { margin-top: .3em; gap: 8px; }
   .mn .media { border-radius: 12px; }
   .mn figcaption { margin-top: 8px; }
-  @media (max-width: 999px) { .mn { padding: 0 !important; background: none !important; } }
+  @media (max-width: 1079px) { .mn { padding: 0 !important; background: none !important; } }
   @media (max-width: 900px) { .acard { padding: 20px 12px; } .acard.plain { padding: 0; } .acard.plain figcaption { padding: 0 12px 16px; } }
 </style>

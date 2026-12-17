@@ -20,6 +20,12 @@ const writing = defineCollection({
       title: z.string(),
       /** Optional: the part of the title shown in grey, e.g. title "Why neural networks", titleMuted "should be continuous". */
       titleMuted: z.string().optional(),
+      /** Optional: the post is part of a series. Shows "Name · Part n of N" in the header and the list of parts above Contents. */
+      series: z.object({
+        name: z.string(),
+        part: z.number().int().positive(),
+        parts: z.array(z.object({ title: z.string(), href: z.string().optional() })),
+      }).optional(),
       subtitle: z.string().optional(),
       excerpt: z.string().optional(),
       category: z.enum(categoryKeys),

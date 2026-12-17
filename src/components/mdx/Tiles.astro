@@ -1,0 +1,15 @@
+---
+/**
+ * A row of small cards, e.g. the three families of codecs. Use with <Tile>.
+ *   <Tiles>
+ *     <Tile badge="64 kbps" title="Waveform">Send the samples, rounded.</Tile>
+ *     <Tile badge="Part 2" tone="grey" title="Transform">Send frequencies.</Tile>
+ *     <Tile badge="2.4 kbps · this post" tone="accent" title="Parametric">Send a description of the speaker.</Tile>
+ *   </Tiles>
+ */
+---
+<div class="rv tiles"><slot /></div>
+<style>
+  .tiles { margin: 40px 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 700px) { .tiles { grid-auto-flow: row; grid-template-columns: 1fr; gap: 8px; margin: 32px -12px; } }
+</style>

@@ -9,13 +9,23 @@ unlisted: true
 coverVisual: wind
 coverCaption: Fig. 1 — The cover. Every write-up has one, in the site's style; it is also the link preview.
 tags: [Template]
+series:
+  name: Write-up template
+  part: 1
+  parts:
+    - title: How a write-up is put together
+    - title: A second part (example)
 ---
 
 import SourceFilter from '../../../components/write-up-template/SourceFilter.astro';
 import original from './audio/original.wav';
 import abs from './audio/abs-4k9.wav';
 import spec from './spectrograms.png';
+import Spectrogram from '../../../components/write-up-template/Spectrogram.astro';
 import { xs, loss, blurred, argmin } from './blur';
+import { voiceFrame, sourceFilter } from './voice';
+export const V = { male: voiceFrame('male'), female: voiceFrame('female'), hiss: voiceFrame('hiss') };
+export const SF = sourceFilter();
 export const b1 = blurred(0.15), b2 = blurred(0.5), b3 = blurred(1.2);
 
 <p class="lead">Gradient descent follows the normals of the loss surface. Momentum follows the normals of a different surface, and if we solve for it, it turns out to be a blurred copy of the loss.</p>
@@ -107,15 +117,97 @@ Plots are vector figures drawn in the page. Text stays at its real size on every
 
 <KeyIdea>As the ball slows down the blur length goes to zero, so the surface momentum follows sharpens back into the loss itself.</KeyIdea>
 
-## Hearing the difference
+## Results and figures from the design kit
 
 <Gist>
-- **Voice = excitation + filter.**
-- Excitation: periodic pulses at the pitch (voiced sounds) or noise (unvoiced).
-- Filter: throat, mouth and lips shape the spectrum, modelled as an all-pole filter.
-- A codec sends the filter and the pitch, not the waveform, and the listener rebuilds the voice.
-<SourceFilter slot="visual" />
+- Results go in a scoreboard card that every part of a series extends.
+- Every figure is a white card with labelled panels and a mono caption inside it.
+- The orange accent marks only the point of each figure and the row this post is about.
 </Gist>
+
+A results table is a `<Scoreboard>`. The row the post is about is orange with a chip, numbers are tabular and right-aligned, and on a phone the headers shorten.
+
+<Scoreboard
+  columns={['Codec', 'kbps', 'segSNR, dB', 'LSD, dB ↓']}
+  short={['Codec', 'kbps', 'segSNR', 'LSD ↓']}
+  rows={[
+    ['PCM, 8 bit', '64', '26.2', '7.1'],
+    ['μ-law, 8 bit (G.711)', '64', '34.9', '2.7'],
+    ['PCM, 4 bit', '32', '3.2', '22.0'],
+    ['LPC vocoder, unquantized', '—', '−3.9', '8.4'],
+    ['LPC vocoder, 2.4 kbps', '2.4', '−4.7', '8.7'],
+  ]}
+  highlight={4}
+  captionPhone="segSNR and LSD in dB."
+  caption="Example data from the speech series: the same 9 FLEURS clips in 5 languages, 8 kHz."
+/>
+
+A few parallel ideas sit side by side in `<Tiles>`; the one this post is about gets the orange badge.
+
+<Tiles>
+  <Tile badge="64 kbps" title="Waveform">Send the samples, rounded. Telephone μ-law is one.</Tile>
+  <Tile badge="Part 2" tone="grey" title="Transform">Send frequencies. Most are near zero, so they are cheap.</Tile>
+  <Tile badge="2.4 kbps · this post" tone="accent" title="Parametric">Send a description of the speaker: pitch and mouth shape.</Tile>
+</Tiles>
+
+One figure shown for several inputs is a `<Tabs>` card. Each tab stacks labelled `<Panel>`s of bare plots: the waveform with its period measured in orange, the spectrum in grey under its envelope in orange (hover to read values), and the DCT coefficients with the largest in orange.
+
+<Tabs
+  labels={['Vowel, male', 'Vowel, female', '/s/ hiss']}
+  meta={['F₀ ≈ 138 Hz · period 7.2 ms', 'F₀ ≈ 220 Hz · period 4.5 ms', 'no period: noise']}
+  caption="Fig. 4 — One 32 ms frame as a waveform, a Fourier spectrum with its envelope, and DCT coefficients. Synthetic signals."
+>
+  {['male', 'female', 'hiss'].map((k) => {
+    const v = V[k];
+    return (
+      <div>
+        <Panel label="Waveform · 32 ms">
+          <Plot bare height={170} spec={{ x: [0, 32], y: [-1.15, 1.25], padLeft: 44, padRight: 12, ref: { y: 0 }, xAxis: { ends: ['0 ms', '32 ms'] }, series: [{ x: v.t, y: v.x }], spans: v.period ? [{ x1: 16, x2: 16 + v.period, y: 1.18, text: `T₀ = ${v.period.toFixed(1)} ms` }] : [], ariaLabel: 'Waveform of the frame' }} />
+        </Panel>
+        <Panel label="Spectrum — Fourier · LPC envelope · hover to read">
+          <Plot bare height={220} heightPhone={260} spec={{ x: [0, 8], y: [-80, 4], yAxis: { ends: ['−80', '0 dB'] }, padRight: 12, ref: { y: -40 }, xAxis: { ends: ['0', '8 kHz'] }, series: [{ x: v.fkHz, y: v.spec, soft: true }, { x: v.fkHz, y: v.env, accent: true }], points: v.formantPts.map((p) => ({ ...p, accent: true })), labels: v.formantPts.map((p, i) => ({ ...p, text: `F${'₁₂₃'[i]}`, accent: true, prefer: 'above' })), readout: { series: 0, xUnit: 'kHz', yUnit: 'dB' }, ariaLabel: 'Spectrum and envelope' }} />
+        </Panel>
+        <Panel label="DCT coefficients · energy sits in a few of them">
+          <Plot bare height={140} spec={{ x: [0, 256], y: [-1.05, 1.05], padLeft: 44, padRight: 12, ref: { y: 0 }, xAxis: { ends: ['k = 0', '256'] }, bars: v.dct, barWidth: 2, ariaLabel: 'DCT coefficients' }} />
+        </Panel>
+      </div>
+    );
+  })}
+</Tabs>
+
+Panels joined by operators sit in a `<Panels>` row inside a `<Figure>`, with a formula panel (`<Formula bare>`) under them. On a phone they stack.
+
+<Figure caption="The source decides the pitch, the filter decides which vowel you hear.">
+  <Panels>
+    <Panel label="Source · glottal pulses">
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, bars: SF.src, barWidth: 4 }} />
+    </Panel>
+    <Panel op="×" label="Filter · vocal tract 1/A(z)" accent>
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: SF.envX, y: SF.envY, accent: true }] }} />
+    </Panel>
+    <Panel op="=" label="Speech · source × filter">
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, bars: SF.out, barWidth: 4, series: [{ x: SF.envX, y: SF.envY, accent: true, style: 'dotted', width: 2 }] }} />
+    </Panel>
+  </Panels>
+  <Formula bare tex="S(z) = \frac{G}{A(z)}\,E(z), \qquad A(z) = 1 - \sum_{k=1}^{p} a_k z^{-k}" caption="Speech = gain × excitation through an all-pole vocal tract" />
+</Figure>
+
+A figure with sound gets a play button and a legend in its header (`<Figure audio legend>`).
+
+<Figure audio={original} legend={[{ label: 'formants F₁ F₂ F₃', accent: true }, { label: 'pitch F₀', style: 'line' }]} caption="Fig. 5 — A sentence. Stripes are harmonics, dots are formants, the line is pitch. Synthetic picture; the button plays a real clip.">
+  <Spectrogram />
+</Figure>
+
+Where the bits go is a `<BitBudget>`: capsule bars on a track, the largest in orange.
+
+<BitBudget title="Bit budget" sub="one 22.5 ms frame" total="54 bits = 2,403 bps" items={[
+  { label: 'Vocal tract k', bits: 41, bps: '1,824 bps' },
+  { label: 'Pitch F₀', bits: 7, bps: '311 bps' },
+  { label: 'Gain', bits: 5, bps: '222 bps' },
+  { label: 'Sync', bits: 1, bps: '44 bps', tone: 'soft' },
+]} />
+
+## Hearing the difference
 
 Audio comparisons go in one card, one row per clip. The original comes first, then each codec at the lowest bitrate where it still sounds good; the row this post is about is orange. Only one clip plays at a time.
 
@@ -133,6 +225,8 @@ Code shown in a post is pulled from the repository, so the post and the repo nev
 ## Limitations and next steps
 
 Every write-up ends with what the result does not cover and what comes next, in a paragraph or two. The kernel picture is exact only when the path is straight; on curved paths it is an approximation, and the next post measures how far off it gets.
+
+<NextPart label="Next · Part 2" title="A second part (example)">A series post ends with a card that leads to the next part.</NextPart>
 
 [^ni]: The same inverse problem appears in photometric stereo as *normal integration*: a camera measures surface normals and we recover the shape. See Quéau, Durou and Aujol, [Normal integration: a survey](https://arxiv.org/abs/1709.05940), 2018.
 [^igr]: Barrett and Dherin, [Implicit gradient regularization](https://arxiv.org/abs/2009.11162), ICLR 2021.

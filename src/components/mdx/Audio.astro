@@ -18,7 +18,7 @@ const { src, label, meta, note, accent = false } = Astro.props;
   </button>
   <span class="txt"><span class="lab">{label}</span>{note && <span class="note">{note}</span>}</span>
   {meta && <span class="meta">{meta}</span>}
-  <span class="track" aria-hidden="true"><span class="fill"></span></span>
+  <span class="track" aria-hidden="true"><span class="wave"></span><span class="fill"></span></span>
   <span class="mono time">0:00</span>
   <audio preload="metadata" src={src}></audio>
 </div>
@@ -42,7 +42,24 @@ const { src, label, meta, note, accent = false } = Astro.props;
       fill.style.width = `${(100 * a.currentTime) / (a.duration || 1)}%`;
       time.textContent = fmt(a.paused && a.currentTime === 0 ? a.duration : a.currentTime);
     });
-    a.addEventListener('ended', () => { a.currentTime = 0; fill.style.width = '0'; });
+    a.addEventListener('ended', () => { a.currentTime = 0; fill.style.width = '0'; paint(0); });
+    // Waveform of the clip, drawn once it scrolls into view (desktop only; phones keep the thin bar).
+    const wave = row.querySelector<HTMLElement>('.wave')!;
+    const paint = (f: number) => wave.querySelectorAll('i').forEach((b, i, all) => b.classList.toggle('on', i / all.length < f));
+    a.addEventListener('timeupdate', () => paint(a.currentTime / (a.duration || 1)));
+    const draw = async () => {
+      try {
+        const buf = await (await fetch(a.currentSrc || a.src)).arrayBuffer();
+        const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+        const data = (await new Ctx().decodeAudioData(buf)).getChannelData(0);
+        const n = 64, step = Math.floor(data.length / n), peaks: number[] = [];
+        for (let i = 0; i < n; i++) { let m = 0; for (let j = i * step; j < (i + 1) * step; j += 4) m = Math.max(m, Math.abs(data[j])); peaks.push(m); }
+        const top = Math.max(...peaks) || 1;
+        wave.innerHTML = peaks.map((p) => `<i style="height:${Math.max(12, (p / top) * 100).toFixed(0)}%"></i>`).join('');
+        row.classList.add('has-wave');
+      } catch { /* keep the plain bar */ }
+    };
+    if (matchMedia('(min-width: 601px)').matches) new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { o.disconnect(); draw(); } }).observe(row);
     track.addEventListener('click', (e) => {
       const r = track.getBoundingClientRect();
       if (a.duration) a.currentTime = ((e.clientX - r.left) / r.width) * a.duration;
@@ -67,6 +84,14 @@ const { src, label, meta, note, accent = false } = Astro.props;
   .meta { order: 9; flex: 0 0 auto; padding: 6px 12px; border-radius: 999px; background: var(--bg); font-size: 13px; white-space: nowrap; }
   .accent .meta { background: #fff; }
   .track { flex: 1 1 80px; height: 4px; border-radius: 2px; background: var(--chip); cursor: pointer; position: relative; overflow: hidden; }
+  .wave { display: none; }
+  .has-wave .track { height: 28px; background: none; overflow: visible; }
+  .has-wave .fill { display: none; }
+  .has-wave .wave { display: flex; align-items: center; gap: 2px; height: 100%; }
+  .wave :global(i) { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: #d2d2d7; }
+  .wave :global(i.on) { background: var(--ink); }
+  .accent .wave :global(i) { background: #f3c3a8; }
+  .accent .wave :global(i.on) { background: var(--accent); }
   .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink); }
   .accent .fill { background: var(--accent); }
   .accent .track { background: #f6d5c4; }
