@@ -9,6 +9,7 @@ import torch.nn.functional as F
 
 from . import dsp
 from .core import DTYPE, Context, Param, Quantizer, Stage, device, tensor
+from .quant import Indices
 
 # --------------------------------------------------------------------------------------
 # Shared helpers
@@ -708,8 +709,10 @@ class DCTLPC(Stage):
         bands: int = 1,
         seed: int = 0,
         transform: str = "mdct",
+        search: int = 0,
     ):
         assert transform in ("mdct", "dct")
+        self.search = search
         self.transform = transform
         self.bands = bands
         self.hop = hop
@@ -723,7 +726,15 @@ class DCTLPC(Stage):
         self.seed = seed
 
     def params(self):
-        return [Param("k", self.lpc_quant), Param("g", self.gain_quant), Param("u", None)]
+        return [
+            Param("k", self.wire(self.lpc_quant)),
+            Param("g", self.gain_quant),
+            Param("u", None),
+        ]
+
+    def wire(self, vq):
+        """With `search`, the encoder picks the indices and sends them as they are."""
+        return Indices(vq) if self.search else vq
 
     def wire_bits(self, name, streams):
         if name == "k":
@@ -809,6 +820,10 @@ class DCTLPC(Stage):
     def encode_envelope(self, ctx, raw, X):
         """Encoder: quantized reflection coefficients into ctx["k"]; returns E."""
         k = self.reflection(raw, ctx.rate)
+        if self.search:
+            idx = self.search_envelope(X, self.lpc_quant, k, self.envelope, ctx.rate)
+            ctx["k"], ctx["k_hat"] = idx, self.lpc_quant.decode(idx)
+            return self.envelope(ctx["k_hat"])
         # quantize now, so the encoder works with the decoder's envelope
         ctx["k"] = self.lpc_quant.decode(self.lpc_quant.encode(k))
         return self.envelope(ctx["k"])
@@ -817,17 +832,51 @@ class DCTLPC(Stage):
         """Decoder: E from what was sent."""
         return self.envelope(ctx["k"])
 
+    def search_envelope(self, X, vq, v, env_of, rate):
+        """Analysis by synthesis for the envelope: start from the nearest entry of every
+        sub-vector, then try the `search` nearest entries of each sub-vector in turn and
+        keep, per frame, the one whose fully coded frame is closest to X."""
+        # region: envelope-search
+        cand = vq.nearest(vq.vector(v), self.search)
+        idx = torch.stack([c[:, 0] for c in cand], -1)
+        E = env_of(vq.decode(idx))
+        best = self.frame_error(X, E, rate)
+        for s, c in enumerate(cand):
+            for j in range(1, self.search):
+                trial = idx.clone()
+                trial[:, s] = c[:, j]
+                E = env_of(vq.decode(trial))
+                err = self.frame_error(X, E, rate)
+                win = err < best
+                idx[win, s] = c[win, j]
+                best = torch.where(win, err, best)
+        return idx
+        # endregion
+
+    def frame_error(self, X, E, rate):
+        """Squared error of every frame coded with envelope E; a bin with no bits counts
+        as X² plus the noise the decoder puts there."""
+        _, _, bits, Xq, level = self.code(X, E, rate)
+        fill = (self.noise_fill * level) ** 2
+        return torch.where(bits == 0, X**2 + fill, (X - Xq) ** 2).sum(1)
+
+    def code(self, X, E, rate):
+        """Gain, quantized bins, bits per bin, the decoder's X before noise fill, and the
+        level g·E of every bin, for the envelope E."""
+        U = X / E
+        g = self.gain_quant.decode(self.gain_quant.encode(self._band_rms(U) + 1e-9))
+        G = g[:, self.band_of()]  # gain of every bin
+        bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(rate))
+        q = torch.zeros_like(U)
+        for b in range(1, self.max_bits + 1):
+            q = torch.where(bits == b, _midrise(U / G, b, GAUSS_STEP[b]), q)
+        return g, q, bits, G * E * q, G * E
+
     def analyze(self, ctx: Context):
         raw = self.frames(ctx["signal"])  # all frames at once
         X = self.forward(raw)
         E = self.encode_envelope(ctx, raw, X)
-        U = X / E
-        g = self.gain_quant.decode(self.gain_quant.encode(self._band_rms(U) + 1e-9))
-        G = g[:, self.band_of()]  # gain of every bin
-        bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(ctx.rate))
-        q = torch.zeros_like(U)
-        for b in range(1, self.max_bits + 1):
-            q = torch.where(bits == b, _midrise(U / G, b, GAUSS_STEP[b]), q)
+        g, q = self.code(X, E, ctx.rate)[:2]
         ctx["g"], ctx["u"], ctx["envelope"] = g, q, E
 
     # region: dctlpc-decoder
@@ -869,7 +918,7 @@ class BlurDCT(DCTLPC):
 
     def params(self):
         return [
-            Param("env", self.env_quant),
+            Param("env", self.wire(self.env_quant)),
             Param("g", self.gain_quant),
             Param("u", None),
         ]
@@ -912,6 +961,10 @@ class BlurDCT(DCTLPC):
 
     def encode_envelope(self, ctx, raw, X):
         q = self.env_quant
+        if self.search:
+            idx = self.search_envelope(X, q, self.levels(X), self.smooth, ctx.rate)
+            ctx["env"], ctx["env_hat"] = idx, q.decode(idx)
+            return self.smooth(ctx["env_hat"])
         ctx["env"] = q.decode(q.encode(self.levels(X)))
         return self.smooth(ctx["env"])
 

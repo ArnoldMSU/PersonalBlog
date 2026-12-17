@@ -158,6 +158,17 @@ class LSFSplitVQ(Quantizer):
             cols.append(torch.cdist(part, book.to(part.device)).argmin(-1))
         return torch.stack(cols, -1)
 
+    def vector(self, k):
+        """The vector that is quantized: the LSFs of k."""
+        return a_to_lsf(k_to_a(tensor(k).clamp(-0.9999, 0.9999)))
+
+    def nearest(self, v, count):
+        """The `count` nearest entries of every sub-vector: list of (frames, count)."""
+        return [
+            torch.cdist(x, b.to(x.device)).topk(count, -1, largest=False).indices
+            for x, b in zip(self.split(v), self.codebooks)
+        ]
+
     def lsf(self, idx):
         """Decoded LSFs: the chosen entries side by side, sorted and spaced."""
         idx = tensor(idx, torch.long)
@@ -208,6 +219,40 @@ class SplitVQ(Quantizer):
         parts = [b.to(idx.device)[idx[..., i]] for i, b in enumerate(self.codebooks)]
         return torch.cat(parts, -1)
 
+    def vector(self, v):
+        return tensor(v)
+
+    def nearest(self, v, count):
+        """The `count` nearest entries of every sub-vector: list of (frames, count)."""
+        parts = torch.split(tensor(v), self.sizes, -1)
+        return [
+            torch.cdist(x, b.to(x.device)).topk(count, -1, largest=False).indices
+            for x, b in zip(parts, self.codebooks)
+        ]
+
     def __repr__(self):
         parts = "+".join(f"{s}:{b}" for s, b in zip(self.sizes, self.bit_list))
         return f"SplitVQ({parts} = {sum(self.bit_list)} bit)"
+
+
+class Indices(Quantizer):
+    """Wire format for a vector quantizer whose indices the encoder has already chosen
+    (by analysis by synthesis): the indices go on the wire as they are, and the decoder
+    looks them up in `vq`.
+    """
+
+    def __init__(self, vq):
+        self.vq = vq
+
+    @property
+    def bits(self):
+        return self.vq.bits
+
+    def total_bits(self, dim: int) -> int:
+        return self.vq.total_bits(dim)
+
+    def encode(self, idx):
+        return tensor(idx, torch.long)
+
+    def decode(self, idx):
+        return self.vq.decode(idx)
