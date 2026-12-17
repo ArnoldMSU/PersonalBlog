@@ -8,3 +8,7 @@ dist/
 newsletter-preview.html
 __pycache__/
 code/speech-compression/data/train/
+
+# Python build output
+*.egg-info/
+__pycache__/
