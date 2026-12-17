@@ -6,3 +6,6 @@ dist/
 .env.*
 .DS_Store
 newsletter-preview.html
+# copied from code/speech-compression/call/web at build time
+public/call/
+code/speech-compression/call/build/

@@ -1,11 +1,18 @@
 {
-  // Cloudflare Workers static-assets deployment (no server code: the site is fully static).
+  // Cloudflare Workers static-assets deployment. The site is static; a small Worker in front
+  // of it adds the call demo's signaling (code/speech-compression/call/signaling/worker.ts).
   "name": "kirill-blog",
   "compatibility_date": "2026-12-16",
+  "main": "code/speech-compression/call/signaling/worker.ts",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "404-page"
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // Only these paths reach the Worker; everything else is served as a static file.
+    "run_worker_first": ["/call/ws", "/call/ice"]
   },
+  // One Durable Object per call room (SQLite-backed: available on the free plan).
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   // Enables pull-request preview deployments (`wrangler preview`, run by Workers Builds on non-main branches).
   "previews": {}
 }
