@@ -36,6 +36,7 @@ def prep():
     raw = f"{V}/raw/libritts_r"
     sh(f"python scripts/fetch_libritts_r.py --splits train.clean.100 test.clean --out {raw}")
     sh(f"python prep.py --src {raw}/train.clean.100 --out {V}/mdct/pulses --kbps 3 4 5 6 7 8 --workers 32")
+    sh(f"touch {V}/mdct/pulses/DONE")
     vol.commit()
 
 
@@ -72,7 +73,7 @@ def pipeline(steps: int = 150000, size: str = ""):
     """Runs in the cloud, so it survives the laptop going to sleep: prep, then both trainings."""
     import os
     vol.reload()
-    if not os.path.exists(f"{V}/mdct/pulses/8k/shard_016_index.npy"):
+    if not os.path.exists(f"{V}/mdct/pulses/DONE"):
         prep.remote()
     calls = [train.spawn(arch + size, steps) for arch in ("gru", "transformer")]
     for c in calls:
