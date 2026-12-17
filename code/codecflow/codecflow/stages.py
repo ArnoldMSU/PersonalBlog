@@ -986,8 +986,8 @@ class Pulses:
     pulses one amplitude) plus K single pulses. Single positions are either interleaved
     tracks (position j in track j mod T, as in ACELP) or one set of K out of P,
     numbered in ⌈log2 C(P, K)⌉ bits. Every amplitude gets `amp_bits` (sign included)
-    against one scale per frame; a noise level covers what the pulses miss. K is the
-    largest count that fits the bits.
+    against one scale per frame (scale_quant=None folds it into the frame gain); a
+    noise level covers what the pulses miss. K is the largest count that fits.
 
     Pulses are chosen by analysis by synthesis on the frame itself: the train with the
     best correlation, then one pulse at a time, each step refitting all amplitudes by
@@ -1018,6 +1018,10 @@ class Pulses:
         win, C = self.mdct()
         return C * win
 
+    def scale_bits(self):
+        """Bits of the pulse scale; none when it is folded into the frame gain."""
+        return self.scale_quant.bits if self.scale_quant else 0
+
     def positions(self):
         return self.basis().shape[1]
 
@@ -1033,7 +1037,7 @@ class Pulses:
 
     def count(self, rate):
         """The largest K whose pulses, scale and noise level fit the budget."""
-        free = self.budget(rate) - self.scale_quant.bits - self.noise_bits
+        free = self.budget(rate) - self.scale_bits() - self.noise_bits
         K = 0
         while self.pulse_bits(K + 1) <= free and K < self.positions() // 2:
             K += 1
@@ -1114,8 +1118,13 @@ class Pulses:
             lv = self.amp_levels(amp / (amp.abs().amax(1, keepdim=True) + 1e-12))
             shape = (atoms @ lv[:, :, None])[..., 0]
             s = (X * shape).sum(1) / (shape.pow(2).sum(1) + 1e-12)  # best scale
-            sq = self.scale_quant.decode(self.scale_quant.encode(s.clamp(min=1e-6)))
-            amps = sq[:, None] * lv
+            if self.scale_quant is None:  # the scale goes into the frame gain
+                g = self.gain_quant.decode(self.gain_quant.encode(s[:, None] * g))
+                G, L, sq = g[:, self.band_of()], g[:, self.band_of()] * E, 1.0
+            else:
+                sq = self.scale_quant.decode(self.scale_quant.encode(s.clamp(min=1e-6)))
+                sq = sq[:, None]
+            amps = sq * lv
             if self.train:
                 M, _ = self.trains()
                 p = p + amps[:, :1] * M[:, self._train].T
@@ -1139,7 +1148,7 @@ class Pulses:
     def wire_bits(self, name, streams):
         if name == "u":
             K = self.count(streams.rate)
-            return self.pulse_bits(K) + self.scale_quant.bits
+            return self.pulse_bits(K) + self.scale_bits()
         if name == "rho":
             return self.noise_bits
         return super().wire_bits(name, streams)
