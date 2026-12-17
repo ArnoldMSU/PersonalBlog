@@ -38,7 +38,7 @@ const { data, caption } = Astro.props;
   {caption && <figcaption class="mono">{caption}</figcaption>}
 </figure>
 <script>
-  import { el, text, canvas, path, steps, mount, INK, INK2, LINE } from './svg';
+  import { el, text, axis, canvas, path, steps, mount, INK, INK2, LINE, SOFT, ACCENT, W_MAIN, W_SOFT } from './svg';
 
   interface Frame { X: number[]; Xq: number[]; level: number[]; noise: number[]; bits: number[] }
 
@@ -59,33 +59,28 @@ const { data, caption } = Astro.props;
       const hi = Math.ceil((Math.max(...f.X) + 4) / 10) * 10, lo = hi - 70;
       const Y = (v: number) => 8 + ((hi - Math.max(lo, Math.min(hi, v))) / (hi - lo)) * (specH - 16);
 
-      for (let v = hi - 20; v > lo; v -= 20) {
-        el('line', { x1: x0, x2: x1, y1: Y(v), y2: Y(v), stroke: LINE, 'stroke-dasharray': '2 4' }, svg);
-        text(svg, x0 - 6, Y(v) + 4, String(v - hi), { 'text-anchor': 'end' });
-      }
-      text(svg, x0 - 6, Y(hi) + 10, 'dB', { 'text-anchor': 'end' });
+      axis(svg, x0 - 6, Y(hi) + 10, '0 dB', { 'text-anchor': 'end' });
+      axis(svg, x0 - 6, Y(lo), String(lo - hi), { 'text-anchor': 'end' });
       const ks = f.X.map((_, k) => K(k + 0.5));
-      el('path', { d: path(ks, f.X.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 1.1, 'stroke-opacity': 0.45 }, svg);
-      el('path', { d: path(ks, f.noise.map(Y)), fill: 'none', stroke: INK2, 'stroke-width': 2, 'stroke-dasharray': '6 5' }, svg);
+      el('path', { d: path(ks, f.X.map(Y)), fill: 'none', stroke: SOFT, 'stroke-width': W_SOFT }, svg);
+      el('path', { d: path(ks, f.noise.map(Y)), fill: 'none', stroke: ACCENT, 'stroke-width': 2.5, 'stroke-dasharray': '6 4' }, svg);
       const lvl = st.coder === 'mdct' ? steps(n, K, (k) => Y(f.level[k])) : path(ks, f.level.map(Y));
-      el('path', { d: lvl, fill: 'none', stroke: INK, 'stroke-width': 2.4, 'stroke-linejoin': 'round' }, svg);
+      el('path', { d: lvl, fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round' }, svg);
 
       // bits per bin
       const b0 = specH + 34, bh = bitH - 6, maxb = 6;
       text(svg, x0, b0 - 8, 'bits per bin', { fill: INK, 'font-size': 12 });
       el('line', { x1: x0, x2: x1, y1: b0 + bh, y2: b0 + bh, stroke: LINE }, svg);
-      const g = el('g', { fill: INK, 'fill-opacity': 0.7 }, svg);
+      const g = el('g', { fill: INK }, svg);
       const bw = (x1 - x0) / n;
       f.bits.forEach((b, k) => {
         if (b > 0) el('rect', { x: K(k) + 0.25, y: b0 + bh - (b / maxb) * bh, width: Math.max(0.6, bw - 0.5), height: (b / maxb) * bh }, g);
-        else el('rect', { x: K(k) + 0.25, y: b0 + bh + 2, width: Math.max(0.6, bw - 0.5), height: 3, fill: INK2, 'fill-opacity': 0.35 }, g);
+        else el('rect', { x: K(k) + 0.25, y: b0 + bh + 2, width: Math.max(0.6, bw - 0.5), height: 3, fill: SOFT }, g);
       });
-      for (const t of [0, 1, 2, 3, 4]) {
-        const xx = x0 + (t / 4) * (x1 - x0);
-        text(svg, xx, b0 + bh + 20, String(t), { 'text-anchor': t === 0 ? 'start' : t === 4 ? 'end' : 'middle' });
-      }
-      text(svg, x1, b0 + bh + 34, 'kHz', { 'text-anchor': 'end' });
-      for (const b of [2, 4, 6]) text(svg, x0 - 6, b0 + bh - (b / maxb) * bh + 4, String(b), { 'text-anchor': 'end' });
+      axis(svg, x0, b0 + bh + 15, '0');
+      axis(svg, x1, b0 + bh + 15, '4 kHz', { 'text-anchor': 'end' });
+      axis(svg, x0 - 6, b0 + 4, String(maxb), { 'text-anchor': 'end' });
+      axis(svg, x0 - 6, b0 + bh, '0', { 'text-anchor': 'end' });
 
       out('lvname').textContent = st.coder === 'mdct' ? 'band level (sent)' : 'LPC envelope (from 10 numbers)';
       out('bv').textContent = String(f.bits.reduce((s, b) => s + b, 0));
@@ -118,9 +113,9 @@ const { data, caption } = Astro.props;
   .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
   .tf .legend li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font: 400 12px var(--mono); color: var(--ink-2); }
   .tf .legend li::before { content: none; }
-  .ln { display: inline-block; width: 22px; height: 0; border-top: 2.4px solid var(--ink); }
-  .ln.thin { border-top: 1px solid rgba(29, 29, 31, .5); }
-  .ln.dashed { border-top: 2px dashed var(--ink-2); }
+  .ln { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ink); }
+  .ln.thin { border-top: 1.25px solid #b8b8bd; }
+  .ln.dashed { border-top: 2.5px dashed var(--accent); }
   .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
   .nums div { display: flex; flex-direction: column; gap: 4px; }
   .v { font: 400 20px var(--mono); color: var(--ink); }

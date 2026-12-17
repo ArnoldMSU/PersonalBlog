@@ -21,7 +21,7 @@ import { VOWELS } from './formants';
 </figure>
 <script>
   import { envelopeDb } from './formants';
-  import { el, text, canvas, path, INK } from './svg';
+  import { el, text, axis, canvas, path, INK, LINE, ACCENT, W_MAIN, W_SOFT, W_ACCENT } from './svg';
   document.querySelectorAll<HTMLElement>('.vs').forEach((fig) => {
     const vowels = JSON.parse(fig.dataset.vowels!) as Record<string, number[]>;
     const host = fig.querySelector<HTMLElement>('[data-vplot]')!;
@@ -35,25 +35,23 @@ import { VOWELS } from './formants';
       const fm = vowels[vowel], pad = 28;
       const X = (f: number) => 8 + (f / fmax) * (w - 16);
       const Y = (db: number) => h - pad - ((Math.max(db, -45) + 45) / 75) * (h - pad - 22);
-      el('line', { x1: 8, x2: w - 8, y1: h - pad, y2: h - pad, stroke: INK }, svg);
-      for (let k = 0; k <= 4; k++) {
-        if (phone && k % 2) continue;
-        text(svg, X(k * 1000), h - 8, `${k} kHz`, { 'text-anchor': k ? (k === 4 ? 'end' : 'middle') : 'start' });
-      }
+      el('line', { x1: 8, x2: w - 8, y1: h - pad, y2: h - pad, stroke: LINE }, svg);
+      axis(svg, X(0), h - 8, '0');
+      axis(svg, X(fmax), h - 8, '4 kHz', { 'text-anchor': 'end' });
       let top = -1e9;
       for (let i = 0; i <= 200; i++) top = Math.max(top, envelopeDb((i / 200) * fmax, fm));
       const env = (f: number) => envelopeDb(f, fm) - top + 28;
       const fs = Array.from({ length: 301 }, (_, i) => (i / 300) * fmax);
-      el('path', { d: path(fs.map(X), fs.map((f) => Y(env(f)))), fill: 'none', stroke: INK, 'stroke-opacity': 0.35, 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }, svg);
       if (src === 'pulse') {
-        const g = el('g', { stroke: INK, 'stroke-width': 2, 'stroke-linecap': 'round' }, svg);
+        const g = el('g', { stroke: INK, 'stroke-width': W_MAIN, 'stroke-linecap': 'round' }, svg);
         for (let f = f0; f < fmax; f += f0) el('line', { x1: X(f), x2: X(f), y1: h - pad, y2: Y(env(f)) }, g);
       } else {
         const ns = Array.from({ length: 401 }, (_, i) => i);
         const n = (i: number) => env((i / 400) * fmax) - 6 + 6 * Math.sin(i * 12.9898) * Math.sin(i * 78.233);
-        el('path', { d: path(ns.map((i) => X((i / 400) * fmax)), ns.map((i) => Y(n(i)))), fill: 'none', stroke: INK, 'stroke-width': 1 }, svg);
+        el('path', { d: path(ns.map((i) => X((i / 400) * fmax)), ns.map((i) => Y(n(i)))), fill: 'none', stroke: INK, 'stroke-width': W_SOFT }, svg);
       }
-      fm.forEach((F, i) => text(svg, X(F), 13, `F${i + 1}`, { 'text-anchor': 'middle', fill: INK, 'font-size': 12 }));
+      el('path', { d: path(fs.map(X), fs.map((f) => Y(env(f)))), fill: 'none', stroke: ACCENT, 'stroke-width': W_ACCENT, 'stroke-linejoin': 'round' }, svg);
+      fm.forEach((F, i) => text(svg, X(F), 13, `F${i + 1}`, { 'text-anchor': 'middle', fill: ACCENT, 'font-size': 12 }));
     };
     const build = () => {
       if (!ac || !nodes) return;

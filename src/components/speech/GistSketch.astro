@@ -27,62 +27,62 @@ const bits: number[] = [];
 const env = (t: number) => 60 - 40 * Math.exp(-((t - 0.18) ** 2) / 0.006) - 26 * Math.exp(-((t - 0.55) ** 2) / 0.01) - 8;
 ---
 <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" class="gs">
-  <g fill="none" stroke="#1d1d1f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#1d1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     {kind === 'chain' && <>
-      {[0, 1, 2].map((i) => <rect x={8 + i * 74} y="10" width="54" height="30" rx="10" />)}
-      <path d="M64 25h14m-4-4 4 4-4 4M138 25h14m-4-4 4 4-4 4" stroke-opacity=".5" />
-      {Array.from({ length: 26 }, (_, i) => <line x1={10 + i * 8} x2={10 + i * 8} y1="56" y2={i % 3 ? 62 : 52} stroke-opacity=".55" />)}
+      {[0, 1, 2].map((i) => <rect x={8 + i * 74} y="10" width="54" height="30" rx="10" stroke={i === 2 ? '#E8682A' : undefined} stroke-width={i === 2 ? 3 : undefined} />)}
+      <path d="M64 25h14m-4-4 4 4-4 4M138 25h14m-4-4 4 4-4 4" stroke="#b8b8bd" />
+      {Array.from({ length: 26 }, (_, i) => <line x1={10 + i * 8} x2={10 + i * 8} y1="56" y2={i % 3 ? 62 : 52} stroke="#b8b8bd" />)}
     </>}
     {kind === 'poles' && <>
-      <line x1="80" x2="200" y1="36" y2="36" stroke-opacity=".25" stroke-width="1" />
-      <line x1="140" x2="140" y1="2" y2="70" stroke-opacity=".25" stroke-width="1" />
-      <circle cx="140" cy="36" r="30" stroke-opacity=".45" />
-      {[-1, 1].map((s) => <path d={`M${140 + 26 * Math.cos(0.7) - 4} ${36 + s * 26 * Math.sin(0.7) - 4}l8 8m0-8-8 8`} />)}
+      <line x1="80" x2="200" y1="36" y2="36" stroke="#b8b8bd" stroke-width="1" />
+      <line x1="140" x2="140" y1="2" y2="70" stroke="#b8b8bd" stroke-width="1" />
+      <circle cx="140" cy="36" r="30" stroke="#b8b8bd" />
+      {[-1, 1].map((s) => <path d={`M${140 + 26 * Math.cos(0.7) - 4} ${36 + s * 26 * Math.sin(0.7) - 4}l8 8m0-8-8 8`} stroke="#E8682A" stroke-width="3" />)}
       <circle cx={140 - 12} cy="36" r="3.5" />
       <polyline points={pts(60, (t) => 62 - 44 * Math.exp(-((t - 0.45) ** 2) / 0.008) - 6, 6, 66)} />
     </>}
     {kind === 'wave' && <>
-      <polyline points={pts(80, sig)} stroke-opacity=".35" />
-      <polyline points={stair} />
+      <polyline points={pts(80, sig)} stroke="#b8b8bd" />
+      <polyline points={stair} stroke="#E8682A" stroke-width="3" />
     </>}
     {kind === 'bands' && <>
       {[0, 1, 2, 3].map((j) => {
         const n = [5, 5, 10, 20][j], y = 10 + j * 16;
-        return Array.from({ length: n }, (_, i) => <circle cx={8 + ((i + 0.5) * 204) / n} cy={y + 4 * Math.sin(i * 1.7 + j)} r="1.8" fill="#1d1d1f" stroke="none" />);
+        return Array.from({ length: n }, (_, i) => <circle cx={8 + ((i + 0.5) * 204) / n} cy={y + 4 * Math.sin(i * 1.7 + j)} r={j === 0 ? 2.6 : 1.8} fill={j === 0 ? '#E8682A' : '#1d1d1f'} stroke="none" />);
       })}
     </>}
     {kind === 'sigma' && <>
-      {bits.map((q, i) => <line x1={4 + i * 2.95} x2={4 + i * 2.95} y1="36" y2={36 - q * 14} stroke-width="1.2" stroke-opacity=".3" />)}
+      {bits.map((q, i) => <line x1={4 + i * 2.95} x2={4 + i * 2.95} y1="36" y2={36 - q * 14} stroke-width="1.2" stroke="#b8b8bd" />)}
       <polyline points={pts(80, (t) => 36 - 0.7 * 22 * Math.sin(2 * Math.PI * t), 4, 216)} stroke-width="2" />
     </>}
     {kind === 'transform' && <>
-      {Array.from({ length: 36 }, (_, i) => { const t = (i + 0.5) / 36; return <line x1={4 + t * 212} x2={4 + t * 212} y1="66" y2={env(t) + 4 + 6 * Math.abs(Math.sin(i * 2.3))} stroke-opacity=".45" />; })}
-      <polyline points={pts(80, env, 4, 216)} stroke-width="2" />
+      {Array.from({ length: 36 }, (_, i) => { const t = (i + 0.5) / 36; return <line x1={4 + t * 212} x2={4 + t * 212} y1="66" y2={env(t) + 4 + 6 * Math.abs(Math.sin(i * 2.3))} stroke="#b8b8bd" />; })}
+      <polyline points={pts(80, env, 4, 216)} stroke="#E8682A" stroke-width="3" />
     </>}
     {kind === 'hybrid' && <>
       {[0, 1, 2, 3, 4, 5].map((i) => <line x1={8 + i * 10} x2={8 + i * 10} y1="56" y2="20" />)}
-      <path d="M70 36h12m-4-4 4 4-4 4M152 36h12m-4-4 4 4-4 4" stroke-opacity=".5" />
-      <rect x="90" y="12" width="56" height="48" rx="12" stroke-opacity=".35" stroke-width="1" />
-      <polyline points={pts(40, (t) => 52 - 30 * Math.exp(-((t - 0.25) ** 2) / 0.01) - 18 * Math.exp(-((t - 0.65) ** 2) / 0.015), 94, 142)} />
+      <path d="M70 36h12m-4-4 4 4-4 4M152 36h12m-4-4 4 4-4 4" stroke="#b8b8bd" />
+      <rect x="90" y="12" width="56" height="48" rx="12" stroke="#b8b8bd" stroke-width="1" />
+      <polyline points={pts(40, (t) => 52 - 30 * Math.exp(-((t - 0.25) ** 2) / 0.01) - 18 * Math.exp(-((t - 0.65) ** 2) / 0.015), 94, 142)} stroke="#E8682A" stroke-width="3" />
       <polyline points={pts(60, (t) => { const p = (t * 6) % 1; return 36 - 16 * Math.exp(-p * 3.2) * Math.sin(p * Math.PI * 5); }, 170, 216)} />
     </>}
     {kind === 'vocoder' && <>
       {[0, 1, 2, 3, 4].map((i) => <line x1={8 + i * 11} x2={8 + i * 11} y1="28" y2="8" />)}
       <polyline points={pts(40, (t) => 56 + 7 * Math.sin(t * 91.3) * Math.sin(t * 37.1), 6, 56)} stroke-width="1.2" />
       <circle cx="84" cy="36" r="3" />
-      <path d="M86 34 108 18M70 18 82 34M70 56 82 38" stroke-opacity=".55" />
-      <path d="M116 36h12m-4-4 4 4-4 4" stroke-opacity=".5" />
-      <rect x="136" y="12" width="78" height="48" rx="12" stroke-opacity=".35" stroke-width="1" />
-      <polyline points={pts(40, (t) => 52 - 30 * Math.exp(-((t - 0.25) ** 2) / 0.01) - 18 * Math.exp(-((t - 0.65) ** 2) / 0.015), 142, 208)} />
+      <path d="M86 34 108 18M70 18 82 34M70 56 82 38" stroke="#b8b8bd" />
+      <path d="M116 36h12m-4-4 4 4-4 4" stroke="#b8b8bd" />
+      <rect x="136" y="12" width="78" height="48" rx="12" stroke="#b8b8bd" stroke-width="1" />
+      <polyline points={pts(40, (t) => 52 - 30 * Math.exp(-((t - 0.25) ** 2) / 0.01) - 18 * Math.exp(-((t - 0.65) ** 2) / 0.015), 142, 208)} stroke="#E8682A" stroke-width="3" />
     </>}
     {kind === 'swap' && <>
       {[0, 1, 2, 3, 4].map((i) => <line x1={8 + i * 11} x2={8 + i * 11} y1="28" y2="8" />)}
       <polyline points={pts(40, (t) => 52 - 10 * Math.sin(2 * Math.PI * t * 2), 6, 56)} />
-      <path d="M64 18 90 32M64 54 90 40" stroke-opacity=".5" />
-      <rect x="96" y="12" width="70" height="48" rx="12" stroke-opacity=".35" stroke-width="1" />
-      <polyline points={pts(40, (t) => 52 - 30 * Math.exp(-((t - 0.25) ** 2) / 0.01) - 18 * Math.exp(-((t - 0.65) ** 2) / 0.015), 102, 160)} />
-      <path d="M172 36h12m-4-4 4 4-4 4" stroke-opacity=".5" />
-      <circle cx="202" cy="36" r="10" stroke-opacity=".6" />
+      <path d="M64 18 90 32M64 54 90 40" stroke="#b8b8bd" />
+      <rect x="96" y="12" width="70" height="48" rx="12" stroke="#b8b8bd" stroke-width="1" />
+      <polyline points={pts(40, (t) => 52 - 30 * Math.exp(-((t - 0.25) ** 2) / 0.01) - 18 * Math.exp(-((t - 0.65) ** 2) / 0.015), 102, 160)} stroke="#E8682A" stroke-width="3" />
+      <path d="M172 36h12m-4-4 4 4-4 4" stroke="#b8b8bd" />
+      <circle cx="202" cy="36" r="10" stroke="#b8b8bd" />
     </>}
   </g>
 </svg>

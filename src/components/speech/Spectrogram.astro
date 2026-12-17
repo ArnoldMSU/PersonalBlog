@@ -25,7 +25,7 @@ const overlay = { seconds: data.seconds, fmax: data.fmax, hop: data.hop, f0: dat
   {caption && <figcaption class="mono">{caption}</figcaption>}
 </figure>
 <script>
-  import { el, text, canvas, mount, loadSpec, drawSpec, INK } from './svg';
+  import { el, axis, canvas, mount, loadSpec, drawSpec, INK, ACCENT, W_MAIN } from './svg';
 
   interface Overlay { seconds: number; fmax: number; hop: number; f0: number[]; formants: (number[] | null)[] }
 
@@ -41,16 +41,16 @@ const overlay = { seconds: data.seconds, fmax: data.fmax, hop: data.hop, f0: dat
       drawSpec(svg, s, 0, 0, w, h);
       const X = (i: number) => ((i * ov.hop + 0.01) / ov.seconds) * w;
       const Y = (hz: number) => h - (hz / ov.fmax) * h;
-      const g = el('g', { fill: '#fff', stroke: INK, 'stroke-width': 1 }, svg);
-      const r = w < 520 ? 1.5 : 2.2;
+      const g = el('g', { fill: ACCENT, stroke: '#fff', 'stroke-width': 1.2 }, svg);
+      const r = w < 520 ? 2 : 2.8;
       ov.formants.forEach((fs, i) => fs?.forEach((hz) => el('circle', { cx: X(i), cy: Y(hz), r }, g)));
       let d = '';
       ov.f0.forEach((f, i) => {
         if (f > 0) d += `${ov.f0[i - 1] > 0 ? 'L' : 'M'}${X(i).toFixed(1)} ${(h - (f / 400) * h * 0.23).toFixed(1)}`;
       });
-      el('path', { d, fill: 'none', stroke: INK, 'stroke-width': 2 }, svg);
-      text(svg, 6, 14, `${ov.fmax / 1000} kHz`);
-      text(svg, 6, h - 6, '0');
+      el('path', { d, fill: 'none', stroke: INK, 'stroke-width': W_MAIN }, svg);
+      axis(svg, 6, 14, `${ov.fmax / 1000} kHz`);
+      axis(svg, 6, h - 6, '0');
       head = el('line', { x1: 0, x2: 0, y1: 0, y2: h, stroke: INK, 'stroke-width': 1.5, opacity: 0 }, svg);
     }));
 
@@ -76,7 +76,7 @@ const overlay = { seconds: data.seconds, fmax: data.fmax, hop: data.hop, f0: dat
   .rt { font-size: 11px; color: var(--ink); }
   .lg { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11px; color: var(--ink-2); }
   .lg span { display: inline-flex; align-items: center; gap: 6px; }
-  .d { width: 7px; height: 7px; border-radius: 50%; background: #fff; border: 1.5px solid #1d1d1f; display: inline-block; }
+  .d { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); border: 1.5px solid #fff; box-shadow: 0 0 0 0.5px var(--accent); display: inline-block; }
   .ln { width: 18px; height: 2px; background: #1d1d1f; display: inline-block; }
   .plot { border-radius: 12px; overflow: hidden; }
   figcaption { font-size: 12px; color: var(--ink-2); }

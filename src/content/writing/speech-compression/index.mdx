@@ -320,7 +320,7 @@ $$
 
 With the same number of bits in every bin, $\sigma_k$ is constant and the noise spectrum is a copy of the envelope, at a fixed distance under the speech. Giving bin $k$ a share $b_k = \gamma \log_2 E_k - \theta$ of the bits, with $\sigma_k^2 \propto 2^{-2b_k}$, turns the noise into $E_k^{2(1-\gamma)}$. So $\gamma = 0$ keeps the noise parallel to the speech, $\gamma = 1$ is reverse water-filling and makes it white, and values in between flatten it part of the way. The shape is set by one number. Our codec uses $\gamma = 1.6$ and at most 6 bits per bin: it spends the bits under the formants and fills the valleys with noise at the envelope level.
 
-<Glance kind="slope" caption="At a glance: speech envelope (solid) and coding noise (dashed) for three slopes γ. The noise follows the speech at γ = 0, is flat at γ = 1, and is lowest under the formants at γ = 1.6, where the valleys are filled up to the envelope." />
+<Glance kind="slope" caption="At a glance: speech envelope (black) and coding noise (orange, dashed) for three slopes γ. The noise follows the speech at γ = 0, is flat at γ = 1, and is lowest under the formants at γ = 1.6, where the valleys are filled up to the envelope." />
 
 Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 the noise over a whole sentence.
 
@@ -332,12 +332,12 @@ Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 
 
 <Plot
   caption="Fig. 13 — Long-term spectrum of the speech and of the coding noise (input minus output) at 20 kbps, in dB below the speech peak. Below 1 kHz the noise is about 20 dB under the speech, and about 15 dB at 1–2 kHz. Above 3 kHz most bins get no bits and are filled with noise, so the two curves meet."
-  legend={[{ label: 'speech', style: 'solid' }, { label: 'coding noise', style: 'dashed' }]}
+  legend={[{ label: 'speech', style: 'solid' }, { label: 'coding noise', accent: true }]}
   spec={{
     x: [0, 4], y: [-50, 4], aspect: 2, aspectPhone: 1.2,
-    series: [{ x: spectra.f, y: spectra.speech }, { x: spectra.f, y: spectra.noise, style: 'dashed' }],
-    xAxis: { label: 'frequency, kHz', ticks: [0, 1, 2, 3, 4] },
-    yAxis: { ticks: [-40, -20, 0] },
+    series: [{ x: spectra.f, y: spectra.speech }, { x: spectra.f, y: spectra.noise, accent: true }],
+    xAxis: { ends: ['0', '4 kHz'] },
+    yAxis: { ends: ['−50 dB', '0'] },
   }}
 />
 

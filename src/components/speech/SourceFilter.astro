@@ -24,7 +24,7 @@ const panels = [
 </figure>
 <script>
   import { envelopeDb, VOWELS } from './formants';
-  import { el, text, canvas, path, mount, INK } from './svg';
+  import { el, axis, canvas, path, mount, INK, LINE, SOFT, ACCENT, W_MAIN, W_SOFT, W_ACCENT } from './svg';
   const F0 = 120, fmax = 4000, fm = VOWELS.a;
   document.querySelectorAll<HTMLElement>('[data-sfk]').forEach((host) => mount(host, () => {
     const { svg, w, h } = canvas(host, 150);
@@ -34,20 +34,21 @@ const panels = [
     const harm = Array.from({ length: Math.floor(fmax / F0) }, (_, k) => (k + 1) * F0);
     const fs = Array.from({ length: 200 }, (_, i) => (i / 199) * fmax);
     const env = (f: number) => envelopeDb(f, fm, 16000, false) - 25;
-    el('line', { x1: l, x2: w - r, y1: t + ih, y2: t + ih, stroke: INK }, svg);
+    el('line', { x1: l, x2: w - r, y1: t + ih, y2: t + ih, stroke: LINE }, svg);
     const kind = host.dataset.sfk;
     const stems = (top: (f: number) => number) => {
-      const g = el('g', { stroke: INK, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, svg);
+      const g = el('g', { stroke: INK, 'stroke-width': W_MAIN, 'stroke-linecap': 'round' }, svg);
       harm.forEach((f) => el('line', { x1: X(f), x2: X(f), y1: t + ih, y2: Y(top(f)) }, g));
     };
     const curve = (ghost: boolean) => el('path', {
-      d: path(fs.map(X), fs.map((f) => Y(env(f)))), fill: 'none', stroke: INK, 'stroke-width': ghost ? 1.5 : 2,
-      'stroke-opacity': ghost ? 0.25 : 1, 'stroke-dasharray': ghost ? '4 4' : '',
+      d: path(fs.map(X), fs.map((f) => Y(env(f)))), fill: 'none', stroke: ghost ? SOFT : ACCENT, 'stroke-width': ghost ? W_SOFT : W_ACCENT,
+      'stroke-dasharray': ghost ? '3 4' : '', 'stroke-linejoin': 'round',
     }, svg);
     if (kind === 'src') stems((f) => 20 - 6 * Math.log2(f / F0));
     if (kind === 'flt') curve(false);
     if (kind === 'out') { curve(true); stems(env); }
-    for (const k of [0, 1, 2, 3, 4]) text(svg, X(k * 1000), h - 6, `${k}k`, { 'text-anchor': k ? (k === 4 ? 'end' : 'middle') : 'start' });
+    axis(svg, X(0), h - 6, '0');
+    axis(svg, X(fmax), h - 6, '4 kHz', { 'text-anchor': 'end' });
   }));
 </script>
 <style>

@@ -51,7 +51,7 @@ const { data, caption } = Astro.props;
   {caption && <figcaption class="mono">{caption}</figcaption>}
 </figure>
 <script>
-  import { el, text, canvas, path, mount, INK, INK2, LINE, SANS } from './svg';
+  import { el, text, canvas, path, mount, INK, LINE, SANS, SOFT, ACCENT, W_MAIN, W_SOFT } from './svg';
 
   const GAUSS_STEP: Record<number, number> = { 1: 1.596, 2: 0.996, 3: 0.586, 4: 0.335, 5: 0.188 };
   const rms = (v: number[]) => Math.sqrt(v.reduce((s, u) => s + u * u, 0) / v.length) || 1e-9;
@@ -112,14 +112,14 @@ const { data, caption } = Astro.props;
         el('rect', { x: 0, y: oy, width: side, height: side, fill: '#fff', stroke: LINE }, svg);
         el('line', { x1: 0, x2: side, y1: Sy(0), y2: Sy(0), stroke: LINE }, svg);
         el('line', { x1: S(0), x2: S(0), y1: oy, y2: oy + side, stroke: LINE }, svg);
-        el('line', { x1: 0, x2: side, y1: oy + side, y2: oy, stroke: INK, 'stroke-opacity': 0.25, 'stroke-dasharray': '3 4' }, svg);
+        el('line', { x1: 0, x2: side, y1: oy + side, y2: oy, stroke: SOFT, 'stroke-width': W_SOFT, 'stroke-dasharray': '3 4' }, svg);
         if (st.mode === 'delta') {
           text(svg, side / 2, oy + side + 18, 'Q applied to xₙ − x̂ₙ₋₁', { 'text-anchor': 'middle' });
         } else {
           text(svg, side / 2, oy + side + 18, 'staircase Q(u)', { 'text-anchor': 'middle' });
         }
         const N = 300, us = Array.from({ length: N + 1 }, (_, i) => -ys + (2 * ys * i) / N);
-        el('path', { d: path(us.map(S), us.map((u) => Sy(midrise(u, st.bits, delta)))), fill: 'none', stroke: INK, 'stroke-width': 1.8 }, svg);
+        el('path', { d: path(us.map(S), us.map((u) => Sy(midrise(u, st.bits, delta)))), fill: 'none', stroke: INK, 'stroke-width': W_MAIN }, svg);
       }
 
       // signal and its decoded version
@@ -138,8 +138,8 @@ const { data, caption } = Astro.props;
       // decoded value: a bar over each sample's cell; input: line with a dot per sample
       let bars = '';
       xh.forEach((v, i) => { bars += `M${(T(i) + 1).toFixed(1)} ${Y(v).toFixed(1)}H${(T(i + 1) - 1).toFixed(1)}`; });
-      el('path', { d: bars, fill: 'none', stroke: INK2, 'stroke-width': 3, 'stroke-opacity': 0.55 }, svg);
-      el('path', { d: path(x.map((_, i) => T(i + 0.5)), x.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }, svg);
+      el('path', { d: bars, fill: 'none', stroke: ACCENT, 'stroke-width': 3.5 }, svg);
+      el('path', { d: path(x.map((_, i) => T(i + 0.5)), x.map(Y)), fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round' }, svg);
       const dg = el('g', { fill: INK }, svg);
       x.forEach((v, i) => el('circle', { cx: T(i + 0.5), cy: Y(v), r: 2.2 }, dg));
 
@@ -149,7 +149,7 @@ const { data, caption } = Astro.props;
       const E = (u: number) => em - (u / emax) * ea;
       el('rect', { x: x0, y: E(delta / 2), width: x1 - x0, height: E(-delta / 2) - E(delta / 2), fill: INK, 'fill-opacity': 0.07 }, svg);
       el('line', { x1: x0, x2: x1, y1: em, y2: em, stroke: LINE }, svg);
-      const g = el('g', { stroke: INK, 'stroke-width': 1.4 }, svg);
+      const g = el('g', { stroke: INK, 'stroke-width': W_MAIN }, svg);
       err.forEach((u, i) => el('line', { x1: T(i + 0.5), x2: T(i + 0.5), y1: em, y2: E(u) }, g));
       text(svg, x0, sigH + 4, 'error x − x̂', { fill: INK, 'font-family': SANS, 'font-size': 12 });
 
@@ -188,7 +188,7 @@ const { data, caption } = Astro.props;
   .qv .legend li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font: 400 12px var(--mono); color: var(--ink-2); }
   .qv .legend li::before { content: none; }
   .ln { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ink); }
-  .ln.step { border-top: 3px solid rgba(110, 110, 115, .55); }
+  .ln.step { border-top: 3.5px solid var(--accent); }
   .ln.band { height: 10px; border: 0; background: rgba(29, 29, 31, .1); }
   .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   .sf { margin: 0; font-size: 12px; color: var(--ink-2); line-height: 1.5; }

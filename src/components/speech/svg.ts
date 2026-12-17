@@ -7,6 +7,12 @@ export const NS = 'http://www.w3.org/2000/svg';
 export const INK = '#1d1d1f';
 export const INK2 = '#6e6e73';
 export const LINE = '#d2d2d7';
+// Design kit (Article v4): the one orange accent marks the point of each chart; soft grey for
+// context lines, axis grey for the end values. Main line 2 px ink, context 1.25 px, point 3.5 px.
+export const ACCENT = '#E8682A';
+export const SOFT = '#b8b8bd';
+export const AXIS = '#a1a1a6';
+export const W_MAIN = 2, W_SOFT = 1.25, W_ACCENT = 3.5;
 export const MONO = 'JetBrains Mono, ui-monospace, monospace';
 export const SANS = 'Inter, system-ui, sans-serif';
 
@@ -27,6 +33,11 @@ export function text(parent: Element, x: number, y: number, s: string, a: Attrs 
   }, parent);
   t.textContent = s;
   return t;
+}
+
+/** An axis end value: Inter 11 px in axis grey. */
+export function axis(parent: Element, x: number, y: number, s: string, a: Attrs = {}) {
+  return text(parent, x, y, s, { fill: AXIS, 'font-family': SANS, ...a });
 }
 
 /** A fresh svg of the host's width and the given height. */

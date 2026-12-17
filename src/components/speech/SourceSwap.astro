@@ -23,13 +23,13 @@ const play = (src: string, label: string) => (
     {data.items.map((it) => (
       <div class:list={['flow', { hide: it.id !== first.id }]} data-for={it.id}>
         <div class="step" data-item>
-          <div class="cap"><span class="serif sym">e[n]</span><span class="mono lab">source · {it.note}</span><Fragment set:html={play(it.src, `${it.label} source`)} /></div>
+          <div class="cap"><span class="sym">e[n]</span><span class="mono lab">source · {it.note}</span><Fragment set:html={play(it.src, `${it.label} source`)} /></div>
           <div class="spec" data-grid={grid(`${it.id}-src`)} role="img" aria-label={`Spectrogram of the source: ${it.label}`} />
           <span class="bar"><span class="fill" /></span>
         </div>
-        <div class="filter"><span class="mono">× vocal tract</span><span class="serif">G / A(z)</span><span class="mono dim">same 41 + 5 bits every 22.5 ms</span></div>
+        <div class="filter"><span class="mono">× vocal tract</span><span class="tf">G / A(z)</span><span class="mono dim">same 41 + 5 bits every 22.5 ms</span></div>
         <div class="step" data-item>
-          <div class="cap"><span class="serif sym">x̂[n]</span><span class="mono lab">what you hear</span><Fragment set:html={play(it.out, `${it.label} output`)} /></div>
+          <div class="cap"><span class="sym">x̂[n]</span><span class="mono lab">what you hear</span><Fragment set:html={play(it.out, `${it.label} output`)} /></div>
           <div class="spec" data-grid={grid(`${it.id}-out`)} role="img" aria-label={`Spectrogram of the output with ${it.label}`} />
           <span class="bar"><span class="fill" /></span>
         </div>
@@ -37,7 +37,7 @@ const play = (src: string, label: string) => (
     ))}
 
     <div class="step ref" data-item>
-      <div class="cap"><span class="serif sym">x[n]</span><span class="mono lab">original, for reference</span><Fragment set:html={play(data.orig, 'original')} /></div>
+      <div class="cap"><span class="sym">x[n]</span><span class="mono lab">original, for reference</span><Fragment set:html={play(data.orig, 'original')} /></div>
       <div class="spec" data-grid={grid('orig')} role="img" aria-label="Spectrogram of the original sentence" />
       <span class="bar"><span class="fill" /></span>
     </div>
@@ -74,11 +74,11 @@ const play = (src: string, label: string) => (
   .step { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
   .spec { display: block; width: 100%; height: 84px; border-radius: 8px; overflow: hidden; }
   .cap { display: flex; align-items: center; gap: 10px; }
-  .sym { font-size: 20px; }
+  .sym { font-size: 18px; font-weight: 500; }
   .lab { font-size: 11px; color: var(--ink-2); flex: 1; }
   .filter { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 20px; border-radius: 999px; background: var(--ink); color: #f5f5f7; }
   .filter .mono { font-size: 11px; }
-  .filter .serif { font-size: 20px; }
+  .filter .tf { font-size: 18px; font-weight: 500; }
   .filter .dim { color: var(--muted); font-size: 10px; }
   .ref { opacity: .75; }
   .step :global(.play) { all: unset; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; flex: none; }

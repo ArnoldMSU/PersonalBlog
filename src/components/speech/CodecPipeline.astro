@@ -41,9 +41,9 @@ function path(p: Plot) {
         <li class="st" data-item>
           {i > 0 && <span class="arr" aria-hidden="true" />}
           <div class="card">
-            <span class="sym serif">{s.sym}</span>
+            <span class="sym">{s.sym}</span>
             <span class="mono lab">{s.label}</span>
-            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class:list={['plot', s.plot.kind]} aria-hidden="true"><path d={path(s.plot)} /></svg>
+            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class:list={['plot', s.plot.kind, i === last && 'out']} aria-hidden="true"><path d={path(s.plot)} /></svg>
             {noteOf(s) && <span class="mono note">{noteOf(s)}</span>}
             {size(s, i) && <span class="mono size">{size(s, i)!.map((t) => <span>{t}</span>)}</span>}
             {s.src && (
@@ -77,13 +77,14 @@ function path(p: Plot) {
   .arr { flex: 0 0 14px; align-self: center; height: 1px; background: var(--ink); position: relative; margin: 0 2px; }
   .arr::after { content: ''; position: absolute; right: -1px; top: -3px; border: 3.5px solid transparent; border-left: 5px solid var(--ink); border-right: 0; }
   .card { flex: 1; min-width: 0; background: #fff; border-radius: 16px; padding: 12px 10px 12px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 0 0 1px var(--line); }
-  .sym { font-size: 20px; line-height: 1.1; color: var(--ink); white-space: nowrap; }
+  .sym { font-size: 18px; font-weight: 500; line-height: 1.15; color: var(--ink); white-space: nowrap; }
   .lab { font-size: 11px; color: var(--ink); line-height: 1.3; }
   .note { font-size: 10px; color: var(--ink-2); line-height: 1.35; }
   .size { font-size: 10px; color: var(--ink); line-height: 1.35; display: flex; flex-direction: column; }
   .plot { width: 100%; height: 40px; margin: 4px 0; overflow: visible; }
   .plot path { fill: none; stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
   .plot.bars path { stroke-width: 2; stroke-linecap: butt; }
+  .plot.out path { stroke: var(--accent); stroke-width: 2; }
   .prow { margin-top: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .play { all: unset; cursor: pointer; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
   .play svg { width: 15px; height: 15px; fill: #fff; }

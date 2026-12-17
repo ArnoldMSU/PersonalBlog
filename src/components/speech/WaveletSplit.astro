@@ -16,7 +16,7 @@ const { data, caption } = Astro.props;
   {caption && <figcaption class="mono">{caption}</figcaption>}
 </figure>
 <script>
-  import { el, text, canvas, path, mount, INK, LINE, SANS } from './svg';
+  import { el, text, axis, canvas, path, mount, INK, LINE, SANS, SOFT, ACCENT, W_MAIN, W_SOFT } from './svg';
 
   interface Data {
     nodes: Record<string, number[]>;
@@ -57,14 +57,14 @@ const { data, caption } = Astro.props;
     el('line', { x1: x0, x2: x1, y1: yB, y2: yB, stroke: LINE }, svg);
     for (const t of [0, 0.5, 1, 2, 3, 4]) {
       el('line', { x1: F(t), x2: F(t), y1: yB, y2: yB + 4, stroke: LINE }, svg);
-      if (!(phone && t === 3)) text(svg, F(t), yB + 16, String(t), { 'text-anchor': 'middle' });
+      if (!(phone && t === 3)) axis(svg, F(t), yB + 16, String(t), { 'text-anchor': 'middle' });
     }
-    text(svg, x1, yB + 30, 'kHz', { 'text-anchor': 'end' });
+    axis(svg, x1, yB + 30, 'kHz', { 'text-anchor': 'end' });
     BANDS.forEach(([k, lo, hi], j) => {
       const xs = d.f.map(F), ys = d.resp[k].map(Y);
       const area = `${path(xs, ys)}L${x1} ${yB}L${x0} ${yB}Z`;
-      el('path', { d: area, fill: INK, 'fill-opacity': j % 2 ? 0.05 : 0.11, stroke: 'none' }, svg);
-      el('path', { d: path(xs, ys), fill: 'none', stroke: INK, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }, svg);
+      el('path', { d: area, fill: INK, 'fill-opacity': j % 2 ? 0.04 : 0.08, stroke: 'none' }, svg);
+      el('path', { d: path(xs, ys), fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round' }, svg);
       text(svg, F((lo + hi) / 2), yT - 8, k, { 'text-anchor': 'middle', fill: INK, 'font-size': 12 });
     });
 
@@ -88,15 +88,15 @@ const { data, caption } = Astro.props;
       const s = d.samples[r.k];
       el('path', {
         d: path(v.map((_, i) => T(i + 0.5)), v.map((u) => mid - (u / peak) * amp)),
-        fill: 'none', stroke: INK, 'stroke-width': s ? 1.2 : 1.8, 'stroke-opacity': s ? 0.3 : 1,
+        fill: 'none', stroke: s ? SOFT : INK, 'stroke-width': s ? W_SOFT : W_MAIN,
       }, svg);
       if (!s) return;
-      const g = el('g', { fill: INK, stroke: INK, 'stroke-width': 1 }, svg);
+      const g = el('g', { fill: ACCENT, stroke: ACCENT, 'stroke-width': 1.2 }, svg);
       const dense = (x1 - x0) / s.v.length < 4;
       s.v.forEach((u, i) => {
         const cx = T((i + 0.5) * s.step), cy = mid - u * amp;
         if (!dense) el('line', { x1: cx, x2: cx, y1: mid, y2: cy, 'stroke-opacity': 0.5 }, g);
-        el('circle', { cx, cy, r: dense ? 1.3 : 2, stroke: 'none' }, g);
+        el('circle', { cx, cy, r: dense ? 1.6 : 2.6, stroke: 'none' }, g);
       });
     });
   }

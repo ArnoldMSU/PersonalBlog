@@ -18,7 +18,7 @@ const { kind, caption } = Astro.props;
   {caption && <figcaption class="mono">{caption}</figcaption>}
 </figure>
 <script>
-  import { el, text, canvas, path, mount, INK, INK2, LINE } from './svg';
+  import { el, text, canvas, path, mount, INK, INK2, LINE, SOFT, ACCENT, W_SOFT } from './svg';
 
   const line = (g: Element, x1: number, y1: number, x2: number, y2: number, a: Record<string, string | number> = {}) =>
     el('line', { x1, y1, x2, y2, stroke: INK, 'stroke-width': 1.4, ...a }, g);
@@ -43,9 +43,9 @@ const { kind, caption } = Astro.props;
     text(svg, X(0), 116, '0', { 'text-anchor': 'middle' });
     text(svg, X(2), 116, '2ᵇ⁻¹Δ', { 'text-anchor': 'end' });
     const y = 128;
-    el('path', { d: `M${X(1.5)} ${y - 4}V${y}H${X(2)}V${y - 4}`, fill: 'none', stroke: INK, 'stroke-width': 1.4 }, svg);
+    el('path', { d: `M${X(1.5)} ${y - 4}V${y}H${X(2)}V${y - 4}`, fill: 'none', stroke: ACCENT, 'stroke-width': 2.5 }, svg);
     text(svg, pad, 148, 'dots: levels of Q (b = 2)');
-    text(svg, w - pad, 148, 'new error ≤ Δ/2', { 'text-anchor': 'end', fill: INK });
+    text(svg, w - pad, 148, 'new error ≤ Δ/2', { 'text-anchor': 'end', fill: ACCENT });
   }
 
   // L/N: a 200 Hz sine of amplitude 1, finely (8 kHz) and coarsely (1 kHz band) sampled.
@@ -59,16 +59,16 @@ const { kind, caption } = Astro.props;
       const T = (t: number) => x0 + 4 + t * (pw - 8);
       text(svg, x0, y0 + 12, title, { fill: INK });
       const ts = Array.from({ length: 101 }, (_, i) => i / 100);
-      el('path', { d: path(ts.map(T), ts.map((t) => Y(Math.sin(2 * Math.PI * t)))), fill: 'none', stroke: LINE, 'stroke-width': 1.4 }, svg);
+      el('path', { d: path(ts.map(T), ts.map((t) => Y(Math.sin(2 * Math.PI * t)))), fill: 'none', stroke: SOFT, 'stroke-width': W_SOFT }, svg);
       const ph0 = -Math.PI / n; // puts the largest step around the zero crossing
       const xs = Array.from({ length: n + 1 }, (_, i) => i / n);
       const vs = xs.map((t) => Math.sin(2 * Math.PI * t + ph0));
-      el('path', { d: path(xs.map(T), vs.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 1.4 }, svg);
+      el('path', { d: path(xs.map(T), vs.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 2 }, svg);
       xs.forEach((t, i) => el('circle', { cx: T(t), cy: Y(vs[i]), r: n > 20 ? 1.8 : 3, fill: INK }, svg));
       let k = 1;
       for (let i = 1; i <= n; i++) if (Math.abs(vs[i] - vs[i - 1]) > Math.abs(vs[k] - vs[k - 1])) k = i;
       const xb = T(xs[k]) + 6;
-      el('path', { d: `M${xb - 3} ${Y(vs[k - 1])}H${xb}V${Y(vs[k])}H${xb - 3}`, fill: 'none', stroke: INK, 'stroke-width': 1.4 }, svg);
+      el('path', { d: `M${xb - 3} ${Y(vs[k - 1])}H${xb}V${Y(vs[k])}H${xb - 3}`, fill: 'none', stroke: ACCENT, 'stroke-width': 2.5 }, svg);
       text(svg, x0, y0 + ph + 18, note);
     };
     panel(0, 0, 40, '200 Hz at 8 kHz', 'largest step 0.16 = L/N: 16 dB gain');
@@ -93,8 +93,8 @@ const { kind, caption } = Astro.props;
       el('rect', { x, y: Y(under), width: ww, height: bot - Y(under), fill: INK, 'fill-opacity': 0.12 }, svg);
       if (v > th) el('rect', { x, y: Y(v), width: ww, height: Y(th) - Y(v), fill: INK }, svg);
     });
-    line(svg, pad, Y(th), w - pad, Y(th), { stroke: INK2, 'stroke-width': 1.2, 'stroke-dasharray': '5 4' });
-    text(svg, w - pad, Y(th) - 6, 'water level θ', { 'text-anchor': 'end', fill: INK });
+    line(svg, pad, Y(th), w - pad, Y(th), { stroke: ACCENT, 'stroke-width': 2.5 });
+    text(svg, w - pad, Y(th) - 6, 'water level θ', { 'text-anchor': 'end', fill: ACCENT });
     const last = db.findIndex((v) => v < th);
     if (last > 0) text(svg, w - pad, bot + 14, 'these bands: no bits, only noise ↑', { 'text-anchor': 'end' });
     text(svg, w - pad, 12, 'dark: bits, ½ log₂(σ²/θ)', { 'text-anchor': 'end', fill: INK });
@@ -117,8 +117,8 @@ const { kind, caption } = Astro.props;
       const T = (f: number) => x0 + 2 + f * (pw - 4);
       text(svg, x0, y0 + 12, title as string, { fill: INK });
       const noise = env.map((e) => Math.min(e, (1 - (g as number)) * (e - mean) + mean - 14));
-      el('path', { d: path(fs.map(T), env.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 1.8 }, svg);
-      el('path', { d: path(fs.map(T), noise.map(Y)), fill: 'none', stroke: INK2, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }, svg);
+      el('path', { d: path(fs.map(T), env.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 2 }, svg);
+      el('path', { d: path(fs.map(T), noise.map(Y)), fill: 'none', stroke: ACCENT, 'stroke-width': 2.5, 'stroke-dasharray': '5 4' }, svg);
     });
   }
 
