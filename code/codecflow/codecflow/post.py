@@ -134,6 +134,57 @@ def postprocess(
     return out
 
 
+def _one_pole(x, up: float, down: float) -> torch.Tensor:
+    """Smooth x with one coefficient when it rises and another when it falls."""
+    out, prev = [], float(x[0])
+    for v in x.tolist():  # plain floats: fast enough for a few seconds of audio
+        a = up if v > prev else down
+        prev = a * prev + (1 - a) * v
+        out.append(prev)
+    return torch.tensor(out, dtype=x.dtype, device=x.device)
+
+
+def edge_smooth(y, rate: int, frames: int = 2, sigma_db: float = 4.0) -> torch.Tensor:
+    """Edge-preserving smoothing of the spectrogram, like a bilateral filter on an
+    image: each |S| cell is averaged with its neighbours in time (±`frames`) and
+    frequency (±1 bin), weighted by how close their levels are (Gaussian, `sigma_db`).
+    Small flickers (codec grain) are averaged away; big steps (onsets, formant
+    edges) have no close neighbours across them and stay sharp. Phase is kept."""
+    n_fft = 2 ** round(math.log2(0.032 * rate))
+    hop = n_fft // 4
+    w = dsp.hann(n_fft).to(y.device)
+    S = torch.stft(y, n_fft, hop, n_fft, w, return_complex=True)  # (bins, frames)
+    L = 20 * torch.log10(S.abs() + 1e-9)
+    pad = torch.nn.functional.pad(L[None, None], (frames, frames, 1, 1), mode="replicate")
+    num, den = torch.zeros_like(L), torch.zeros_like(L)
+    nb, nt = L.shape
+    for df in (-1, 0, 1):
+        for dt in range(-frames, frames + 1):
+            near = pad[0, 0, 1 + df : 1 + df + nb, frames + dt : frames + dt + nt]
+            close = torch.exp(-0.5 * ((near - L) / sigma_db) ** 2)
+            wgt = close * math.exp(-0.5 * (dt / frames) ** 2)
+            num += wgt * near
+            den += wgt
+    S = S * 10 ** ((num / den - L) / 20)
+    return torch.istft(S, n_fft, hop, n_fft, w, length=len(y))
+
+
+def limit(y, rate: int, ceiling_db: float = -1.0, look_ms: float = 5.0) -> torch.Tensor:
+    """Look-ahead peak limiter: the gain that keeps every peak under the ceiling is
+    taken as the minimum over the next `look_ms`, ramped in over that time (fully
+    down when the peak arrives) and released over 80 ms."""
+    ceil = 10 ** (ceiling_db / 20)
+    n = len(y)
+    k = max(1, int(look_ms * rate / 1000))
+    need = (ceil / (y.abs() + 1e-12)).clamp(max=1.0)
+    need = torch.nn.functional.pad(need, (0, k), value=1.0)
+    ahead = -torch.nn.functional.max_pool1d(-need[None, None], k + 1, 1)[0, 0][:n]
+    ramp = torch.nn.functional.pad(ahead, (k, 0), value=1.0)
+    ramp = torch.nn.functional.avg_pool1d(ramp[None, None], k + 1, 1)[0, 0][:n]
+    g = _one_pole(torch.minimum(ramp, ahead), math.exp(-1 / (0.080 * rate)), 0.0)
+    return (y * g).clamp(-ceil, ceil)
+
+
 def master(
     y,
     rate: int,
@@ -142,16 +193,28 @@ def master(
     presence_db: float = 2.0,
     ratio: float = 2.0,
     threshold_db: float = -26.0,
+    lowpass: float | None = None,
+    smooth: bool = False,
+    ceiling_db: float | None = None,
 ) -> torch.Tensor:
     """Mastering for speech: a low cut, a gentle presence lift (a high shelf from
     2 kHz), a soft compressor (RMS over 10 ms, attack 5 ms, release 60 ms) and the
-    level set to `level_db` RMS (dB of full scale)."""
+    level set to `level_db` RMS (dB of full scale). Optional:
+    `smooth` = edge-preserving spectrogram smoothing first, `lowpass` = a very light
+    2nd-order roll-off with its -3 dB point at that fraction of Nyquist, `ceiling_db`
+    = a look-ahead peak limiter at the end, so loud compressed speech never
+    overloads."""
     y = tensor(y)
+    if smooth:
+        y = edge_smooth(y, rate)
     n_fft = 2 ** math.ceil(math.log2(len(y) + 1))
     f = torch.fft.rfftfreq(n_fft, 1 / rate).to(y.device)
     cut = 1 / torch.sqrt(1 + (low_cut / (f + 1e-9)) ** 4)  # 2nd-order high-pass
     shelf = 10 ** (presence_db / 20 * torch.sigmoid((f - 2000.0) / 400.0))
-    y = torch.fft.irfft(torch.fft.rfft(y, n_fft) * cut * shelf, n_fft)[: len(y)]
+    lp = 1.0
+    if lowpass:
+        lp = 1 / torch.sqrt(1 + (f / (lowpass * rate / 2)) ** 4)
+    y = torch.fft.irfft(torch.fft.rfft(y, n_fft) * cut * shelf * lp, n_fft)[: len(y)]
     # compressor on a smoothed RMS envelope
     k = max(1, rate // 100)
     env = torch.sqrt(
@@ -163,11 +226,7 @@ def master(
     over = (level - (threshold_db - level_db)).clamp(min=0)  # dB above threshold
     gain_db = -over * (1 - 1 / ratio)
     att, rel = math.exp(-1 / (0.005 * rate)), math.exp(-1 / (0.060 * rate))
-    g, prev = [], 0.0
-    for v in gain_db.tolist():  # one-pole smoother, plain floats (fast)
-        a = att if v < prev else rel
-        prev = a * prev + (1 - a) * v
-        g.append(prev)
-    g = torch.tensor(g, dtype=y.dtype, device=y.device)
+    g = _one_pole(gain_db, rel, att)  # gain falls fast (attack), rises slowly
     y = y * 10 ** (g / 20)
-    return y * (10 ** (level_db / 20) / (y.pow(2).mean().sqrt() + 1e-12))
+    y = y * (10 ** (level_db / 20) / (y.pow(2).mean().sqrt() + 1e-12))
+    return limit(y, rate, ceiling_db) if ceiling_db is not None else y
