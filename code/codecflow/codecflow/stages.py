@@ -25,6 +25,46 @@ def _midrise(u, bits, step):
     return (i + 0.5) * step
 
 
+# region: compand
+def _mu_law(u, bits, span, mu):
+    """b-bit μ-law quantizer on [−span, span]: compress c = sgn u · ln(1 + μ|u|/span) /
+    ln(1 + μ), quantize c uniformly, expand. Small values get fine steps, large ones
+    coarse steps, the same relative error at every size."""
+    c = torch.sign(u) * torch.log1p(mu * (u.abs() / span).clamp(max=1)) / math.log1p(mu)
+    c = _midrise(c, bits, 1 / 2 ** (bits - 1))
+    return torch.sign(c) * span * torch.expm1(c.abs() * math.log1p(mu)) / mu
+
+
+# endregion
+
+
+# region: bark
+def _bark(f):
+    """Critical-band rate z(f) in Bark (Zwicker and Terhardt 1980)."""
+    return 13 * torch.atan(0.00076 * f) + 3.5 * torch.atan((f / 7500) ** 2)
+
+
+def _bark_density(N, rate):
+    """dz/df at the N bin centres, normalized to mean 1: how many critical bands one
+    bin covers. High bins cover a small part of a band, so the ear resolves them less."""
+    f = (torch.arange(N, dtype=DTYPE, device=device()) + 0.5) * rate / (2 * N)
+    df = rate / (2 * N)
+    d = (_bark(f + df / 2) - _bark(f - df / 2)) / df
+    return d / d.mean()
+
+
+def _masking(E2, N, rate, low=25.0, high=10.0):
+    """Masking curve: the power E² spread over Bark, −`low` dB per Bark towards low
+    frequencies and −`high` dB per Bark towards high ones (Schroeder 1979 slopes)."""
+    f = (torch.arange(N, dtype=DTYPE, device=device()) + 0.5) * rate / (2 * N)
+    dz = _bark(f)[None, :] - _bark(f)[:, None]  # z_target − z_masker
+    att = torch.where(dz >= 0, -high * dz, low * dz)  # dB, masker in rows
+    return E2 @ (10 ** (att / 10))
+
+
+# endregion
+
+
 def _gen(seed: int) -> torch.Generator:
     return torch.Generator().manual_seed(seed)
 
@@ -710,8 +750,12 @@ class DCTLPC(Stage):
         seed: int = 0,
         transform: str = "mdct",
         search: int = 0,
+        compand: float = 0.0,
+        bark: float = 0.0,
+        mask: float = 0.0,
     ):
         assert transform in ("mdct", "dct")
+        self.compand, self.bark, self.mask = compand, bark, mask
         self.search = search
         self.transform = transform
         self.bands = bands
@@ -787,12 +831,28 @@ class DCTLPC(Stage):
         bins = torch.arange(self.hop, device=device())
         return (bins * self.bands // self.hop).clamp(max=self.bands - 1)
 
-    def alloc(self, E, budget):
+    def alloc(self, E, budget, rate=None):
         """Water-filling on shape·log2 E: bits_k = round(shape·log2 E_k − θ), θ fits the
-        budget.
+        budget. Two optional ear terms, both known to the decoder: bark·log2(dz/df)
+        gives fewer bits where one bin is a small part of a critical band (high
+        frequencies), and mask·log2(E_k/√M_k) adds bits by the signal-to-mask ratio,
+        M the masking curve of the envelope's own peaks.
         """
         level = self.shape * torch.log2(E)
+        if rate and self.bark:
+            level = level + self.bark * torch.log2(_bark_density(self.hop, rate))
+        if rate and self.mask:
+            M = _masking(E**2, self.hop, rate)
+            M = M / M.mean(-1, keepdim=True)
+            level = level + self.mask * torch.log2(E / M.sqrt())
         return _bisect(level, lambda b: b.sum(-1), budget, self.max_bits)
+
+    def quantize(self, u, b):
+        """b-bit quantizer of the flat bins: Gaussian-optimal uniform, or μ-law."""
+        if self.compand and b > 1:
+            span = 1.5 * 2 ** (b - 1) * GAUSS_STEP[b]  # μ-law tolerates a wider range
+            return _mu_law(u, b, span, self.compand)
+        return _midrise(u, b, GAUSS_STEP[b])
 
     def _band_rms(self, U):
         """RMS of U in every band: (frames, bands)."""
@@ -866,10 +926,10 @@ class DCTLPC(Stage):
         U = X / E
         g = self.gain_quant.decode(self.gain_quant.encode(self._band_rms(U) + 1e-9))
         G = g[:, self.band_of()]  # gain of every bin
-        bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(rate))
+        bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(rate), rate)
         q = torch.zeros_like(U)
         for b in range(1, self.max_bits + 1):
-            q = torch.where(bits == b, _midrise(U / G, b, GAUSS_STEP[b]), q)
+            q = torch.where(bits == b, self.quantize(U / G, b), q)
         return g, q, bits, G * E * q, G * E
 
     def analyze(self, ctx: Context):
@@ -889,7 +949,7 @@ class DCTLPC(Stage):
         # same bits per bin as the encoder had
         w = E * G / g.mean(1, keepdim=True)
         budget = self.frame_budget(ctx)
-        bits = self.alloc(w, budget)
+        bits = self.alloc(w, budget, ctx.rate)
         # bins with no bits: noise at E
         gen = _gen(self.seed)
         z = _randn(gen, n, N) * self.noise_fill
@@ -1064,6 +1124,8 @@ class Pulses:
 
     def amp_levels(self, a):
         """Midrise amplitude levels in (−1, 1]: top level 1, sign included."""
+        if self.compand:
+            return _mu_law(a, self.amp_bits, 1.0, self.compand)
         step = 1 / (2 ** (self.amp_bits - 1) - 0.5)
         return _midrise(a, self.amp_bits, step).clamp(-1, 1)
 
@@ -1153,6 +1215,8 @@ class Pulses:
         if K or self.train:
             # perceptual weight E^(-weight): error in valleys counts more (as CELP's W(z))
             w = E ** (-self.weight)
+            if self.bark:  # less weight where the ear resolves less (high bins)
+                w = w * _bark_density(N, rate) ** self.bark
             w = w / w.mean(1, keepdim=True)
             Xw = X * w
             atoms, amp, support = self.pursuit(Xw, L * w, K)
