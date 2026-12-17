@@ -193,7 +193,7 @@ if (of === 'blur') {
 }
 
 if (of === 'ripples') {
-  // Prop. 5 on the loss of Fig. 1: c = 1, A = 0.5, w = 10
+  // Prop. 6 on the loss of Fig. 1: c = 1, A = 0.5, w = 10
   const c = 1,
     A = 0.5,
     w = 10;
@@ -269,56 +269,80 @@ if (of === 'ripples') {
     },
   ];
   caption = [
-    'Proposition 5 at a glance — on the loss of Fig. 1 the ripple strength B falls',
+    'Proposition 6 at a glance — on the loss of Fig. 1 the ripple strength B falls',
     'with ℓ. Below c/μ the blurred loss has one critical point; below c it is convex.',
   ].join(' ');
 }
 
 if (of === 'plane') {
-  // Prop. 6: transfer functions of the 1D and 2D kernels
-  const ts = lin(0, 5, 300);
+  // Prop. 5: transfer function phi_d(a) = E[1 / (1 + a² t²)], t = cos of the angle
+  // between the ball's direction and the ripple, density ∝ sin^(d-2) θ on [0, π]
+  const phi = (d: number, a: number) => {
+    if (d === 1) return 1 / (1 + a * a);
+    const th = lin(0, Math.PI, 801);
+    let num = 0;
+    let den = 0;
+    for (const u of th) {
+      const w = Math.sin(u) ** (d - 2);
+      num += w / (1 + a * a * Math.cos(u) ** 2);
+      den += w;
+    }
+    return num / den;
+  };
+  const ts = lin(0, 6, 300);
   const t0 = 2.4;
+  const dims = [1, 2, 3, 100];
   panels = [
     {
       spec: {
-        x: [0, 5],
+        x: [0, 6],
         y: [0, 1.05],
         aspect: 2.4,
         aspectPhone: 1.5,
-        xAxis: { ends: ['‖ξ‖ℓ = 0', '5'] },
+        xAxis: { ends: ['‖ξ‖ℓ = 0', '6'] },
         ref: { x: t0 },
-        series: [
-          curve(ts, (t) => 1 / (1 + t * t), { width: 2 }),
-          curve(ts, (t) => 1 / Math.sqrt(1 + t * t), { accent: true }),
-        ],
-        points: [
-          { x: t0, y: 1 / (1 + t0 * t0), r: 3.5 },
-          { x: t0, y: 1 / Math.sqrt(1 + t0 * t0), r: 3.5, accent: true },
-        ],
+        series: dims.map((d) =>
+          curve(ts, (a) => phi(d, a), d === 100 ? { accent: true } : { width: 2 }),
+        ),
+        points: [1, 2].map((d) => ({ x: t0, y: phi(d, t0), r: 3.5 })),
         labels: [
-          {
-            x: 4,
-            y: 1 / Math.sqrt(17),
-            text: '2D: 1/√(1+‖ξ‖²ℓ²)',
-            accent: true,
-            prefer: 'above',
-          },
-          { x: 4, y: 1 / 17, text: '1D: 1/(1+ω²ℓ²)', prefer: 'above' },
+          ...dims.map((d) => ({
+            x: ({ 1: 1.5, 2: 5.5, 3: 3.6, 100: 5.2 } as Record<number, number>)[d],
+            y: phi(
+              d,
+              ({ 1: 1.5, 2: 5.5, 3: 3.6, 100: 5.2 } as Record<number, number>)[d],
+            ),
+            text: `d = ${d}`,
+            accent: d === 100,
+            prefer: (
+              { 1: 'left', 2: 'below', 3: 'above', 100: 'above' } as Record<
+                number,
+                'left' | 'below' | 'above'
+              >
+            )[d],
+          })),
           {
             x: t0,
-            y: 1 / Math.sqrt(1 + t0 * t0),
+            y: phi(2, t0),
             text: '0.38',
-            kind: 'tag',
-            prefer: 'right',
+            kind: 'tag' as const,
+            prefer: 'right' as const,
           },
-          { x: t0, y: 1 / (1 + t0 * t0), text: '0.15', kind: 'tag', prefer: 'left' },
+          {
+            x: t0,
+            y: phi(1, t0),
+            text: '0.15',
+            kind: 'tag' as const,
+            prefer: 'left' as const,
+          },
         ],
       },
     },
   ];
   caption = [
-    'Proposition 6 at a glance — how much of a ripple survives the blur. The planar',
-    'kernel damps less than the 1D one; dashed: the egg crate of Fig. 5 at ℓ = 0.4.',
+    'Proposition 5 at a glance — the share of a ripple that survives the blur when',
+    'balls cross it from all directions in d dimensions. The more dimensions, the',
+    'weaker the blur along any one direction. Dashed: the egg crate of Fig. 5 at ℓ = 0.4.',
   ].join(' ');
 }
 

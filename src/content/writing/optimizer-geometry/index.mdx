@@ -28,7 +28,7 @@ import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, Adam
     'A per-tensor blur in Adam\'s geometry for transformers, which beats AdamW on a small ViT and ties it on char-GPT (Fig. 12)',
   ]}
   fresh={[
-    'Momentum descends the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Proposition 4, tested in Fig. 6), with exact thresholds for ripples (Proposition 5)',
+    'Momentum descends the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Proposition 4, tested in Fig. 6), with exact ripple thresholds in any dimension (Propositions 5 and 6)',
     'The blur shrinks during a run, so momentum is a self-scheduled coarse-to-fine method (Fig. 4). Setting the schedule by hand reaches the global minimum in 1D from 91% of starts, against 27% (Fig. 9)',
     'Swirl as the test of whether an optimizer has a surface at all (Definition 1)',
     'Why one shared blur fails on transformers, and a relative blur per tensor that is unchanged by rescaling a block (Proposition 7)',
@@ -225,6 +225,8 @@ The gradient passes under the integrals because $\nabla L$ grows at most polynom
 
 <Glance of="blur" />
 
+Part 1 is the whole mechanism of the blur. Momentum never evaluates $L$ off its path and never computes an average of $L$. It only keeps the gradients it has already measured, at the points $x_{k-j}$ behind the ball, with weights $(1-\beta)\beta^j$. A gradient measured at a shifted point is the gradient of the shifted loss, $\nabla L(x - jsu) = \nabla_x[L(x - jsu)]$, and a weighted sum of gradients is the gradient of the weighted sum. So the velocity is exactly the slope of $L$ averaged over the last stretch of the path, and the blur runs along the direction of travel only, in any dimension.
+
 Part 1 is exact. It leads to the first assumption of part 2 with $\ell = s/(-\ln\beta) \approx s/(1-\beta)$: the weight $(1-\beta)\beta^j$ is then the mass that the density $e^{-r/\ell}/\ell$ gives to $[js, (j+1)s)$, so $\bar L_k$ is a Riemann sum of $\kappa_\ell *_u L$, cut off at the start of the run. If $\nabla L$ is $M$-Lipschitz, a bent path changes the velocity by at most $M\sum_j (1-\beta)\beta^j\delta_j$, where $\delta_j$ is the distance of $x_{k-j}$ from the straight line. Mid-flight on the loss of Fig. 1, $(1-\beta)v = 2.419$ against a predicted $2.434$, while the raw gradient there is $1.653$.
 
 The assumptions of part 2 are a model. Directions are not balanced at every point, and the step length $s = \eta\,\lVert(1-\beta)v\rVert$ changes during a run, so
@@ -389,37 +391,82 @@ Weight decay can change this ranking, so on ResNet-18 we tuned it as well, on th
 
 The code is in `experiments/ball.py`, `experiments/mlp.py` and `experiments/bench.py`, with the results in `experiments/bench_results.json`.
 
-## Exact statements in low dimensions
+## Exact statements in any dimension
 
 <Gist>
-- The blur is a low-pass filter, and in 1D and 2D its transfer function is explicit.
-- In 1D this gives the exact $\ell$ at which the ripple wells vanish.
-- In 2D the filter is weaker, because most balls cross a ripple at an angle.
+- The symmetric blur is a low-pass filter, and its transfer function is explicit in every dimension $d$.
+- It reduces the whole question to one direction, so the exact ripple threshold holds in any $d$.
+- The more dimensions, the weaker the blur along any one direction: never stronger than a 1D blur of length $\ell/\sqrt d$.
 </Gist>
 
-### 1D: ripples vanish above a threshold
+### The blur as a filter
 
 <Gist>
-- A ripple $\cos\omega x$ shrinks by $1/(1+\omega^2\ell^2)$. A bowl and a slope keep their shape.
-- So on a bowl with ripples the wells vanish once $\ell$ passes a threshold.
+- A ripple $\cos(\xi\cdot x)$ keeps its shape and shrinks by a factor $\varphi_d(\lVert\xi\rVert\ell)$. A bowl and a slope keep their shape.
+- $\varphi_d$ is the 1D factor $1/(1+a^2t^2)$ averaged over the angle at which balls cross the ripple.
+- In $d$ dimensions most balls cross at a near right angle, so the ripple survives.
+</Gist>
+
+<Where items={{ '\\xi': 'wave vector of a ripple, $\\omega = \\lVert\\xi\\rVert$', 't': 'cosine of the angle between the ball\'s direction $u$ and $\\xi$', '\\varphi_d': 'transfer function of the blur in $d$ dimensions' }} />
+
+<Theorem kind="Proposition" n="5" title="The blur as a filter in any dimension">
+
+Let $d \ge 1$, $\ell > 0$ and $k_\ell$ the kernel of Proposition 4.
+
+1. For every $\xi \in \mathbb R^d$, $k_\ell * \cos(\xi\cdot x) = \varphi_d(\lVert\xi\rVert\ell)\,\cos(\xi\cdot x)$, where
+
+$$
+\varphi_d(a) = \mathbb E\Big[\frac{1}{1 + a^2 t^2}\Big],
+\qquad t = u_1,\ u \text{ uniform on } S^{d-1}.
+$$
+
+2. In particular
+
+$$
+\varphi_1(a) = \frac{1}{1+a^2}, \qquad
+\varphi_2(a) = \frac{1}{\sqrt{1+a^2}}, \qquad
+\varphi_3(a) = \frac{\arctan a}{a}.
+$$
+
+3. For every $d$ and $a$, $\varphi_d(a) \ge 1/(1 + a^2/d)$.
+
+4. For all $x$ and $b \in \mathbb R^d$, $k_\ell * (c_0 + b\cdot x) = c_0 + b\cdot x$ and $k_\ell * \lVert x\rVert^2 = \lVert x\rVert^2 + 2\ell^2$.
+
+</Theorem>
+<Proof>
+1. By the proof of Proposition 4, $k_\ell * f = \mathbb E_u[\kappa_\ell *_u f]$ with $u$ uniform on the sphere, so it is enough to blur $e^{i\xi\cdot x}$ along one direction $u$:
+
+$$
+\int_0^\infty \frac{e^{-r/\ell}}{\ell}\,e^{i\xi\cdot(x - ru)}\,dr
+= \frac{e^{i\xi\cdot x}}{1 + i\ell\,\xi\cdot u} .
+$$
+
+The directions $u$ and $-u$ are equally likely, and $\tfrac12\big(\tfrac{1}{1+iz} + \tfrac{1}{1-iz}\big) = \tfrac{1}{1+z^2}$. So $k_\ell * e^{i\xi\cdot x} = e^{i\xi\cdot x}\,\mathbb E_u[1/(1 + \ell^2(\xi\cdot u)^2)]$. By rotation invariance $\xi\cdot u$ has the law of $\lVert\xi\rVert u_1$, which gives $\varphi_d(\lVert\xi\rVert\ell)$. The factor is real, so the real part gives the claim.
+
+2. For $d = 1$, $t = \pm 1$. For $d = 2$, $t = \cos\theta$ with $\theta$ uniform, and $\frac{1}{2\pi}\int_0^{2\pi}\frac{d\theta}{1 + a^2\cos^2\theta} = \frac{1}{\sqrt{1+a^2}}$. For $d = 3$, $t$ is uniform on $[-1, 1]$ (Archimedes), and $\frac12\int_{-1}^{1}\frac{dt}{1+a^2t^2} = \frac{\arctan a}{a}$.
+
+3. The map $s \mapsto 1/(1 + a^2 s)$ is convex, and $\mathbb E[t^2] = 1/d$ because the $d$ coordinates of $u$ have the same law and $\sum_i u_i^2 = 1$. Jensen's inequality gives the bound.
+
+4. The kernel is a probability density, even under $y \mapsto -y$, and $\int k_\ell(y)\lVert y\rVert^2 dy = \int_0^\infty r^2 e^{-r/\ell}\,dr/\ell = 2\ell^2$ in polar coordinates. Expand $c_0 + b\cdot(x - y)$ and $\lVert x - y\rVert^2$ under the integral.
+</Proof>
+
+<Glance of="plane" />
+
+Part 3 says that the isotropic blur of length $\ell$ damps a fixed direction no more than a 1D blur of length $\ell/\sqrt d$ would, and short ripples it damps much less. For $d = 2$ the egg crate of Fig. 5 has $\lVert\xi\rVert = 6$, and at $\ell = 0.4$ its amplitude falls to $0.38$, against $0.15$ for the 1D kernel. For a network with a million weights the factor is close to 1 for any reasonable $\ell$. The reason is geometric: a ball that moves in a random direction of a high-dimensional space crosses a given ripple at almost a right angle and sees almost no wave.
+
+That is why the uniform-direction model of Proposition 4 part 2 is the weak side of the picture in high dimensions, and part 1 is the strong one. A real ball does not move in random directions. It moves along the descent direction, and along that direction it feels the full one-sided blur of length $\ell$, whatever $d$ is. A ripple crossed head-on shrinks by $1/\sqrt{1+\omega^2\ell^2}$, the modulus of the one-sided factor in the proof of part 1, so the ripples along the path are the ones that get flattened.
+
+### Ripples vanish above a threshold
+
+<Gist>
+- On a bowl with ripples the wells vanish once $\ell$ passes a threshold, in any dimension.
+- The threshold depends on $d$ only through $\varphi_d$.
 - In Fig. 1 the last ripple well is gone at $\ell = 0.32$.
 </Gist>
 
-<Theorem kind="Proposition" n="5" title="Ripples and their threshold">
+<Theorem kind="Proposition" n="6" title="Ripples and their threshold">
 
-Let $d = 1$ and $\ell > 0$.
-
-1. For all real $\omega$, $a$, $b$:
-
-$$
-\begin{aligned}
-k_\ell * \cos(\omega x) &= \frac{\cos(\omega x)}{1+\omega^2\ell^2}, \\
-k_\ell * x^2 &= x^2 + 2\ell^2, \\
-k_\ell * (a + bx) &= a + bx .
-\end{aligned}
-$$
-
-2. Let $L = \tfrac c2 x^2 + A(1-\cos\omega x)$ with $c, A, \omega > 0$, and $B = A\omega^2/(1+\omega^2\ell^2)$. Then $L_\ell$ is convex if and only if $B \le c$, and $x = 0$ is its only critical point if and only if $B < c/\mu$, where
+Let $L(x) = \tfrac c2 \lVert x\rVert^2 + A\big(1-\cos(\omega\,e\cdot x)\big)$ on $\mathbb R^d$ with $c, A, \omega > 0$ and $\lVert e\rVert = 1$, and let $B = A\omega^2\varphi_d(\omega\ell)$. Then $L_\ell = k_\ell * L$ is convex if and only if $B \le c$, and $x = 0$ is its only critical point if and only if $B < c/\mu$, where
 
 $$
 \mu = \max_{t > 0}\Big(-\frac{\sin t}{t}\Big) = 0.2172\ldots,
@@ -428,60 +475,16 @@ $$
 
 </Theorem>
 <Proof>
-1. The kernel is even with total mass 1, so $\int k_\ell\,r\,dr = 0$, and $\int k_\ell\,r^2\,dr = \int_0^\infty r^2 e^{-r/\ell}\,dr/\ell = 2\ell^2$. Expanding $a + b(x - r)$ and $(x-r)^2$ under the integral gives the last two identities. For the ripple, $k_\ell * e^{i\omega x} = e^{i\omega x}\int k_\ell(r)\,e^{-i\omega r}\,dr$, and
+By Proposition 5, $L_\ell(x) = \tfrac c2\lVert x\rVert^2 - (B/\omega^2)\cos(\omega\,e\cdot x)$ plus a constant. Its Hessian is $c\,I + B\cos(\omega\,e\cdot x)\,e e^\top$, with eigenvalues $c$ (only if $d \ge 2$) and $c + B\cos(\omega\,e\cdot x)$, whose minimum over $x$ is $c - B$. That proves the first claim.
 
-$$
-\int_{-\infty}^{\infty} \frac{e^{-\lvert r\rvert/\ell}}{2\ell}\,e^{-i\omega r}\,dr
-= \frac12\Big(\frac{1}{1 + i\omega\ell} + \frac{1}{1 - i\omega\ell}\Big)
-= \frac{1}{1 + \omega^2\ell^2}.
-$$
-
-The factor is real, so the real part gives the first identity.
-
-2. By part 1, $L_\ell = \tfrac c2 x^2 - (B/\omega^2)\cos\omega x$ plus a constant. Its second derivative $c + B\cos\omega x$ has minimum $c - B$. Its first derivative $c\,x + (B/\omega)\sin\omega x$ is odd, and with $t = \omega x > 0$ it vanishes when $c/B = -\sin t/t$. The right side is continuous, tends to 0 at infinity and has maximum $\mu$, at the first positive root of $\tan t = t$. So it takes exactly the values in $(0, \mu]$, and a second critical point exists exactly when $c/B \le \mu$.
+A critical point solves $c\,x + (B/\omega)\sin(\omega\,e\cdot x)\,e = 0$, so $x = \tau e$ for a real $\tau$, and $c\,\tau + (B/\omega)\sin(\omega\tau) = 0$. This is odd in $\tau$, and with $t = \omega\tau > 0$ it reads $c/B = -\sin t/t$. The right side is continuous, tends to 0 at infinity and has maximum $\mu$, at the first positive root of $\tan t = t$. Its positive values are exactly $(0, \mu]$, and $c/B > 0$ because $\varphi_d > 0$, so a critical point other than 0 exists exactly when $c/B \le \mu$.
 </Proof>
 
 <Glance of="ripples" />
 
-The loss of Fig. 1 has $c = 1$, $A = 0.5$ and $\omega = 10$. Its blurred copy is convex for $\ell \ge 0.7$, and the last ripple well is gone already at $\ell = 0.32$, where $B = 4.45 < 4.60$.
+The loss of Fig. 1 has $d = 1$, $c = 1$, $A = 0.5$ and $\omega = 10$. Its blurred copy is convex for $\ell \ge 0.7$, and the last ripple well is gone already at $\ell = 0.32$, where $B = 4.45 < 4.60$. The same ripple in a space of $d$ dimensions needs, by Proposition 5 part 3, a blur at least $\sqrt d$ times longer if balls cross it from all directions.
 
-For a single well we have only a scaling heuristic. A well of depth $d$ and width $w$ on a background slope $p$ is spread over a width $\ell \gg w$, and its walls flatten to about $dw/\ell^2$. It disappears when they are no steeper than the background, at $\ell^\star \sim \sqrt{dw/p}$. So narrow wells go first, and depth helps only through a square root. In Fig. 4 the two medium wells are equal, and the one on the steeper part of the bowl goes first.
-
-### 2D: the blur averages over all directions
-
-<Gist>
-- In the plane the kernel is radial with a mild singularity at the centre.
-- It damps a plane ripple by $1/\sqrt{1+\lVert\xi\rVert^2\ell^2}$.
-- That is less than in 1D, because most balls cross the ripple at an angle and see a longer wave.
-</Gist>
-
-<Theorem kind="Proposition" n="6" title="Isotropic kernel in the plane">
-
-For $d = 2$ the kernel of Proposition 4 is the probability density
-
-$$
-K_\ell(x) = \frac{e^{-\lVert x\rVert/\ell}}{2\pi\,\ell\,\lVert x\rVert},
-\qquad
-\int_{\mathbb R^2} K_\ell(x)\,e^{-i\xi\cdot x}\,dx = \frac{1}{\sqrt{1 + \lVert\xi\rVert^2\ell^2}} .
-$$
-
-So $K_\ell * \cos(\xi\cdot x) = \cos(\xi\cdot x)/\sqrt{1 + \lVert\xi\rVert^2\ell^2}$ for every $\xi \in \mathbb{R}^2$.
-
-</Theorem>
-<Proof>
-$K_\ell \ge 0$, and in polar coordinates $\int K_\ell = \int_0^\infty e^{-r/\ell}\,dr/\ell = 1$. The integral of $e^{-i\xi\cdot x}$ over the circle of radius $r$ is $2\pi r J_0(\lVert\xi\rVert r)$, with $J_0$ the Bessel function, so the transform is
-
-$$
-\frac1\ell\int_0^\infty e^{-r/\ell} J_0(\lVert\xi\rVert r)\,dr
-= \frac1\ell\cdot\frac{1}{\sqrt{1/\ell^2 + \lVert\xi\rVert^2}},
-$$
-
-by the Laplace transform $\int_0^\infty e^{-ar}J_0(br)\,dr = (a^2+b^2)^{-1/2}$. The transform is real and even, which gives the last claim.
-</Proof>
-
-<Glance of="plane" />
-
-The egg crate of Fig. 5 has $\lVert\xi\rVert = 6$. At $\ell = 0.4$ its amplitude falls by the factor $1/\sqrt{1 + 2.4^2} = 0.38$ in 2D, against $0.15$ for the 1D kernel.
+For a single well we have only a scaling heuristic. A well of depth $d_w$ and width $w$ on a background slope $p$ is spread over a width $\ell \gg w$, and its walls flatten to about $d_w w/\ell^2$. It disappears when they are no steeper than the background, at $\ell^\star \sim \sqrt{d_w w/p}$. So narrow wells go first, and depth helps only through a square root. In Fig. 4 the two medium wells are equal, and the one on the steeper part of the bowl goes first.
 
 ## Building new optimizers from the picture
 
@@ -495,13 +498,13 @@ Fig. 10 has one clear pattern: the blur schedule does well on convolutional netw
 
 <Theorem kind="Proposition" n="7" title="Blur per block">
 
-1. The schedule $x \leftarrow x - \ell(1-\beta)\,v/\lVert v\rVert$ moves block $b$ by $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$ per step. While the direction of $v_b$ is steady, block $b$ therefore sees the blur of Proposition 4 with length $\ell_b = \ell\,\lVert v_b\rVert/\lVert v\rVert$.
-2. The rule $x_b \leftarrow x_b - \ell(1-\beta)\lVert x_b\rVert\,u_b/\lVert u_b\rVert$, applied to each block, gives every block the length $\ell_b = \ell\lVert x_b\rVert$, the same fraction $\ell$ of its own size.
-3. Let $u_b = m_b/\sqrt{s_b}$ be Adam's direction, with $m_b$, $s_b$ the running means of $g_b$ and $g_b^2$ (no $\epsilon$ and no weight decay). Rescale one block, $\tilde L(x) = L(x_1, \dots, c\,x_b, \dots, x_B)$ with $c > 0$, and start from $\tilde x_b = x_b/c$. Then the rule of part 2 on $\tilde L$ gives $\tilde x_{k,b} = x_{k,b}/c$ at every step $k$, and the other blocks are unchanged.
+1. The schedule $x \leftarrow x - \ell(1-\beta)\,v/\lVert v\rVert$ moves block $b$ by $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$ per step. While the direction $v/\lVert v\rVert$ is steady, the path is blurred over a length $\approx \ell$, and the part of it in block $b$ has length $\ell_b \approx \ell\,\lVert v_b\rVert/\lVert v\rVert$.
+2. The rule $x_b \leftarrow x_b - \ell(1-\beta)\lVert x_b\rVert\,u_b/\lVert u_b\rVert$, applied to each block with $\beta$ the momentum of $u_b$, gives every block the length $\ell_b \approx \ell\lVert x_b\rVert$, the same fraction $\ell$ of its own size, while $u_b/\lVert u_b\rVert$ is steady and $\lVert x_b\rVert$ changes little over the memory $1/(1-\beta)$.
+3. Let $u_b = m_b/\sqrt{s_b}$ be Adam's direction, with $m_b$, $s_b$ the running means of $g_b$ and $g_b^2$ (no $\epsilon$ and no weight decay). Rescale one block, $\tilde L(x) = L(x_1, \dots, c\,x_b, \dots, x_B)$ with $c > 0$, and start from $\tilde x_b = x_b/c$. Then the rule of part 2 on $\tilde L$, with the same $\ell$ schedule and $u_b \ne 0$, gives $\tilde x_{k,b} = x_{k,b}/c$ at every step $k$, and the other blocks are unchanged.
 
 </Theorem>
 <Proof>
-Part 1: the step of block $b$ is $\ell(1-\beta)\,v_b/\lVert v\rVert$, of length $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$. Proposition 4 turns a step of length $s$ along a steady direction into a blur of length $s/(1-\beta)$. Part 2 is the same computation with step length $\ell(1-\beta)\lVert x_b\rVert$. Part 3 by induction on $k$: if $\tilde x_k$ and $x_k$ match as stated, then $\nabla_{\tilde x_b}\tilde L = c\,\nabla_{x_b}L$ and the other gradients agree. So $\tilde m_b = c\,m_b$ and $\sqrt{\tilde s_b} = c\sqrt{s_b}$, and $u_b$ is unchanged. The step length $\ell(1-\beta)\lVert\tilde x_b\rVert$ is $1/c$ times the original, so $\tilde x_{k+1,b} = x_{k+1,b}/c$. The other blocks see the same gradients and the same steps.
+Part 1: the step of block $b$ is $\ell(1-\beta)\,v_b/\lVert v\rVert$, of length $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$. Proposition 4 turns a step of length $s$ along a steady direction into a blur of length $s/(-\ln\beta) \approx s/(1-\beta)$. Part 2 is the same computation with step length $\ell(1-\beta)\lVert x_b\rVert$. Part 3 by induction on $k$, with the hypothesis that $\tilde x_{j,b} = x_{j,b}/c$ and $\tilde x_{j,i} = x_{j,i}$ for $i \ne b$ and all $j \le k$. It holds at $k = 0$, and $m_0 = s_0 = 0$. At every $j \le k$, $\nabla_{\tilde x_b}\tilde L = c\,\nabla_{x_b}L$ and the other gradients agree. So $\tilde m_b = c\,m_b$ and $\tilde s_b = c^2 s_b$ after step $k$, and $u_b$ is unchanged; a bias correction multiplies both by scalars that cancel in $u_b/\lVert u_b\rVert$. The step length $\ell(1-\beta)\lVert\tilde x_b\rVert$ is $1/c$ times the original, so $\tilde x_{k+1,b} = x_{k+1,b}/c$. The other blocks see the same gradients and the same steps.
 </Proof>
 
 <Glance of="blocks" />
@@ -512,7 +515,7 @@ So the method follows from the picture: Adam's direction, one relative blur per 
 
 <TransFig />
 
-With the plain cosine schedule, the per-tensor blur beats AdamW on the ViT, 82.17 against 81.69, and higher on every seed, but it is far behind on char-GPT (1.583 against 1.535). The picture suggests a fix. Coarse-to-fine needs time at the coarse end, and a blurred loss allows large steps there: blurring a ripple of frequency $\omega$ lowers its curvature from $A\omega^2$ to at most $A/\ell^2$. We tried two schedule shapes and gave each to AdamW too. Squaring the cosine makes steps shrink sooner, and it hurt both methods. Holding the peak for half the run, then a cosine tail, helped both, and the blur schedule most. On the ViT it reaches 83.10 ± 0.18 against 82.57 ± 0.53 for AdamW on the same schedule. On char-GPT it improves from 1.583 to 1.542 and ties AdamW's hold (1.540), while plain AdamW stays best at 1.535. Two variants failed: the per-tensor rule without Adam's direction did not train (33% on the ViT), and the shared schedule stays behind on both tasks. The three rounds cost about $9 on Modal.
+With the plain cosine schedule, the per-tensor blur beats AdamW on the ViT, 82.17 against 81.69, and higher on every seed, but it is far behind on char-GPT (1.583 against 1.535). The picture suggests a fix. Coarse-to-fine needs time at the coarse end, and a blurred loss allows large steps there: blurring a ripple of frequency $\omega$ along the path lowers its curvature from $A\omega^2$ to at most $A\omega/\ell$. We tried two schedule shapes and gave each to AdamW too. Squaring the cosine makes steps shrink sooner, and it hurt both methods. Holding the peak for half the run, then a cosine tail, helped both, and the blur schedule most. On the ViT it reaches 83.10 ± 0.18 against 82.57 ± 0.53 for AdamW on the same schedule. On char-GPT it improves from 1.583 to 1.542 and ties AdamW's hold (1.540), while plain AdamW stays best at 1.535. Two variants failed: the per-tensor rule without Adam's direction did not train (33% on the ViT), and the shared schedule stays behind on both tasks. The three rounds cost about $9 on Modal.
 
 ## Conclusion and next steps
 
@@ -526,7 +529,7 @@ With the plain cosine schedule, the per-tensor blur beats AdamW on the ViT, 82.1
 
 Gradient descent follows the normals of the loss. Every other optimizer follows the normals of some other surface, and we can rebuild that surface from its steps. For momentum the surface is the loss blurred over the distance the ball travels while it remembers, and the blur shrinks as the run slows, so training goes from coarse to fine. This geometric picture is more than a description. It told us to set the blur directly, which matches tuned SGD with momentum on convolutional networks. It told us why one shared blur fails on transformers, and its fix, one relative blur per tensor with the coarse phase held longer, beats AdamW on a small ViT and ties it on char-GPT.
 
-The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on five small tasks with three seeds each. On ResNet-18 it ties SGD with momentum once weight decay is tuned for both. Whether it keeps needing less decay, and whether the per-tensor blur keeps its lead over AdamW on larger transformers and longer runs, are the next experiments.
+The theory here is deterministic. Its statements hold in any dimension, but the single surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. Proposition 5 shows that in high dimensions this symmetric blur is weak along any one direction, never stronger than a 1D blur of length $\ell/\sqrt d$. A real ball crosses each point from very few directions, so the one-sided blur along the path, exact by Proposition 4 part 1, is the one that matters. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on five small tasks with three seeds each. On ResNet-18 it ties SGD with momentum once weight decay is tuned for both. Whether it keeps needing less decay, and whether the per-tensor blur keeps its lead over AdamW on larger transformers and longer runs, are the next experiments.
 
 [^hess]: Y. Zhang, C. Chen, T. Ding, Z. Li, R. Sun, Z.-Q. Luo, [Why Transformers Need Adam: A Hessian Perspective](https://arxiv.org/abs/2402.16788), NeurIPS 2024.
 [^lamb]: Y. You, J. Li, S. Reddi, J. Hseu, S. Kumar, S. Bhojanapalli, X. Song, J. Demmel, K. Keutzer, C.-J. Hsieh, [Large Batch Optimization for Deep Learning: Training BERT in 76 minutes](https://arxiv.org/abs/1904.00962), ICLR 2020.
