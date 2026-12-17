@@ -7,11 +7,14 @@ One run = one task, one method, one tuned value, one seed:
 `val` trains on the training set minus a fixed held-out tenth and scores that tenth
 (used to pick the value); `test` trains on the full training set and scores the test
 set. Prints one JSON line. Tasks: mnist, fmnist, cifar_resnet, cifar_vit, chargpt.
-Methods: sgdm, adamw, sam, blur. modal_app.py runs the grid on Modal GPUs.
+Methods: sgdm, adamw, sam, blur, blur_block, blur_adam. BENCH_WARMUP=0.05 adds a
+linear warmup over the first 5% of the run for every method. modal_app.py runs the
+grid on Modal GPUs.
 """
 
 import json
 import math
+import os
 import sys
 import time
 import urllib.request
@@ -23,7 +26,8 @@ import torch.nn.functional as F
 
 DATA = Path("/data") if Path("/data").exists() else Path("data")
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
-SCALE = float(__import__("os").environ.get("BENCH_SCALE", "1"))  # < 1: smoke test
+SCALE = float(os.environ.get("BENCH_SCALE", "1"))  # < 1: smoke test
+WARMUP = float(os.environ.get("BENCH_WARMUP", "0"))  # fraction of the run
 
 
 # ----------------------------------------------------------------------------------------
@@ -56,6 +60,51 @@ class Blur(torch.optim.Optimizer):
         k = g0["ell"] * (1 - g0["beta"]) / norm
         for p, v in zip(ps, vs):
             p.sub_(k * v)
+
+
+class BlockBlur(torch.optim.Optimizer):
+    """Blur schedule with one blur length per parameter tensor, relative to its scale.
+
+    Each tensor (block) b moves the same relative distance per step:
+        u_b = v_b                       (adam=False: momentum of the gradient)
+        u_b = m_b / (sqrt(s_b) + eps)   (adam=True: Adam's preconditioned momentum)
+        u_b <- u_b + wd * p_b           (decoupled decay, inside the normalization)
+        p_b <- p_b - ell (1 - beta) rho_b sqrt(n_b) u_b / ||u_b||,
+    with rho_b = max(rms(p_b), RHO_MIN). The loss is then blurred with a product kernel,
+    one length ell * rho_b per block, instead of one length for all parameters.
+    """
+
+    RHO_MIN = 1e-2
+
+    def __init__(self, params, ell, beta=0.9, beta2=0.999, wd=0.0, adam=False):
+        super().__init__(params, dict(ell=ell, beta=beta, beta2=beta2, wd=wd))
+        self.adam, self.t = adam, 0
+
+    @torch.no_grad()
+    def step(self):
+        self.t += 1
+        for g in self.param_groups:
+            b1, b2 = g["beta"], g["beta2"]
+            for p in g["params"]:
+                if p.grad is None:
+                    continue
+                st = self.state[p]
+                if "v" not in st:
+                    st["v"] = torch.zeros_like(p)
+                    if self.adam:
+                        st["s"] = torch.zeros_like(p)
+                st["v"].mul_(b1).add_(p.grad, alpha=1 - b1)
+                if self.adam:
+                    st["s"].mul_(b2).addcmul_(p.grad, p.grad, value=1 - b2)
+                    s_hat = st["s"] / (1 - b2**self.t)
+                    u = st["v"] / (s_hat.sqrt() + 1e-8)
+                else:
+                    u = st["v"].clone()
+                u.add_(p, alpha=g["wd"])
+                n = p.numel()
+                rho = max(float(p.norm()) / math.sqrt(n), self.RHO_MIN)
+                norm = float(u.norm()) + 1e-12
+                p.sub_(u, alpha=g["ell"] * (1 - b1) * rho * math.sqrt(n) / norm)
 
 
 class SAM:
@@ -232,12 +281,18 @@ def make_opt(method, params, value, wd, total):
         return torch.optim.AdamW(params, lr=value, weight_decay=0.05), value
     if method == "blur":
         return Blur(params, ell=value, beta=0.9, wd=wd), value
+    if method in ("blur_block", "blur_adam"):
+        # same decoupled decay as AdamW, applied inside the per-block normalization
+        opt = BlockBlur(params, ell=value, wd=0.05, adam=method == "blur_adam")
+        return opt, value
     base = torch.optim.SGD(params, lr=value, momentum=0.9, weight_decay=wd)
     return base, value
 
 
 def set_rate(opt, value, frac):
     c = 0.5 * (1 + math.cos(math.pi * frac))
+    if WARMUP > 0 and frac < WARMUP:
+        c *= frac / WARMUP  # linear warmup, the same for every method
     for g in opt.param_groups:
         g["ell" if "ell" in g else "lr"] = value * c
 

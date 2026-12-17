@@ -39,6 +39,11 @@ GRIDS = {
     "chargpt": {"sgdm": GPT_SGD, "sam": GPT_SGD,
                 "adamw": [1e-4, 3e-4, 1e-3, 3e-3], "blur": [0.5, 1, 2, 4]},
 }  # fmt: skip
+# Transformer round 2: every method with a 5% linear warmup; blur with one relative
+# length per tensor, without (blur_block) and with (blur_adam) Adam's preconditioner.
+REL = [0.03, 0.1, 0.3, 1.0]
+for _t in ("cifar_vit", "chargpt"):
+    GRIDS[_t].update(blur_block=REL, blur_adam=REL)
 SEEDS = [1, 2, 3]
 HIGHER_IS_BETTER = {"chargpt": False}
 
@@ -46,14 +51,19 @@ HIGHER_IS_BETTER = {"chargpt": False}
 @app.function(
     image=image, gpu="L40S", timeout=3 * 3600, volumes={"/data": vol}, max_containers=8
 )
-def run_one(task: str, method: str, value: float, seed: int, split: str) -> dict:
+def run_one(
+    task: str, method: str, value: float, seed: int, split: str, warmup: float = 0.0
+) -> dict:
     import sys
 
     sys.path.insert(0, "/root")
     import bench
 
+    bench.WARMUP = warmup  # set per call: containers are reused
     out = bench.run(task, method, value, seed, split)
-    with open(f"/data/{split}.jsonl", "a") as f:
+    out["warmup"] = warmup
+    tag = "_w" if warmup else ""
+    with open(f"/data/{split}{tag}.jsonl", "a") as f:
         f.write(json.dumps(out) + "\n")
     vol.commit()
     return out
@@ -78,26 +88,39 @@ def best_values(rows):
 
 
 @app.local_entrypoint()
-def main(stage: str = "val", tasks: str = "mnist,fmnist"):
+def main(
+    stage: str = "val",
+    tasks: str = "mnist,fmnist",
+    methods: str = "",
+    warmup: float = 0.0,
+):
+    """methods: comma list to restrict the grid; warmup > 0 writes <stage>_w.jsonl."""
     res = Path(__file__).with_name("results")
+    tag = "_w" if warmup else ""
+    keep = set(methods.split(",")) if methods else None
     res.mkdir(exist_ok=True)
     jobs = []
     for task in tasks.split(","):
         if stage == "val":
             done = set()
-            if (res / "val.jsonl").exists():
-                for l in (res / "val.jsonl").read_text().splitlines():
+            if (res / f"val{tag}.jsonl").exists():
+                for l in (res / f"val{tag}.jsonl").read_text().splitlines():
                     r = json.loads(l)
                     done.add((r["task"], r["method"], r["value"]))
             for method, values in GRIDS[task].items():
-                jobs += [(task, method, v, 0, "val") for v in values
+                if keep and method not in keep:
+                    continue
+                jobs += [(task, method, v, 0, "val", warmup) for v in values
                          if (task, method, v) not in done]  # fmt: skip
         else:
-            rows = [json.loads(l) for l in (res / "val.jsonl").read_text().splitlines()]
+            text = (res / f"val{tag}.jsonl").read_text()
+            rows = [json.loads(l) for l in text.splitlines()]
             best = best_values([r for r in rows if r["task"] == task])
             for (t, method), v in best.items():
-                jobs += [(t, method, v, s, "test") for s in SEEDS]
-    with open(res / f"{stage}.jsonl", "a") as f:
+                if keep and method not in keep:
+                    continue
+                jobs += [(t, method, v, s, "test", warmup) for s in SEEDS]
+    with open(res / f"{stage}{tag}.jsonl", "a") as f:
         for out in run_one.starmap(jobs, return_exceptions=True):
             if isinstance(out, dict):
                 f.write(json.dumps(out) + "\n")
