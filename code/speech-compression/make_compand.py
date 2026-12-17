@@ -6,6 +6,8 @@ Variants at 16, 12 and 8 kbps, at 8 and 16 kHz (mean of the four test speakers):
     bins            the MDCT-domain LPC coder as in the post (uniform Gaussian levels)
     bins + ear      the same bitstream size; μ-law levels (μ = 16), bark = 1, mask = 0.5
     pulses          the sparse-pulse coder as on the listening boards
+    pulses-mulaw    the same with μ-law amplitude levels (μ = 2)
+    pulses-ear      the pulse search weighted by the masking curve instead of E^(-1/2)
 
 Every output goes through the learned AMR-style post-filter and mastering v4. Scores:
 PESQ (PESQ-WB at 16 kHz) after the post-filter and after mastering, and DNSMOS OVRL of
@@ -37,6 +39,8 @@ VARIANTS = {  # name: (base coder, stage settings)
     "bins": ("bins", {}),
     "bins-ear": ("bins", EAR),
     "pulses": ("pulses", {}),
+    "pulses-mulaw": ("pulses", {"compand": 2.0}),
+    "pulses-ear": ("pulses", {"mask": 0.5, "weight": 0.0}),
 }
 
 

@@ -1217,6 +1217,9 @@ class Pulses:
             w = E ** (-self.weight)
             if self.bark:  # less weight where the ear resolves less (high bins)
                 w = w * _bark_density(N, rate) ** self.bark
+            if self.mask:  # less weight under the masking curve of the peaks
+                M = _masking(E**2, N, rate)
+                w = w * (M / M.mean(1, keepdim=True)) ** (-self.mask / 2)
             w = w / w.mean(1, keepdim=True)
             Xw = X * w
             atoms, amp, support = self.pursuit(Xw, L * w, K)
