@@ -84,6 +84,7 @@ hybrid3 = hybrid.replace(
     ResidualCoder(lar, bits=3, subframes=4, gain_quant=GAIN5),
 )
 
+# region: vocoder
 vocoder = (
     PreEmphasis(0.9375)
     >> Frames(180)  # 22.5 ms at 8 kHz
@@ -93,6 +94,7 @@ vocoder = (
     >> Excitation()  # pulses or noise
     >> Sync(1)  # 1 bit: 54 bits = 2.4 kbps
 ).named("LPC vocoder")
+# endregion
 
 TABLE = [  # (codec, family)
     (mulaw, "waveform"),

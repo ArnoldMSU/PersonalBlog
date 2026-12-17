@@ -87,7 +87,7 @@ All codecs in this post are written in one small PyTorch framework, `codecflow`.
 
 Running a codec returns the decoded audio and a table of bits per stream. Every bitrate in this post is counted from that table. Here is a complete stage, 8-bit PCM:
 
-<RepoCode path="code/codecflow/codecflow/stages.py" lines="277-291" title="A whole stage: PCM" />
+<RepoCode path="code/codecflow/codecflow/stages.py" region="pcm" title="A whole stage: PCM" />
 
 Swapping one stage makes a new codec. `vocoder.replace(Excitation, Excitation("noise"))` turns the vocoder of the last section into a whisper.
 
@@ -198,7 +198,9 @@ The first is prediction. The next sample is close to the last one, so the coder 
 
 <CodecPipeline family="Waveform coder · ADPCM" data={audio.pipelines.waveform} caption="Fig. 5 — ADPCM. Press play on a stage to hear the signal at that point." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="51-53" title="ADPCM in the framework" />
+In code, the decoder is one step per 4-bit code. The encoder calls the same step after every sample, so its prediction is always the one the decoder has, and errors cannot pile up:
+
+<RepoCode path="code/codecflow/codecflow/stages.py" region="adpcm" title="ADPCM: the decoder step inside the encoder" />
 
 ### Adaptive quantization on wavelet bands
 
@@ -232,7 +234,6 @@ Fig. 7 shows the three on a band, and Fig. 8 lets you hear every band on its own
 
 <CodecPipeline family="Wavelet + adaptive quantizer" data={coders.wavelet.pipeline} caption="Fig. 8 — Four octave bands with 5, 4, 3 and 2 bits per sample, 24 kbps. Each band plays alone." />
 
-<RepoCode path="code/speech-compression/make_coders.py" lines="38-57" title="The wavelet codec: fixed or adaptive bits" />
 
 Fig. 8 fixes the bits of each band by hand. A frame where the voice is in the top band is then coded as badly as one where it is in the low band. The encoder already sends the RMS $\sigma_j$ of every band in every frame, so the decoder can work out the bits itself. Inside a fixed budget of $B$ bits per frame, each band gets
 
@@ -241,6 +242,10 @@ b_j = \operatorname{clip}\left(\operatorname{round}\left(\log_2 \sigma_j - \thet
 $$
 
 where $n_j$ is the number of samples of band $j$ in the frame and the threshold $\theta$ is found by bisection. This is reverse water-filling, the rule we derive for the transform coder below: one extra bit halves the step, so each bit goes where $\sigma_j$ is largest, and a band below the water level gets no bits and is replaced by noise at its RMS. The bitrate stays exactly fixed, and the allocation itself is free.
+
+The bisection takes every frame at once. The transform coder below uses the same function:
+
+<RepoCode path="code/codecflow/codecflow/stages.py" region="waterfill" title="Reverse water-filling by bisection" />
 
 <table>
   <thead><tr><th>Bitrate</th><th>Same bits in every band</th><th>Adaptive bits</th></tr></thead>
@@ -341,7 +346,9 @@ where $D_k$ is the distortion of coefficient $k$. The noise is white at level $\
 
 <CodecPipeline family="Transform coder · MDCT" data={audio.pipelines.transform} caption="Fig. 10 — The MDCT coder at 16 kbps. The quantized stage plays without noise fill, so you can hear the holes it covers." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="56-63" title="The MDCT codec" />
+The encoder in full: MDCT frames, band energies, bits from the energies alone, then each band quantized at its own scale:
+
+<RepoCode path="code/codecflow/codecflow/stages.py" region="mdct" title="MDCT coder: the encoder" />
 
 ### The vocal tract in the DCT domain
 
@@ -376,7 +383,9 @@ Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 
 
 <CodecPipeline family="Transform coder · DCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 12 — The LPC envelope applied in the MDCT domain, 16 kbps. Bits per bin follow the envelope and are not sent." />
 
-<RepoCode path="code/codecflow/codecflow/stages.py" lines="720-734" title="DCTLPC decoder: X = g · E · U, then the inverse MDCT" />
+The decoder gets the envelope from the 41 filter bits and recomputes the bits per bin from it, exactly as the encoder did. That is why the bit map costs nothing:
+
+<RepoCode path="code/codecflow/codecflow/stages.py" region="dctlpc-decoder" title="The decoder: X = g · E · U, then the inverse MDCT" />
 
 <Plot
   caption="Fig. 13 — Long-term spectrum of the speech and of the coding noise (input minus output) at 16 kbps, in dB below the speech peak, smoothed over frequency. Below 1 kHz the noise is about 16 dB under the speech, and about 10 dB at 1–2 kHz. Above 3 kHz most bins get no bits and are filled with noise, so the two curves meet."
@@ -433,7 +442,9 @@ Comparing with the source–filter recursion, the residual is the source times t
 
 <CodecPipeline family="Hybrid coder · LPC + coded residual" data={audio.pipelines.hybrid} caption="Fig. 14 — LPC with a closed-loop coded residual, 20.5 kbps." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="66-83" title="The hybrid codec" />
+Per subframe, the encoder tries a few gains, runs the decoder for each, and keeps the one whose output is closest to the input. This is analysis by synthesis:
+
+<RepoCode path="code/codecflow/codecflow/stages.py" region="abs" title="Analysis by synthesis: one trial of the decoder" />
 
 ## Parametric coders: send a description
 
@@ -448,7 +459,9 @@ A vocoder keeps the filter and throws the residual away. Per 22.5 ms frame it se
 
 <CodecPipeline family="Parametric coder · LPC vocoder" data={audio.pipelines.parametric} caption="Fig. 15 — The LPC vocoder at 2.4 kbps." />
 
-<RepoCode path="code/speech-compression/make_assets.py" lines="89-97" title="The vocoder" />
+The whole vocoder is one chain of stages, with the bits of each field:
+
+<RepoCode path="code/speech-compression/make_assets.py" region="vocoder" title="The LPC vocoder, 54 bits per frame" />
 
 Every word survives, but the voice sounds buzzy, because a real source is never only pulses or only noise. This is the floor for a hand-made source. CELP gets a better one from a codebook, and the neural codec from a network.
 

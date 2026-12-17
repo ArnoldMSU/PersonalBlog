@@ -25,6 +25,10 @@ def _midrise(u, bits, step):
     return (i + 0.5) * step
 
 
+def _gen(seed: int) -> torch.Generator:
+    return torch.Generator().manual_seed(seed)
+
+
 def _dot(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
@@ -54,18 +58,28 @@ def _overlap_add(frames: torch.Tensor, hop: int) -> torch.Tensor:
     return y
 
 
-def _bisect(level, cost, budget, max_bits, iters=40):
-    """Water level θ for bits = clip(round(level − θ), 0, max_bits) so that the cost of
-    the bits fits the budget; works on a batch of rows at once. Returns the bits.
-    """
-    lo = level.min(-1).values - max_bits - 1
+# region: waterfill
+def _bisect(level, cost, budget, bmax, n=40):
+    """b = clip(round(level − θ), 0, bmax) bits,
+    with the water level θ found by bisection,
+    so that cost(b) fits the budget. Works on
+    a batch of frames at once."""
+
+    def bits(th):
+        b = torch.round(level - th[..., None])
+        return b.clamp(0, bmax)
+
+    lo = level.min(-1).values - bmax - 1
     hi = level.max(-1).values + 1
-    for _ in range(iters):
+    for _ in range(n):
         th = (lo + hi) / 2
-        b = torch.round(level - th[..., None]).clamp(0, max_bits)
-        over = cost(b) > budget
-        lo, hi = torch.where(over, th, lo), torch.where(over, hi, th)
-    return torch.round(level - hi[..., None]).clamp(0, max_bits).long()
+        over = cost(bits(th)) > budget
+        lo = torch.where(over, th, lo)
+        hi = torch.where(over, hi, th)
+    return bits(hi).long()
+
+
+# endregion
 
 
 # --------------------------------------------------------------------------------------
@@ -274,6 +288,7 @@ class Sync(Stage):
 # --------------------------------------------------------------------------------------
 # Waveform coders
 # --------------------------------------------------------------------------------------
+# region: pcm
 class PCM(Stage):
     """Waveform coder: quantize every sample,
     e.g. with Uniform(8) or MuLaw(8)."""
@@ -289,6 +304,9 @@ class PCM(Stage):
 
     def synthesize(self, ctx: Context):
         ctx["frames"] = ctx["samples"]
+
+
+# endregion
 
 
 class ADPCM(Stage):
@@ -310,36 +328,50 @@ class ADPCM(Stage):
     def wire_bits(self, name, streams):
         return streams["codes"].shape[1] * self.bits
 
+    # region: adpcm
     @classmethod
-    def __run(cls, x=None, codes=None):
-        pred, idx = 0, 0
-        out_codes, out = [], []
-        n = len(x) if x is not None else len(codes)
-        for i in range(n):
+    def __step(cls, c, pred, idx):
+        """Decoder: a 4-bit code c moves the
+        prediction by ±(q + ½)·step/4 and
+        moves the step up or down its table."""
+        step = cls.STEPS[idx]
+        q = c & 7  # magnitude; bit 3 is the sign
+        diff = (2 * q + 1) * step // 8
+        pred += -diff if c & 8 else diff
+        pred = max(-32768, min(32767, pred))
+        idx = max(0, min(88, idx + cls.INDEX[q]))
+        return pred, idx
+
+    @classmethod
+    def __encode(cls, x):
+        pred, idx, codes = 0, 0, []
+        for s in x:
+            d = s - pred  # prediction error
+            c = 8 if d < 0 else 0
             step = cls.STEPS[idx]
-            if x is not None:
-                d = int(x[i]) - pred
-                c = 8 if d < 0 else 0
-                d = abs(d)
-                q = min(7, (4 * d) // step)
-                c |= q
-            else:
-                c = int(codes[i])
-            q = c & 7
-            diff = ((2 * q + 1) * step) // 8
-            pred = pred - diff if c & 8 else pred + diff
-            pred = max(-32768, min(32767, pred))
-            idx = max(0, min(88, idx + cls.INDEX[q]))
-            out_codes.append(c), out.append(pred)
-        return tensor(out_codes), tensor(out) / 32768.0
+            c |= min(7, 4 * abs(d) // step)
+            # closed loop: follow the decoder
+            pred, idx = cls.__step(c, pred, idx)
+            codes.append(c)
+        return codes
+
+    # endregion
+
+    @classmethod
+    def __decode(cls, codes):
+        pred, idx, out = 0, 0, []
+        for c in codes:
+            pred, idx = cls.__step(c, pred, idx)
+            out.append(pred)
+        return out
 
     def analyze(self, ctx: Context):
         x = torch.round(ctx["frames"].reshape(-1).clamp(-1, 1) * 32767)
-        codes, _ = self.__run(x=x.long().tolist())
-        ctx["codes"] = codes.reshape(ctx["frames"].shape)
+        codes = self.__encode(x.long().tolist())
+        ctx["codes"] = tensor(codes).reshape(ctx["frames"].shape)
 
     def synthesize(self, ctx: Context):
-        _, y = self.__run(codes=ctx["codes"].reshape(-1).long().tolist())
+        y = tensor(self.__decode(ctx["codes"].reshape(-1).long().tolist())) / 32768.0
         ctx["frames"] = y.reshape(ctx["codes"].shape)
 
 
@@ -422,6 +454,30 @@ class ResidualCoder(Stage):
         bi = min(range(len(self.BETAS)), key=lambda i: abs(self.BETAS[i] - beta))
         return T, self.BETAS[bi]
 
+    # region: abs
+    def __trial(self, seg, a, h0, past, T, b, g):
+        """Run the decoder over one subframe
+        with gain g; return its squared error
+        and the decoder's state."""
+        h, ex = list(h0), list(past)
+        codes, err = [], 0.0
+        for x in seg:
+            # pitch copy + vocal tract prediction
+            p = b * ex[-T] if T else 0.0
+            lp = _dot(a, h)
+            c = self.__nearest((x - lp - p) / g)
+            e = p + g * self.__levels[c]
+            h = [lp + e] + h[:-1]  # decoded
+            ex.append(e), codes.append(c)
+            err += (x - h[0]) ** 2
+        return err, h, ex, codes
+
+    # endregion
+
+    def __nearest(self, u):
+        levels = self.__levels
+        return min(range(len(levels)), key=lambda i: abs(levels[i] - u))
+
     def analyze(self, ctx: Context):
         # the loop runs on Python floats: one sample at a time, closed over the decoder
         frames = ctx["frames"].tolist()
@@ -434,7 +490,6 @@ class ResidualCoder(Stage):
         hist = [0.0] * order  # decoded output, newest first
         past = [0.0] * (self.LAG_MIN + 2**self.LAG_BITS + m)  # decoded excitation
         out = {"codes": [], "sub_gain": [], "lag": [], "beta": [], "_exc": []}
-        levels = self.__levels
         for f, a in zip(frames, A):
             row = {key: [] for key in out}
             for s in range(self.subframes):
@@ -454,16 +509,7 @@ class ResidualCoder(Stage):
                     g0 = math.sqrt(sum((t - b_ * u) ** 2 for t, u in zip(target, v)) / m)
                     for mult in (0.25, 0.4, 0.6, 0.85, 1.2, 1.7, 2.4, 3.4, 4.8, 6.8, 9.6):
                         g = self.__qg((g0 + 1e-6) * mult)
-                        h, ex, cs, err = list(hist), list(past), [], 0.0
-                        for x in seg:
-                            p_ltp = b_ * ex[-T_] if T_ else 0.0
-                            lp = _dot(a, h)
-                            u = (x - lp - p_ltp) / g
-                            c = min(range(len(levels)), key=lambda i: abs(levels[i] - u))
-                            e = p_ltp + g * levels[c]
-                            h = [lp + e] + h[:-1]
-                            ex.append(e), cs.append(c)
-                            err += (x - h[0]) ** 2
+                        err, h, ex, cs = self.__trial(seg, a, hist, past, T_, b_, g)
                         if best is None or err < best[0]:
                             best = (err, g, h, ex, cs, T_, b_)
                 _, g, hist, ex, cs, T, beta = best
@@ -541,6 +587,7 @@ class MDCTCoder(Stage):
             160,
         ]
         self.edges = [int(e * hop / 160) for e in edges]
+        self.spans = list(zip(self.edges, self.edges[1:]))
 
     def params(self):
         return [
@@ -576,25 +623,40 @@ class MDCTCoder(Stage):
             1,
         )
 
+    # region: mdct
+    @staticmethod
+    def __q(u, b):
+        """b bits, uniform on ±3 band RMS."""
+        b = b.to(DTYPE)
+        step, top = 6.0 / 2**b, 2 ** (b - 1)
+        v = torch.round(u / step)
+        v = torch.clamp(v, -top, top - 1)
+        return torch.where(b > 0, v * step, 0.0)
+
     def analyze(self, ctx: Context):
         x, N = ctx["signal"], self.hop
         win, C = self.mdct_mats()
-        count = math.ceil(len(x) / N) + 1
-        xp = F.pad(x, (N, count * N - len(x)))
-        X = (xp.unfold(0, 2 * N, N)[:count] * win) @ C.T  # all frames at once
-        e_db = torch.round(20 * torch.log10(self.__bands(X) + 1e-9) / 1.5) * 1.5
-        bits = self.alloc(e_db, self.budget(ctx.rate))
+        # frames of 2N samples, hop N
+        n = math.ceil(len(x) / N) + 1
+        xp = F.pad(x, (N, n * N - len(x)))
+        fr = xp.unfold(0, 2 * N, N)[:n] * win
+        X = fr @ C.T  # N coefficients per frame
+        # band energies in 1.5 dB steps: sent
+        rms = self.__bands(X)
+        e = 20 * torch.log10(rms + 1e-9)
+        e_db = torch.round(e / 1.5) * 1.5
+        # bits per band, from the energies only
+        budget = self.budget(ctx.rate)
+        B = self.alloc(e_db, budget)
         q = torch.zeros_like(X)
-        for j, (a, b) in enumerate(zip(self.edges, self.edges[1:])):
-            bj = bits[:, j : j + 1].to(DTYPE)
+        for j, (a, b) in enumerate(self.spans):
             g = 10 ** (e_db[:, j : j + 1] / 20)
-            step = 2 * 3.0 / 2**bj  # uniform on ±3 band RMS
-            top = 2 ** (bj - 1)
-            v = torch.maximum(
-                torch.minimum(torch.round(X[:, a:b] / g / step), top - 1), -top
-            )
-            q[:, a:b] = torch.where(bj > 0, v * step * g, 0.0)
+            u = X[:, a:b] / g  # unit-RMS shape
+            bj = B[:, j : j + 1]
+            q[:, a:b] = self.__q(u, bj) * g
         ctx["band_db"], ctx["shape"] = e_db, q
+
+    # endregion
 
     def synthesize(self, ctx: Context):
         N = self.hop
@@ -717,21 +779,29 @@ class DCTLPC(Stage):
             q = torch.where(bits == b, _midrise(U / G, b, GAUSS_STEP[b]), q)
         ctx["k"], ctx["g"], ctx["u"], ctx["envelope"] = k, g, q, E
 
+    # region: dctlpc-decoder
     def synthesize(self, ctx: Context):
-        N = self.hop
-        win, C = self.mdct()
-        gen = torch.Generator().manual_seed(self.seed)
-        count = len(ctx["g"])
-        g = ctx["g"].reshape(count, self.bands)
+        N, win, C = self.hop, *self.mdct()
+        n = len(ctx["g"])
+        g = ctx["g"].reshape(n, self.bands)
+        # envelope E from the 41-bit LPC
         E = self.envelope(ctx["k"])
-        G = g[:, self.band_of()]
+        G = g[:, self.band_of()]  # gain per bin
+        # same bits per bin as the encoder had
         w = E * G / g.mean(1, keepdim=True)
-        bits = self.alloc(w, self.budget(ctx.rate))
-        # bins with no bits: noise at the envelope level
-        noise = self.noise_fill * _randn(gen, count, N)
-        U = torch.where(bits == 0, noise, ctx["u"])
+        budget = self.budget(ctx.rate)
+        bits = self.alloc(w, budget)
+        # bins with no bits: noise at E
+        gen = _gen(self.seed)
+        z = _randn(gen, n, N) * self.noise_fill
+        U = torch.where(bits == 0, z, ctx["u"])
+        # X = g · E · U, then the inverse MDCT
         frames = win * ((G * E * U) @ C)
-        ctx["signal"] = _overlap_add(frames, N)[N : N + ctx["n_samples"]]
+        y = _overlap_add(frames, N)
+        m = ctx["n_samples"]
+        ctx["signal"] = y[N : N + m]
+
+    # endregion
 
 
 # --------------------------------------------------------------------------------------
