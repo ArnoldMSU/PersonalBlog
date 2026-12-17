@@ -70,6 +70,13 @@
 /* Notes placed between blocks (<Aside>, <Where>) float from the post column's edge. */
 .prose > .mn { margin-right: calc(-1 * (var(--gap) + var(--note-w))); }
 @media (min-width: 1080px) { .prose > .mn.where { margin-top: 8px; } }
+/* With script: each note is positioned beside its anchor (see the post page script); floats are only the fallback. */
+@media (min-width: 1080px) {
+  .prose.notes-js { position: relative; }
+  .prose.notes-js .sn, .prose.notes-js .mn { position: absolute; float: none; clear: none; margin: 0; }
+  .prose .sn.again { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prose .sn.again .sn-p + .sn-p { display: none; }
+}
 .prose .mn p, .prose .mn li { font-size: 13px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
 .prose .mn > :last-child { margin-bottom: 0; }
 .prose .mn-label { display: block; margin-bottom: 6px; font: 400 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
