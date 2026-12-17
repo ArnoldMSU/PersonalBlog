@@ -135,22 +135,25 @@ def wavelet_split():
         step = [8, 8, 4, 2][j]
         v = coeffs[j][w0 // step : (w0 + wn) // step]
         samples[nm] = {"step": step, "v": r(v / (np.abs(v).max() + 1e-9), 3)}
-    # band responses: reconstruct an impulse placed in each band
-    resp = {}
-    N = 1024
-    for j, nm in enumerate(names):
-        acc = np.zeros(N // 2 + 1)
-        # average over phases: the bank is periodically time-varying
-        for shift in range(8):
-            imp = np.zeros(N)
-            imp[N // 2 + shift] = 1.0
-            c = pywt.wavedec(imp, "db5", level=3, mode="periodization")
-            c = [cc if i == j else np.zeros_like(cc) for i, cc in enumerate(c)]
-            acc += np.abs(np.fft.rfft(pywt.waverec(c, "db5", mode="periodization"))) ** 2
-        db = 10 * np.log10(acc / acc.max() + 1e-9)
-        resp[nm] = r(np.maximum(db[::2], -60), 1)
-    f = r(np.linspace(0, 4, len(resp["a3"])), 3)
-    return {"nodes": nodes, "up": up, "n": wn, "samples": samples, "resp": resp, "f": f}
+    # band responses, analytic: the tree's analysis filters at 401 frequencies,
+    # d1 = G(w), d2 = H(w) G(2w), d3 = H(w) H(2w) G(4w), a3 = H(w) H(2w) H(4w); linear
+    # gain with 4 decimals (rounded dB made visible steps near the top)
+    wl = pywt.Wavelet("db5")
+    w = np.linspace(0, np.pi, 401)
+
+    def H(c, k):
+        return np.abs(np.exp(-1j * np.outer(k * w, np.arange(len(c)))) @ np.array(c))
+
+    lo, hi = wl.dec_lo, wl.dec_hi
+    chains = {
+        "a3": H(lo, 1) * H(lo, 2) * H(lo, 4),
+        "d3": H(lo, 1) * H(lo, 2) * H(hi, 4),
+        "d2": H(lo, 1) * H(hi, 2),
+        "d1": H(hi, 1),
+    }
+    resp = {k: r(v / v.max(), 4) for k, v in chains.items()}
+    f = r(w / np.pi * 4, 4)
+    return {"nodes": nodes, "up": up, "n": wn, "samples": samples, "gain": resp, "f": f}
 
 
 # --------------------------------------------------------------------------------------
@@ -220,7 +223,7 @@ def transform_frames():
         )
     out["mdct"] = mrows
 
-    codec = dct_lpc_codec(20)
+    codec = dct_lpc_codec(16)
     res = codec(x, SR)
     st = codec.stages[0]
     win, C = st.mdct()

@@ -30,9 +30,11 @@ const panels = [
     const { svg, w, h } = canvas(host, 150);
     const l = 6, r = 6, t = 8, b = 24, iw = w - l - r, ih = h - t - b;
     const X = (f: number) => l + (f / fmax) * iw;
-    const Y = (db: number, lo = -40, hi = 30) => t + ih - ((Math.min(Math.max(db, lo), hi) - lo) / (hi - lo)) * ih;
+    // soft floor: the curve eases onto the axis instead of a corner
+    const floor = (db: number, lo: number) => lo + 4 * Math.log1p(Math.exp((db - lo) / 4));
+    const Y = (db: number, lo = -40, hi = 30) => t + ih - ((Math.min(floor(db, lo), hi) - lo) / (hi - lo)) * ih;
     const harm = Array.from({ length: Math.floor(fmax / F0) }, (_, k) => (k + 1) * F0);
-    const fs = Array.from({ length: 200 }, (_, i) => (i / 199) * fmax);
+    const fs = Array.from({ length: 400 }, (_, i) => (i / 399) * fmax);
     const env = (f: number) => envelopeDb(f, fm, 16000, false) - 25;
     el('line', { x1: l, x2: w - r, y1: t + ih, y2: t + ih, stroke: LINE }, svg);
     const kind = host.dataset.sfk;

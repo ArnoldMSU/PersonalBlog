@@ -502,11 +502,16 @@ def frame_views():
         spec = 20 * np.log10(np.abs(np.fft.rfft(f * w)) + 1e-6)
         pre = np.r_[f[0], f[1:] - 0.9 * f[:-1]]
         a, _, err = dsp.levinson(dsp.autocorr(pre * w, 18), 18)
-        h = np.abs(np.fft.rfft(np.r_[1, -a], 2 * (len(freqs) - 1)))
-        env = 10 * np.log10(err / (h**2 + 1e-12)) - 10 * np.log10(
-            np.abs(1 - 0.9 * np.exp(-2j * np.pi * freqs / rate)) ** 2 + 1e-12
-        )
-        env += np.median(spec - env) + 6
+        # the envelope on an 8x finer grid, so its formant peaks draw as smooth curves
+        fe = np.fft.rfftfreq(8 * n, 1 / rate)
+
+        def envelope(fq, m):
+            h = np.abs(np.fft.rfft(np.r_[1, -a], m))
+            de = np.abs(1 - 0.9 * np.exp(-2j * np.pi * fq / rate)) ** 2
+            return 10 * np.log10(err / (h**2 + 1e-12)) - 10 * np.log10(de + 1e-12)
+
+        shift = np.median(spec - envelope(freqs, n)) + 6
+        env = envelope(fe, 8 * n) + shift
         f0, _ = dsp.pitch_autocorr(f, rate, 60, 400)
         views.append(
             {
@@ -520,10 +525,11 @@ def frame_views():
                 ),
                 "kind": kind,
                 "f0": round(f0) if kind == "voiced" else None,
-                "wave": r(f[::2], 3),
-                "freqs": r(freqs[::2], 0),
-                "spec": r(spec[::2]),
-                "env": r(env[::2]),
+                "wave": r(f, 3),
+                "freqs": r(freqs, 1),
+                "spec": r(spec, 2),
+                "envFreqs": r(fe[::2], 1),
+                "env": r(env[::2], 2),
                 "dct": r(dct(f * w, norm="ortho")[:256], 3),
             }
         )

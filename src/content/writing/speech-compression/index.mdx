@@ -17,6 +17,7 @@ import visuals from './data/visuals.json';
 import wb from './data/wideband.json';
 import audio from './data/audio.json';
 import coders from './data/coders.json';
+import ladder from './data/ladder.json';
 import frames from './data/frames.json';
 import spec from './data/spectrogram.json';
 import { rate, kbpsText, sizeText } from '../../../lib/bitrate';
@@ -48,6 +49,15 @@ export const spectra = coders.dct_lpc.spectra;
 The table lists every codec in this part, each at the lowest bitrate where it still sounds good. Quality is measured with PESQ (1 to 4.5)[^pesq] and STOI (0 to 1)[^stoi] on four English sentences from LibriTTS-R[^libritts], at 8 kHz. The reference is the uncompressed signal: 8000 samples per second at 16 bits each, 128 kbps, so a 6-second clip takes 96 KB. Every player below shows its bitrate, how many times smaller it is than that, and the size of the clip.
 
 <CodecTable rows={table} caption="Tap a column name for what it measures, tap again to sort." />
+
+The second table gives PESQ for the coders that can run at any bitrate, on the same four rates, highest first. ADPCM has one rate, 32 kbps. The hybrid coder moves in steps of 8 kbps (one bit per residual sample), so it appears only above.
+
+| Bitrate | ADPCM | Wavelet, adaptive bits | MDCT | DCT-domain LPC |
+|---|---|---|---|---|
+| 32 kbps | 3.23 | 3.83 | **4.27** | 4.04 |
+| 24 kbps | – | 3.28 | **3.99** | 3.76 |
+| 16 kbps | – | 2.49 | **3.51** | 3.33 |
+| 12 kbps | – | 2.12 | **3.14** | 2.98 |
 
 ## Every codec is a chain of stages
 
@@ -179,17 +189,17 @@ The first is prediction. The next sample is close to the last one, so the coder 
 
 <Gist>
 - A filter bank splits speech into octave bands; a band half as wide needs half the samples, so the total count stays the same.
-- Each band gets its own step from its RMS and its own bits, most of them where the voice is: 26 kbps at PESQ 3.42.
+- Each band gets its own step from its RMS and its own bits. Chosen per frame from those RMS values, the bits cost nothing extra: 24 kbps at PESQ 3.28, against 2.86 for the same bits spread evenly.
 - Coding differences in an open loop sums every quantization error, and the output drifts; a closed loop quantizes against its own decoded value, so the error stays below half a step (Proposition 1).
 - The gain over plain quantization is the factor $L/N$, which is small only for slowly varying bands.
 <GistSketch kind="bands" slot="visual" />
 </Gist>
 
-Speech has most of its energy below 1 kHz, and the ear is less sensitive to noise in the loud low bands than in the quiet high ones. A wavelet tree splits the signal into octave bands (0–0.5, 0.5–1, 1–2 and 2–4 kHz with three levels of the db5 wavelet[^daub]), and each band gets its own bits. This is the structure of our 2023 WAX codec.
+Speech has most of its energy below 1 kHz, and the ear is less sensitive to noise in the loud low bands than in the quiet high ones. A wavelet tree splits the signal into octave bands (0–0.5, 0.5–1, 1–2 and 2–4 kHz with three levels of the db5 wavelet[^daub]), and each band gets its own bits. We call this codec WAX.
 
 <WaveletSplit data={visuals.wavelet} caption="Fig. 6 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 20 ms of an idealized vowel (harmonics of 125 Hz shaped by the formants of /a/) and its four bands; each dot is one coefficient that is sent." />
 
-Every quantizer in this post is one uniform $b$-bit quantizer with a scale $\Delta$, the same form as the quantizers in our Qlip library and in garch[^qlip]:
+Every quantizer in this post is one uniform $b$-bit quantizer with a scale $\Delta$, the same form as the quantizers in our Qlip library[^qlip]:
 
 $$
 Q_{b,\Delta}(x) = \Delta\left(\operatorname{clip}\left(\left\lfloor x/\Delta \right\rfloor,\, -2^{b-1},\, 2^{b-1}-1\right) + \tfrac12\right).
@@ -199,17 +209,45 @@ The scale is the step between levels. The quantizers differ only in how $\Delta$
 
 - **Fixed:** one $\Delta$ for the whole signal, from its peak, sent once. It costs nothing, but quiet frames use only a few of the $2^b$ levels.
 - **Adaptive:** for every 20 ms frame and band, the encoder sends the RMS $\sigma$ with 5 bits on a log grid, and $\Delta = c_b\,\sigma$, where $c_b$ is the step that is optimal for a unit Gaussian[^max]. That is $5 \times 50 = 250$ bit/s per band, 1 kbps for four bands, and it is counted in every bitrate below.
-- **Delta loop:** the same 5 bits per frame carry the largest step $\max_n |x_n - x_{n-1}|$ in the frame, as in garch's low-band encoder, and $\Delta$ is that step divided by $2^{b-1} - \frac12$. This is the scale Proposition 1 below asks for, so the loop never overloads.
+- **Delta loop:** the same 5 bits per frame carry the largest step $\max_n |x_n - x_{n-1}|$ in the frame, and $\Delta$ is that step divided by $2^{b-1} - \frac12$. This is the scale Proposition 1 below asks for, so the loop never overloads.
 
 Fig. 7 shows the three on a band, and Fig. 8 lets you hear every band on its own.
 
 <QuantizerView data={visuals.quant} caption="Fig. 7 — 36 samples of the lowest and the top wavelet band through a b-bit quantizer. Fixed: one scale for the whole signal. Adaptive: a scale from the band's RMS. Delta loop: a scale from the largest step, and code the difference from the decoder's last value. The error stays inside ±Δ/2 unless the quantizer overloads." />
 
-<CodecPipeline family="Wavelet + adaptive quantizer" data={coders.wavelet.pipeline} caption="Fig. 8 — Four octave bands with 5, 4, 4 and 2 bits per sample. Each band plays alone." />
+<CodecPipeline family="Wavelet + adaptive quantizer" data={coders.wavelet.pipeline} caption="Fig. 8 — Four octave bands with 5, 4, 3 and 2 bits per sample, 24 kbps. Each band plays alone." />
 
-<RepoCode path="code/speech-compression/make_coders.py" lines="33-43" title="The wavelet codec" />
+<RepoCode path="code/speech-compression/make_coders.py" lines="37-56" title="The wavelet codec: fixed or adaptive bits" />
 
-The original WAX codec coded the low band with our closed-loop delta quantizer (`AdaptiveDeltaQuantizer` in garch): instead of $x_n$, it codes the difference from the decoder's last value, $q_n = Q(x_n - \hat x_{n-1})$, and the decoder sums the $q_n$. The loop is closed because the encoder subtracts its own reconstruction, not the true previous sample.
+Fig. 8 fixes the bits of each band by hand. A frame where the voice is in the top band is then coded as badly as one where it is in the low band. The encoder already sends the RMS $\sigma_j$ of every band in every frame, so the decoder can work out the bits itself. Inside a fixed budget of $B$ bits per frame, each band gets
+
+$$
+b_j = \operatorname{clip}\left(\operatorname{round}\left(\log_2 \sigma_j - \theta\right),\, 0,\, 6\right), \qquad \textstyle\sum_j n_j b_j \le B ,
+$$
+
+where $n_j$ is the number of samples of band $j$ in the frame and the threshold $\theta$ is found by bisection. This is reverse water-filling, the rule we derive for the transform coder below: one extra bit halves the step, so each bit goes where $\sigma_j$ is largest, and a band below the water level gets no bits and is replaced by noise at its RMS. The bitrate stays exactly fixed, and the allocation itself is free.
+
+| Bitrate | Same bits in every band | Adaptive bits |
+|---|---|---|
+| 33 kbps | 3.55 (4 bits) | 3.88 |
+| 25 kbps | 2.86 (3 bits) | 3.38 |
+| 17 kbps | 2.15 (2 bits) | 2.57 |
+
+At every rate the adaptive split wins by 0.3 to 0.5 PESQ. Against the bits we picked by hand for this test set it is a tie, without any tuning:
+
+| Bitrate | Hand-picked bits | PESQ, hand-picked | PESQ, delta on low band | PESQ, adaptive |
+|---|---|---|---|---|
+| 32 kbps | 6 · 5 · 4 · 3 | 3.90 | 3.90 | 3.83 |
+| 24 kbps | 5 · 4 · 3 · 2 | 3.27 | 3.26 | 3.28 |
+| 16 kbps | 4 · 3 · 2 · 1 | 2.59 | 2.55 | 2.49 |
+| 12 kbps | 3 · 2 · 1 · 1 | 2.11 | 2.02 | 2.12 |
+
+<Audio src={coders.wavelet.audio[0].src} label="Original" meta={kb(coders.wavelet.audio[0].src)} note={sz(coders.wavelet.audio[0].src)} />
+<Audio src={coders.wavelet.audio[1].src} label="Adaptive bits" meta={kb(coders.wavelet.audio[1].src, 32)} note={sz(coders.wavelet.audio[1].src, 32)} />
+<Audio src={coders.wavelet.audio[2].src} label="Adaptive bits" meta={kb(coders.wavelet.audio[2].src, 24)} note={sz(coders.wavelet.audio[2].src, 24)} />
+<Audio src={coders.wavelet.audio[3].src} label="Hand-picked bits 5 · 4 · 3 · 2" meta={kb(coders.wavelet.audio[3].src, 24)} note={sz(coders.wavelet.audio[3].src, 24)} />
+
+WAX can also code the low band with a closed-loop delta quantizer: instead of $x_n$, it codes the difference from the decoder's last value, $q_n = Q(x_n - \hat x_{n-1})$, and the decoder sums the $q_n$. The loop is closed because the encoder subtracts its own reconstruction, not the true previous sample.
 
 Fig. 9 shows why this matters. The obvious scheme quantizes the true differences $d_n = x_n - x_{n-1}$ and lets the decoder add them up. Every quantization error then stays in the sum: the decoder integrates the errors along with the signal, and its output drifts away. The closed loop quantizes $x_n - \hat x_{n-1}$ instead, so each step also corrects the error left by the previous one, and the error never grows past half a step. Try 2 bits: the open loop wanders off by more than half the signal's amplitude, while the closed loop stays on it.
 
@@ -244,19 +282,9 @@ By definition $\varepsilon_n = (x_n - \hat x_{n-1}) - Q(x_n - \hat x_{n-1})$, an
 
 </Proof>
 
-The gain is the factor $L/N$, a bound on the step between neighbouring samples of a signal of amplitude 1. A full-scale sine of frequency $f_0$ sampled at $f_s$ has $L/N = 2\pi f_0/f_s$. At 200 Hz and 8 kHz that is 0.16, a gain of 16 dB. In the lowest wavelet band, which is sampled at 1 kHz, the same sine gives 1.26 and no gain at all. Wavelet bands are critically sampled (each band is decimated to its own Nyquist rate), so the proposition predicts little gain, and that is what we measure: on the low band, the delta loop matches plain adaptive quantization at 26.5 and 31.6 kbps and is slightly worse at 23.5 kbps.
+The gain is the factor $L/N$, a bound on the step between neighbouring samples of a signal of amplitude 1. A full-scale sine of frequency $f_0$ sampled at $f_s$ has $L/N = 2\pi f_0/f_s$. At 200 Hz and 8 kHz that is 0.16, a gain of 16 dB. In the lowest wavelet band, which is sampled at 1 kHz, the same sine gives 1.26 and no gain at all. Wavelet bands are critically sampled (each band is decimated to its own Nyquist rate), so the proposition predicts little gain, and that is what we measure (the delta column in the table above): on the low band, the delta loop matches plain adaptive quantization at 32 and 24 kbps and is slightly worse at 16 and 12 kbps.
 
 <Glance kind="lipschitz" caption="At a glance: the same 200 Hz sine. At 8 kHz neighbouring samples are close, so differences are small; in the 1 kHz band they are as large as the signal." />
-
-| Bits per band | Bitrate | PESQ, plain | PESQ, delta on low band |
-|---|---|---|---|
-| 4 · 4 · 3 · 2 | 23.5 kbps | 3.15 | 3.07 |
-| 5 · 4 · 4 · 2 | 26.5 kbps | 3.42 | 3.42 |
-| 5 · 5 · 4 · 3 | 31.6 kbps | 3.80 | 3.79 |
-
-<Audio src={coders.wavelet.audio[0].src} label="Original" meta={kb(coders.wavelet.audio[0].src)} note={sz(coders.wavelet.audio[0].src)} />
-<Audio src={coders.wavelet.audio[1].src} label="Wavelet + adaptive quantizer" meta={kb(coders.wavelet.audio[1].src, 26.5)} note={sz(coders.wavelet.audio[1].src, 26.5)} />
-<Audio src={coders.wavelet.audio[2].src} label="Wavelet + adaptive quantizer" meta={kb(coders.wavelet.audio[2].src, 31.6)} note={sz(coders.wavelet.audio[2].src, 31.6)} />
 
 ## Transform coders: send the frequencies
 
@@ -301,10 +329,10 @@ where $D_k$ is the distortion of coefficient $k$. The noise is white at level $\
 - Replace the 19 band energies by the LPC envelope $E_k$: 41 bits instead of 95.
 - Divide each coefficient by $E_k$; the remainder is roughly flat, so one quantizer fits every bin.
 - The decoder knows $E_k$, so the bit allocation is free, and one slope $\gamma$ sets the shape of the noise.
-- Result: 20 kbps at PESQ 3.58, and the input of our neural codec.
+- Result: 16 kbps at PESQ 3.33 (24 kbps: 3.76), and the input of our neural codec.
 </Gist>
 
-The band energies above are a rough envelope that costs 95 bits per frame. The LPC filter is a better one and costs 41. Our 2023 codec put the two together: divide each MDCT frame by the LPC envelope sampled at the bin frequencies, and code what is left. TCX in AMR-WB+ does the same[^tcx].
+The band energies above are a rough envelope that costs 95 bits per frame. The LPC filter is a better one and costs 41. Our DCT-domain LPC coder puts the two together: divide each MDCT frame by the LPC envelope sampled at the bin frequencies, and code what is left. TCX in AMR-WB+ does the same[^tcx].
 
 <Where items={{ 'X_k': 'MDCT coefficient $k$ of the frame', 'E_k': 'LPC envelope at bin $k$', '\\omega_k': 'bin frequency, $\\pi(k+\\frac12)/N$', 'U_k': 'the flat remainder that is quantized', 'g': 'one gain per frame', '\\sigma_k^2': 'mean squared error of the quantizer in bin $k$', '\\gamma': 'slope of the bit allocation' }} />
 
@@ -326,12 +354,12 @@ Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 
 
 <TransformFrame data={visuals.frames} caption="Fig. 11 — One 20 ms frame inside each transform coder. Thick: the level the coder uses (sent band energies, or the LPC envelope from 41 bits). Dashed: the coding noise. Bars: bits per bin; bins with none are noise-filled." />
 
-<CodecPipeline family="Transform coder · DCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 12 — The LPC envelope applied in the MDCT domain, 20 kbps. Bits per bin follow the envelope and are not sent." />
+<CodecPipeline family="Transform coder · DCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 12 — The LPC envelope applied in the MDCT domain, 16 kbps. Bits per bin follow the envelope and are not sent." />
 
 <RepoCode path="code/codecflow/codecflow/stages.py" lines="757-777" title="DCTLPC decoder: X = g · E · U, then the inverse MDCT" />
 
 <Plot
-  caption="Fig. 13 — Long-term spectrum of the speech and of the coding noise (input minus output) at 20 kbps, in dB below the speech peak. Below 1 kHz the noise is about 20 dB under the speech, and about 15 dB at 1–2 kHz. Above 3 kHz most bins get no bits and are filled with noise, so the two curves meet."
+  caption="Fig. 13 — Long-term spectrum of the speech and of the coding noise (input minus output) at 16 kbps, in dB below the speech peak, smoothed over frequency. Below 1 kHz the noise is about 16 dB under the speech, and about 10 dB at 1–2 kHz. Above 3 kHz most bins get no bits and are filled with noise, so the two curves meet."
   legend={[{ label: 'speech', style: 'solid' }, { label: 'coding noise', accent: true }]}
   spec={{
     x: [0, 4], y: [-50, 4], aspect: 2, aspectPhone: 1.2,
@@ -341,16 +369,18 @@ Fig. 11 compares one frame in both coders, Fig. 12 shows the stages and Fig. 13 
   }}
 />
 
-| Bitrate | 12 kbps | 16 kbps | 20 kbps | 24 kbps |
-|---|---|---|---|---|
-| PESQ | 2.98 | 3.33 | 3.58 | 3.76 |
-| STOI | 0.918 | 0.939 | 0.953 | 0.964 |
+| Bitrate | PESQ, MDCT | PESQ, DCT-domain LPC | STOI, DCT-domain LPC |
+|---|---|---|---|
+| 32 kbps | 4.27 | 4.04 | 0.979 |
+| 24 kbps | 3.99 | 3.76 | 0.964 |
+| 16 kbps | 3.51 | 3.33 | 0.939 |
+| 12 kbps | 3.14 | 2.98 | 0.918 |
 
 <Audio src={coders.dct_lpc.audio[0].src} label="Original" meta={kb(coders.dct_lpc.audio[0].src)} note={sz(coders.dct_lpc.audio[0].src)} />
-<Audio src={coders.dct_lpc.audio[1].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[1].src, 20)} note={sz(coders.dct_lpc.audio[1].src, 20)} />
-<Audio src={coders.dct_lpc.audio[2].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[2].src, 24)} note={sz(coders.dct_lpc.audio[2].src, 24)} />
+<Audio src={coders.dct_lpc.audio[1].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[1].src, 24)} note={sz(coders.dct_lpc.audio[1].src, 24)} />
+<Audio src={coders.dct_lpc.audio[2].src} label="DCT-domain LPC" meta={kb(coders.dct_lpc.audio[2].src, 16)} note={sz(coders.dct_lpc.audio[2].src, 16)} />
 
-At equal bitrate the band-energy MDCT coder is still a little better (PESQ 3.51 against 3.33 at 16 kbps): a 10th-order envelope cannot follow the harmonics, so the flat remainder $U_k$ is not quite flat. That gap is what a decoder network can close, and it is why this representation, a cheap envelope plus a flat remainder in the DCT domain, is the input of the neural codec in the next part.
+At every bitrate the band-energy MDCT coder is still a little better, by 0.15 to 0.25 PESQ: a 10th-order envelope cannot follow the harmonics, so the flat remainder $U_k$ is not quite flat. That gap is what a decoder network can close, and it is why this representation, a cheap envelope plus a flat remainder in the DCT domain, is the input of the neural codec in the next part.
 
 ## Hybrid coders: the vocal tract plus a coded source
 
@@ -417,28 +447,29 @@ The filter carries the words and the source carries the voice. Fig. 16 keeps the
 <Gist>
 - Doubling the sample rate adds the 4–8 kHz band: the hiss of /s/ and /f/ and the presence of a voice.
 - A waveform coder pays for every new sample; a transform coder spends bits only where the new band is loud.
-- At the same wideband quality, about 3.6 on the PESQ-WB scale, the MDCT coder needs 32 kbps, the wavelet coder 52 and μ-law 128.
+- At 32 kbps the MDCT coder reaches PESQ-WB 3.60; the wavelet coder needs 48 kbps for 3.50, and μ-law 128 kbps for 3.70.
 <GistSketch kind="transform" slot="visual" />
 </Gist>
 
-Telephone speech stops at 4 kHz. Calls and voice messages today use 16 kHz, which keeps the band up to 8 kHz and doubles the uncompressed rate to 256 kbps. The table measures the coders of this post at 16 kHz with the wideband mode of PESQ[^pesqwb], whose scale ends at 4.64; its numbers are not comparable with the narrowband ones above. Frames are still 20 ms, now 320 samples, and the wavelet tree has a fourth level for the 4–8 kHz band.
+Telephone speech stops at 4 kHz. Calls and voice messages today use 16 kHz, which keeps the band up to 8 kHz and doubles the uncompressed rate to 256 kbps. The table measures the tunable coders of this post at 16 kHz on four rates, highest first, with the wideband mode of PESQ[^pesqwb], whose scale ends at 4.64; its numbers are not comparable with the narrowband ones above. Frames are still 20 ms, now 320 samples, and the wavelet tree has a fourth level for the 4–8 kHz band.
 
-| Codec | kbps | PESQ-WB | STOI |
-|---|---:|---:|---:|
-| μ-law PCM | 128 | 3.70 | 0.997 |
-| ADPCM (IMA) | 64 | 3.29 | 0.986 |
-| Wavelet + adaptive quantizer | 52.2 | 3.60 | 0.990 |
-| MDCT transform coder | 32.1 | 3.60 | 0.986 |
-| DCT-domain LPC, 16 band gains | 28.1 | 3.35 | 0.974 |
+| Bitrate | ADPCM | Wavelet, adaptive bits | MDCT | DCT-domain LPC, 16 band gains |
+|---|---|---|---|---|
+| 64 kbps | 3.29 | 3.98 | **4.35** | 3.80 |
+| 48 kbps | – | 3.50 | **4.02** | 3.70 |
+| 32 kbps | – | 2.72 | **3.60** | 3.44 |
+| 24 kbps | – | 2.24 | **3.36** | 3.18 |
 
-<Audio src={wb.audio[0].src} label={wb.audio[0].label} meta={kb(wb.audio[0].src)} note={sz(wb.audio[0].src)} />
+μ-law PCM at 128 kbps gives 3.70. The clips below run from the highest bitrate to the lowest; each coder plays at the lowest rate on the grid where it still sounds good.
+
+<Audio src={wb.audio[0].src} label="Original, 16 kHz" meta={kb(wb.audio[0].src)} note={sz(wb.audio[0].src)} />
 <Audio src={wb.audio[1].src} label="Same clip at 8 kHz, telephone band" meta={kb(wb.audio[1].src, 128)} note={sz(wb.audio[1].src, 128)} />
-<Audio src={wb.audio[6].src} label={wb.audio[6].label} meta={kb(wb.audio[6].src, 28.1)} note={sz(wb.audio[6].src, 28.1)} />
-<Audio src={wb.audio[5].src} label={wb.audio[5].label} meta={kb(wb.audio[5].src, 32.1)} note={sz(wb.audio[5].src, 32.1)} />
-<Audio src={wb.audio[4].src} label={wb.audio[4].label} meta={kb(wb.audio[4].src, 52.2)} note={sz(wb.audio[4].src, 52.2)} />
-<Audio src={wb.audio[3].src} label={wb.audio[3].label} meta={kb(wb.audio[3].src, 64)} note={sz(wb.audio[3].src, 64)} />
+<Audio src={wb.audio[3].src} label="ADPCM (IMA)" meta={kb(wb.audio[3].src, 64)} note={sz(wb.audio[3].src, 64)} />
+<Audio src={wb.audio[4].src} label="Wavelet, adaptive bits" meta={kb(wb.audio[4].src, 48)} note={sz(wb.audio[4].src, 48)} />
+<Audio src={wb.audio[5].src} label="MDCT transform coder" meta={kb(wb.audio[5].src, 32)} note={sz(wb.audio[5].src, 32)} />
+<Audio src={wb.audio[6].src} label="DCT-domain LPC" meta={kb(wb.audio[6].src, 32)} note={sz(wb.audio[6].src, 32)} />
 
-The second clip is the original cut to the telephone band, so you can hear what the upper band adds. The DCT-domain LPC coder needs one change at 16 kHz. With a single gain per frame, the flattened bins $U_k/g$ reach 15 to 18 in a 40 ms window, far past the ±3.3 range of a 6-bit quantizer, and it stays at PESQ-WB 2.7 even at 200 kbps. Sixteen band gains of 5 bits each (80 bits a frame) keep $U$ flat. The coder then reaches 3.35 at 28 kbps and 3.53 at 36, still a little behind the MDCT coder, which sends its band energies anyway.
+The second clip is the original cut to the telephone band, so you can hear what the upper band adds. The DCT-domain LPC coder needs one change at 16 kHz. With a single gain per frame, the flattened bins $U_k/g$ reach 15 to 18 in a 40 ms window, far past the ±3.3 range of a 6-bit quantizer, and it stays at PESQ-WB 2.7 even at 200 kbps. Sixteen band gains of 5 bits each (80 bits a frame) keep $U$ flat. The coder then reaches 3.44 at 32 kbps, still a little behind the MDCT coder, which sends its band energies anyway.
 
 ## Other languages
 

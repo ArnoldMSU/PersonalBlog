@@ -3,37 +3,37 @@
   {
    "codec": "μ-law PCM",
    "family": "waveform",
-   "kbps": 128.0,
+   "kbps": 128,
    "pesq": 3.7,
    "stoi": 0.997
   },
   {
    "codec": "ADPCM (IMA)",
    "family": "waveform",
-   "kbps": 64.0,
+   "kbps": 64,
    "pesq": 3.29,
    "stoi": 0.986
   },
   {
    "codec": "Wavelet + adaptive quantizer",
    "family": "waveform",
-   "kbps": 52.2,
-   "pesq": 3.6,
-   "stoi": 0.99
+   "kbps": 48,
+   "pesq": 3.5,
+   "stoi": 0.989
   },
   {
    "codec": "MDCT transform coder",
    "family": "transform",
-   "kbps": 32.1,
+   "kbps": 32,
    "pesq": 3.6,
    "stoi": 0.986
   },
   {
    "codec": "DCT-domain LPC",
    "family": "transform",
-   "kbps": 28.1,
-   "pesq": 3.35,
-   "stoi": 0.974
+   "kbps": 32,
+   "pesq": 3.44,
+   "stoi": 0.98
   }
  ],
  "audio": [
@@ -58,17 +58,17 @@
   },
   {
    "label": "Wavelet + adaptive quantizer",
-   "meta": "52.2 kbps",
+   "meta": "48 kbps",
    "src": "/audio/speech-compression/wb-wavelet.wav"
   },
   {
    "label": "MDCT transform coder",
-   "meta": "32.1 kbps",
+   "meta": "32 kbps",
    "src": "/audio/speech-compression/wb-mdct.wav"
   },
   {
    "label": "DCT-domain LPC",
-   "meta": "28.1 kbps",
+   "meta": "32 kbps",
    "src": "/audio/speech-compression/wb-dctlpc.wav"
   }
  ]

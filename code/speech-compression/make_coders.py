@@ -11,7 +11,7 @@ import json
 
 import numpy as np
 import pywt
-from scipy.interpolate import PchipInterpolator
+from scipy.interpolate import make_smoothing_spline
 from scipy.signal import welch
 
 from codecflow import (
@@ -31,17 +31,29 @@ LAR10 = LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2])  # 41 bits for 10 reflection coeffic
 # --------------------------------------------------------------------------------------
 # Codecs
 # --------------------------------------------------------------------------------------
-def wavelet_codec(
-    bits=(5, 4, 4, 2), low="pcm"
-) -> Codec:
-    modes = (low, "pcm", "pcm", "pcm")
-    scale = LogUniform(5, 1e-4, 2.0)  # RMS
+SCALE = LogUniform(5, 1e-4, 2.0)  # 5-bit log RMS per band and 20 ms frame
+
+
+def wavelet_codec(bits=None, kbps=None, low="pcm", levels=3, frame=160) -> Codec:
+    """Fixed `bits` per band (low band first), or, with `kbps`, bits chosen per frame
+    from the band scales by reverse water-filling inside a fixed budget (the decoder has
+    the scales, so the allocation costs no bits)."""
+    n = levels + 1
+    budget = None
+    if kbps is not None:
+        fps = SR * 2 ** (levels - 3) / frame
+        budget = int(round(kbps * 1000 / fps)) - SCALE.bits * n
+        bits = (0,) * n
     coder = AdaptiveDelta(
-        bits, modes=modes, scale_quant=scale
+        bits,
+        budget=budget,
+        frame=frame,
+        modes=(low,) + ("pcm",) * levels,
+        weights=(0.0,) * n,
+        scale_quant=SCALE,
     )
-    split = Wavelet("db5", levels=3)
-    name = "Wavelet + adaptive quantizer"
-    return (split >> coder).named(name)
+    split = Wavelet("db5", levels=levels)
+    return (split >> coder).named("Wavelet + adaptive quantizer")
 
 
 def dct_lpc_codec(kbps=20) -> Codec:
@@ -75,7 +87,7 @@ def wave_of(x, win):
 def wavelet_section():
     x = load("en-male")
     w0 = voiced_window(x)
-    codec = wavelet_codec()
+    codec = wavelet_codec((5, 4, 3, 2))  # 24 kbps
     res = codec(x, SR)
     y = res.audio[: len(x)]
     bands = res.streams["bands"]
@@ -116,42 +128,33 @@ def wavelet_section():
         {
             "sym": "x̂[n]",
             "label": "decoded",
-            "note": f"{res.kbps:.0f} kbps",
+            "note": "24 kbps",
             "plot": {"kind": "wave", "v": wave_of(y, slice(w0, w0 + 240))},
             "src": save("wax", y),
         }
     )
-    ladder = []
-    for b in [(4, 4, 3, 2), (5, 4, 4, 2), (5, 5, 4, 3)]:
-        row = {"bits": list(b)}
-        for low in ("pcm", "delta"):
-            c = wavelet_codec(b, low)
-            q = mean_quality(lambda s: c(s, SR).audio)
-            row[low] = q["pesq"]
-            row[f"{low}_stoi"] = q["stoi"]
-        row["kbps"] = round(wavelet_codec(b)(x, SR).kbps, 1)
-        ladder.append(row)
-        print("wavelet", row, flush=True)
-    best = wavelet_codec((5, 5, 4, 3))
+    adaptive = {kb: wavelet_codec(kbps=kb) for kb in (32, 24)}
     return {
         "pipeline": {
             "codec": codec.name,
-            "kbps": round(res.kbps, 1),
+            "kbps": 24,
             **quality(x, y),
             "stages": stages,
         },
-        "ladder": ladder,
         "audio": [
             {"label": "Original", "src": "/audio/speech-compression/pipe-orig.wav"},
+            *[
+                {
+                    "label": f"{kb} kbps, adaptive bits",
+                    "kbps": kb,
+                    "src": save(f"wax-adapt-{kb}", c(x, SR).audio[: len(x)]),
+                }
+                for kb, c in adaptive.items()
+            ],
             {
-                "label": f"{res.kbps:.0f} kbps",
-                "meta": "bits 5·4·4·2",
+                "label": "24 kbps, fixed bits 5·4·3·2",
+                "kbps": 24,
                 "src": "/audio/speech-compression/wax.wav",
-            },
-            {
-                "label": f"{best(x, SR).kbps:.0f} kbps",
-                "meta": "bits 5·5·4·3",
-                "src": save("wax-31", best(x, SR).audio[: len(x)]),
             },
         ],
     }
@@ -160,7 +163,7 @@ def wavelet_section():
 def dct_lpc_section():
     x = load("en-male")
     w0 = voiced_window(x)
-    codec = dct_lpc_codec(20)
+    codec = dct_lpc_codec(16)
     res = codec(x, SR)
     y = res.audio[: len(x)]
     st = codec.stages[0]
@@ -220,37 +223,34 @@ def dct_lpc_section():
     # Short Welch segments (16 ms, 62.5 Hz bins) average the harmonics away.
     fr, Px = welch(x, SR, nperseg=128)
     _, Pn = welch(x - y, SR, nperseg=128)
-    # dB values on a 4x finer grid (monotone cubic), so the plotted lines are smooth
+    # dB values as a smoothing spline on a fine grid, so the plotted lines are smooth
     ref = Px.max()
-    ff = np.linspace(0, fr[-1], 4 * len(fr) - 3)
-    dB = lambda P: PchipInterpolator(fr, 10 * np.log10(P / ref + 1e-12))(ff)  # noqa: E731
-    spectra = {"f": r(ff / 1000, 3), "speech": r(dB(Px), 1), "noise": r(dB(Pn), 1)}
-    ladder = []
-    for kb in (12, 16, 20, 24):
-        c = dct_lpc_codec(kb)
-        ladder.append({"kbps": kb, **mean_quality(lambda s: c(s, SR).audio)})
-        print("dctlpc", ladder[-1], flush=True)
+    ff = np.linspace(0, fr[-1], 401)
+
+    def dB(P):
+        return make_smoothing_spline(fr, 10 * np.log10(P / ref + 1e-12), lam=3e7)(ff)
+
+    spectra = {"f": r(ff / 1000, 4), "speech": r(dB(Px), 2), "noise": r(dB(Pn), 2)}
     best = dct_lpc_codec(24)
     return {
         "pipeline": {
             "codec": codec.name,
-            "kbps": round(res.kbps, 1),
+            "kbps": 16,
             **quality(x, y),
             "stages": stages,
         },
         "spectra": spectra,
-        "ladder": ladder,
         "audio": [
             {"label": "Original", "src": "/audio/speech-compression/pipe-orig.wav"},
             {
-                "label": "20 kbps",
-                "meta": f"PESQ {ladder[2]['pesq']:.2f}",
-                "src": "/audio/speech-compression/dctlpc.wav",
+                "label": "24 kbps",
+                "kbps": 24,
+                "src": save("dctlpc-24", best(x, SR).audio[: len(x)]),
             },
             {
-                "label": "24 kbps",
-                "meta": f"PESQ {ladder[3]['pesq']:.2f}",
-                "src": save("dctlpc-24", best(x, SR).audio[: len(x)]),
+                "label": "16 kbps",
+                "kbps": 16,
+                "src": "/audio/speech-compression/dctlpc.wav",
             },
         ],
     }
@@ -261,22 +261,22 @@ def main():
         "wavelet": wavelet_section(),
         "dct_lpc": dct_lpc_section(),
     }
-    wav = out["wavelet"]["ladder"][1]
-    dct = out["dct_lpc"]["ladder"][2]
+    wav = mean_quality(lambda s: wavelet_codec(kbps=24)(s, SR).audio)
+    dct = mean_quality(lambda s: dct_lpc_codec(16)(s, SR).audio)
     out["table"] = [  # rows for the league table at the top of the post
         {
-            "codec": "Wavelet + adaptive quantizer",
+            "codec": "Wavelet, adaptive bits",
             "family": "waveform",
-            "kbps": wav["kbps"],
-            "stoi": wav["pcm_stoi"],
-            "pesq": wav["pcm"],
+            "kbps": 24,
+            "stoi": wav["stoi"],
+            "pesq": round(wav["pesq"], 2),
         },
         {
             "codec": "DCT-domain LPC",
             "family": "transform",
-            "kbps": dct["kbps"],
+            "kbps": 16,
             "stoi": dct["stoi"],
-            "pesq": dct["pesq"],
+            "pesq": round(dct["pesq"], 2),
         },
     ]
     (DATA / "coders.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))

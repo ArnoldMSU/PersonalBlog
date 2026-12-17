@@ -10,8 +10,8 @@ params alone and runs the stages' `synthesize` right to left.
     out = codec(x, rate=8000)
     print(out.kbps, out.table())
 
-This mirrors the encoder graph of garch-speech-codec (named inputs/outputs, bit sizes per
-stream, decoder built from the encoder) with less boilerplate.
+Each stage declares named inputs and outputs and the bit size of every stream it sends;
+the decoder is built from the encoder.
 """
 
 from __future__ import annotations

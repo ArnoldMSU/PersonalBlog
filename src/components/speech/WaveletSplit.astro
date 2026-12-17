@@ -22,7 +22,7 @@ const { data, caption } = Astro.props;
   interface Data {
     nodes: Record<string, number[]>;
     samples: Record<string, { step: number; v: number[] }>;
-    resp: Record<string, number[]>;
+    gain: Record<string, number[]>;
     f: number[];
     up: number;
     n: number;
@@ -47,11 +47,11 @@ const { data, caption } = Astro.props;
     const { svg, w } = canvas(host, top + rowH * ROWS.length, '');
     const x0 = gut + 8, x1 = w - 6;
 
-    // 1. responses: dB over 0–4 kHz
+    // 1. responses: linear gain over 0–4 kHz
     const F = (f: number) => x0 + (f / 4) * (x1 - x0);
     const yT = 22, yB = respH - 4;
-    // linear gain 0…1 from the dB responses; the −6 dB crossings are the band edges
-    const Y = (v: number) => yB - (Math.min(1.05, 10 ** (v / 20)) / 1.05) * (yB - yT);
+    // linear gain 0…1 (analytic, 401 points); the crossings at about 0.7 are the band edges
+    const Y = (v: number) => yB - (v / 1.05) * (yB - yT);
     if (!phone) {
       text(svg, 0, yT + 12, 'What each band', { fill: INK, 'font-family': SANS, 'font-size': 13, 'font-weight': 500 });
       text(svg, 0, yT + 29, 'passes: gain from');
@@ -64,7 +64,7 @@ const { data, caption } = Astro.props;
     }
     axis(svg, x1, yB + 30, 'kHz', { 'text-anchor': 'end' });
     BANDS.forEach(([k, lo, hi], j) => {
-      const xs = d.f.map(F), ys = d.resp[k].map(Y);
+      const xs = d.f.map(F), ys = d.gain[k].map(Y);
       const area = `${path(xs, ys)}L${x1} ${yB}L${x0} ${yB}Z`;
       el('path', { d: area, fill: INK, 'fill-opacity': j % 2 ? 0.04 : 0.08, stroke: 'none' }, svg);
       el('path', { d: path(xs, ys), fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round' }, svg);

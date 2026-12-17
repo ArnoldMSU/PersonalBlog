@@ -57,7 +57,7 @@ const { data, caption } = Astro.props;
       const x0 = 34, x1 = w - 4;
       const K = (k: number) => x0 + (k / n) * (x1 - x0);
       const hi = Math.ceil((Math.max(...f.X) + 4) / 10) * 10, lo = hi - 70;
-      const Y = (v: number) => 8 + ((hi - Math.max(lo, Math.min(hi, v))) / (hi - lo)) * (specH - 16);
+      const Y = (v: number) => 8 + ((hi - Math.min(hi, lo + 3 * Math.log1p(Math.exp((v - lo) / 3)))) / (hi - lo)) * (specH - 16);
 
       axis(svg, x0 - 6, Y(hi) + 10, '0 dB', { 'text-anchor': 'end' });
       axis(svg, x0 - 6, Y(lo), String(lo - hi), { 'text-anchor': 'end' });

@@ -1,0 +1,333 @@
+{
+ "wavelet": {
+  "rows": [
+   {
+    "kbps": 32,
+    "bits": [
+     6,
+     5,
+     4,
+     3
+    ],
+    "fixed": {
+     "kbps": 32.0,
+     "stoi": 0.985,
+     "pesq": 3.895
+    },
+    "delta": {
+     "kbps": 32.0,
+     "stoi": 0.985,
+     "pesq": 3.9
+    },
+    "adaptive": {
+     "kbps": 32.0,
+     "stoi": 0.982,
+     "pesq": 3.83
+    }
+   },
+   {
+    "kbps": 24,
+    "bits": [
+     5,
+     4,
+     3,
+     2
+    ],
+    "fixed": {
+     "kbps": 24.0,
+     "stoi": 0.968,
+     "pesq": 3.265
+    },
+    "delta": {
+     "kbps": 24.0,
+     "stoi": 0.968,
+     "pesq": 3.262
+    },
+    "adaptive": {
+     "kbps": 24.0,
+     "stoi": 0.964,
+     "pesq": 3.28
+    }
+   },
+   {
+    "kbps": 16,
+    "bits": [
+     4,
+     3,
+     2,
+     1
+    ],
+    "fixed": {
+     "kbps": 16.0,
+     "stoi": 0.938,
+     "pesq": 2.587
+    },
+    "delta": {
+     "kbps": 16.0,
+     "stoi": 0.936,
+     "pesq": 2.553
+    },
+    "adaptive": {
+     "kbps": 16.0,
+     "stoi": 0.928,
+     "pesq": 2.487
+    }
+   },
+   {
+    "kbps": 12,
+    "bits": [
+     3,
+     2,
+     1,
+     1
+    ],
+    "fixed": {
+     "kbps": 12.0,
+     "stoi": 0.908,
+     "pesq": 2.105
+    },
+    "delta": {
+     "kbps": 12.0,
+     "stoi": 0.897,
+     "pesq": 2.02
+    },
+    "adaptive": {
+     "kbps": 12.0,
+     "stoi": 0.903,
+     "pesq": 2.117
+    }
+   }
+  ],
+  "uniform": [
+   {
+    "bits": 4,
+    "uniform": {
+     "kbps": 33.0,
+     "stoi": 0.982,
+     "pesq": 3.548
+    },
+    "adaptive": {
+     "kbps": 33.0,
+     "stoi": 0.983,
+     "pesq": 3.875
+    }
+   },
+   {
+    "bits": 3,
+    "uniform": {
+     "kbps": 25.0,
+     "stoi": 0.959,
+     "pesq": 2.86
+    },
+    "adaptive": {
+     "kbps": 25.0,
+     "stoi": 0.968,
+     "pesq": 3.377
+    }
+   },
+   {
+    "bits": 2,
+    "uniform": {
+     "kbps": 17.0,
+     "stoi": 0.916,
+     "pesq": 2.152
+    },
+    "adaptive": {
+     "kbps": 17.0,
+     "stoi": 0.933,
+     "pesq": 2.565
+    }
+   }
+  ]
+ },
+ "nb": {
+  "points": [
+   32,
+   24,
+   16,
+   12
+  ],
+  "rows": [
+   {
+    "codec": "ADPCM (IMA)",
+    "cells": {
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.964,
+      "pesq": 3.227
+     }
+    }
+   },
+   {
+    "codec": "Wavelet, adaptive bits",
+    "cells": {
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.982,
+      "pesq": 3.83
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.964,
+      "pesq": 3.28
+     },
+     "16": {
+      "kbps": 16.0,
+      "stoi": 0.928,
+      "pesq": 2.487
+     },
+     "12": {
+      "kbps": 12.0,
+      "stoi": 0.903,
+      "pesq": 2.117
+     }
+    }
+   },
+   {
+    "codec": "MDCT transform coder",
+    "cells": {
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.995,
+      "pesq": 4.268
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.987,
+      "pesq": 3.987
+     },
+     "16": {
+      "kbps": 16.0,
+      "stoi": 0.967,
+      "pesq": 3.508
+     },
+     "12": {
+      "kbps": 12.0,
+      "stoi": 0.946,
+      "pesq": 3.137
+     }
+    }
+   },
+   {
+    "codec": "DCT-domain LPC",
+    "cells": {
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.979,
+      "pesq": 4.038
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.964,
+      "pesq": 3.762
+     },
+     "16": {
+      "kbps": 16.0,
+      "stoi": 0.939,
+      "pesq": 3.328
+     },
+     "12": {
+      "kbps": 12.0,
+      "stoi": 0.918,
+      "pesq": 2.975
+     }
+    }
+   }
+  ]
+ },
+ "wb": {
+  "points": [
+   64,
+   48,
+   32,
+   24
+  ],
+  "rows": [
+   {
+    "codec": "ADPCM (IMA)",
+    "cells": {
+     "64": {
+      "kbps": 64.0,
+      "stoi": 0.986,
+      "pesq": 3.288
+     }
+    }
+   },
+   {
+    "codec": "Wavelet, adaptive bits",
+    "cells": {
+     "64": {
+      "kbps": 64.0,
+      "stoi": 0.995,
+      "pesq": 3.975
+     },
+     "48": {
+      "kbps": 48.0,
+      "stoi": 0.989,
+      "pesq": 3.498
+     },
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.969,
+      "pesq": 2.72
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.952,
+      "pesq": 2.243
+     }
+    }
+   },
+   {
+    "codec": "MDCT transform coder",
+    "cells": {
+     "64": {
+      "kbps": 64.0,
+      "stoi": 0.999,
+      "pesq": 4.35
+     },
+     "48": {
+      "kbps": 48.0,
+      "stoi": 0.996,
+      "pesq": 4.02
+     },
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.986,
+      "pesq": 3.595
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.977,
+      "pesq": 3.355
+     }
+    }
+   },
+   {
+    "codec": "DCT-domain LPC",
+    "cells": {
+     "64": {
+      "kbps": 64.0,
+      "stoi": 0.993,
+      "pesq": 3.803
+     },
+     "48": {
+      "kbps": 48.0,
+      "stoi": 0.99,
+      "pesq": 3.695
+     },
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.98,
+      "pesq": 3.442
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.967,
+      "pesq": 3.183
+     }
+    }
+   }
+  ]
+ }
+}

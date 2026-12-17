@@ -34,7 +34,7 @@ import { VOWELS } from './formants';
       const { svg, w, h } = canvas(host, phone ? 200 : 240, 'Spectrum of the synthesized vowel');
       const fm = vowels[vowel], pad = 28;
       const X = (f: number) => 8 + (f / fmax) * (w - 16);
-      const Y = (db: number) => h - pad - ((Math.max(db, -45) + 45) / 75) * (h - pad - 22);
+      const Y = (db: number) => h - pad - ((-45 + 4 * Math.log1p(Math.exp((db + 45) / 4)) + 45) / 75) * (h - pad - 22);
       el('line', { x1: 8, x2: w - 8, y1: h - pad, y2: h - pad, stroke: LINE }, svg);
       axis(svg, X(0), h - 8, '0');
       axis(svg, X(fmax), h - 8, '4 kHz', { 'text-anchor': 'end' });

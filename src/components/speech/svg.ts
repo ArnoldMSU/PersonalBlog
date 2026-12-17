@@ -83,7 +83,7 @@ export function poly(xs: ArrayLike<number>, ys: ArrayLike<number | null>) {
 function smoothRun(p: [number, number][]) {
   const n = p.length;
   if (!n) return '';
-  const f = (v: number) => v.toFixed(1);
+  const f = (v: number) => v.toFixed(2);
   let d = `M${f(p[0][0])} ${f(p[0][1])}`;
   if (n === 1) return d;
   if (n === 2) return d + `L${f(p[1][0])} ${f(p[1][1])}`;

@@ -15,6 +15,7 @@ export function envelopeDb(f: number, formants: number[], fs = 16000, tilt = tru
     const dc = (1 - 2 * r * Math.cos(th) + r * r);
     mag += 20 * Math.log10(dc / Math.hypot(re, im));
   });
-  if (tilt) mag -= 12 * Math.log2(Math.max(f, 100) / 100);
+  // -12 dB/octave above 100 Hz, eased in below it (no corner)
+  if (tilt) mag -= 6 * Math.log2(1 + (f / 100) ** 2);
   return mag;
 }

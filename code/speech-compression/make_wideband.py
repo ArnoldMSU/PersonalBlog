@@ -2,7 +2,7 @@
 
     python make_wideband.py      # after fetch_clips.py; about three minutes
 
-Each codec is shown at the lowest bitrate where wideband PESQ stays near 3.3 or better.
+Each codec plays on the 16 kHz grid (64, 48, 32 kbps) at its lowest good rate.
 Writes audio wb-*.wav and data/wideband.json (table rows and clips).
 """
 
@@ -17,16 +17,15 @@ from codecflow import (
     ADPCM,
     LAR,
     PCM,
-    AdaptiveDelta,
     Codec,
     Frames,
     LogUniform,
     MDCTCoder,
     MuLaw,
-    Wavelet,
 )
 from codecflow.stages import DCTLPC
 from make_assets import DATA, load, save
+from make_coders import wavelet_codec
 
 WB = 16000
 NAMES = ["en-male", "en-female", "en-male-2", "en-female-2"]
@@ -39,15 +38,6 @@ DEMO = "en-female"
 def mdct_wb(kbps: float) -> Codec:
     stage = MDCTCoder(hop=320, kbps=kbps)
     return Codec([stage], "MDCT transform coder")
-
-
-def wavelet_wb(bits=(6, 5, 4, 4, 2)) -> Codec:
-    scale = LogUniform(5, 1e-4, 2.0)  # 5-bit log RMS
-    coder = AdaptiveDelta(
-        bits, modes=("pcm",) * 5, frame=320, scale_quant=scale
-    )
-    split = Wavelet("db5", levels=4)  # 0–0.5, 0.5–1, 1–2, 2–4, 4–8 kHz
-    return (split >> coder).named("Wavelet + adaptive quantizer")
 
 
 def dct_lpc_wb(kbps: float) -> Codec:
@@ -66,12 +56,12 @@ def dct_lpc_wb(kbps: float) -> Codec:
     return Codec([stage], "DCT-domain LPC")
 
 
-CODECS = [  # (slug, codec, family)
-    ("mulaw", (Frames(320) >> PCM(MuLaw(8))).named("μ-law PCM"), "waveform"),
-    ("adpcm", (Frames(320) >> ADPCM(4)).named("ADPCM (IMA)"), "waveform"),
-    ("wavelet", wavelet_wb(), "waveform"),
-    ("mdct", mdct_wb(32), "transform"),
-    ("dctlpc", dct_lpc_wb(28), "transform"),
+CODECS = [  # (slug, codec, family, kbps), on the 16 kHz grid 64 / 48 / 32 / 24 kbps
+    ("mulaw", (Frames(320) >> PCM(MuLaw(8))).named("μ-law PCM"), "waveform", 128),
+    ("adpcm", (Frames(320) >> ADPCM(4)).named("ADPCM (IMA)"), "waveform", 64),
+    ("wavelet", wavelet_codec(kbps=48, levels=4, frame=320), "waveform", 48),
+    ("mdct", mdct_wb(32), "transform", 32),
+    ("dctlpc", dct_lpc_wb(32), "transform", 32),
 ]
 
 
@@ -94,13 +84,12 @@ def main():
     narrow = resample_poly(resample_poly(x, 1, 2), 2, 1)[: len(x)]
     src = save("wb-nb", narrow, WB)
     audio.append({"label": "Same clip at 8 kHz", "meta": "telephone band", "src": src})
-    for slug, codec, family in CODECS:
+    for slug, codec, family, kbps in CODECS:
         q = [quality_wb(c, codec(c, WB).audio) for c in clips.values()]
-        kbps = codec(x, WB).kbps
         row = {
             "codec": codec.name,
             "family": family,
-            "kbps": round(float(kbps), 1),
+            "kbps": kbps,
             "pesq": round(float(np.mean([v["pesq"] for v in q])), 2),
             "stoi": round(float(np.mean([v["stoi"] for v in q])), 3),
         }

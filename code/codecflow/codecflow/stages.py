@@ -648,8 +648,8 @@ class MDCTCoder(Stage):
 
 
 class DCTLPC(Stage):
-    """The vocal tract applied in the DCT domain (our 2023 idea; TCX in AMR-WB+ works the
-    same way).
+    """The vocal tract applied in the DCT domain (TCX in AMR-WB+ works the same way).
+
 
     Each MDCT frame X is divided by the LPC envelope E_k = 1/|A(e^{jω_k})| sampled at the
     bin frequencies. What is left, U = X / (g E), is flat ("whitened") and is quantized
@@ -821,13 +821,13 @@ class Wavelet(Stage):
 
 
 class AdaptiveDelta(Stage):
-    """Adaptive quantization of wavelet bands, built on our closed-loop delta quantizer
-    (garch `AdaptiveDeltaQuantizer`).
+    """Adaptive quantization of wavelet bands (the WAX codec), with an optional
+    closed-loop delta quantizer on any band.
 
     Per frame and band the encoder sends a scale σ (5 bits, log), and every sample is
     coded with b bits on the grid s·(k + ½), s = c·σ:
         pcm:    σ = RMS of the band, c = GAUSS_STEP[b];  d_n = Q_b(x_n/σ)
-        delta:  σ = max |x_n − x_{n−1}| (garch LowPassEncoder), c = 1/(2^{b−1} − ½),
+        delta:  σ = max |x_n − x_{n−1}| (largest step), c = 1/(2^{b−1} − ½),
                 so the loop never overloads (Proposition 1); σ is rounded up.
                 d_n = Q_b(x_n/σ − x̂_{n−1}),  x̂_n = x̂_{n−1} + d_n   (decoder = running sum,
                 carried over from the previous frame)
