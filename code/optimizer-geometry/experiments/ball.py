@@ -3,6 +3,7 @@
 Run `python ball.py > ball_results.txt`. Each line: method, hyperparameter, share of
 401 starts that end within 0.15 of the global minimum, mean final loss.
 """
+
 import numpy as np
 
 
