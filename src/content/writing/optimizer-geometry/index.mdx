@@ -25,9 +25,9 @@ import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, Be
     'An optimizer with a blur length set directly, per tensor',
   ]}
   fresh={[
-    'Momentum\'s step is exactly the gradient of the loss averaged along the path (Proposition 2)',
-    'One first-order surface for gradient descent, SAM and momentum (Proposition 1)',
-    'Adam\'s least-squares surface: near a minimum the valley $\\tfrac12 x^\\top \\tfrac{PH+HP}{2} x$, exact only if $PH = HP$ (Proposition 4)',
+    'Reading momentum\'s step as the exact gradient of the loss averaged along its path (Proposition 2)',
+    'One first-order surface that puts gradient descent, SAM and momentum side by side (Proposition 1, assembled from known expansions)',
+    'The least-squares surface applied to Adam: near a minimum the valley $\\tfrac12 x^\\top \\tfrac{PH+HP}{2} x$, exact only if $PH = HP$ (Proposition 4)',
   ]}
 />
 
@@ -75,7 +75,7 @@ Drop two balls on the same bumpy loss (Fig. 1). Without momentum the ball stops 
 
 The short answers: yes, exactly for some optimizers and in the least-squares sense for all. To each optimizer we attach its **step field** $g(x)$, the average step taken at $x$ divided by the learning rate (Definition 1), and ask whether $g$ is a gradient field. Gradient descent and SAM[^sam] have surfaces that differ from $L$ by local corrections. Momentum's surface is a blur of $L$. Adam's field in general also swirls, so its surface is the best least-squares fit, and we compute it. The blur picture then gives an optimizer whose blur length is a schedule we choose.
 
-Known before: modified losses for small steps,[^igr] [^ghosh] also with memory,[^cs] SGD noise as smoothing,[^kly] graduated optimization,[^gh] and a ball of fixed radius rolled over the loss.[^rbo] New here: momentum's step is exactly the gradient of the loss averaged along the path, for a finite $\ell \approx s/(1-\beta)$ and not as an expansion in $h$ (Proposition 2). Gradient descent, SAM and momentum share a first-order surface $L + c\lVert\nabla L\rVert^p$ that keeps every minimum (Proposition 1). The surface is a least-squares fit whose residual, the swirl, is a test, with an exact condition for Adam (Propositions 3 and 4). The blur is set directly, per tensor. The code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry).
+Known before: modified losses for small steps,[^igr] [^ghosh] also with memory,[^cs] SAM as a penalty on the gradient norm,[^zhao] [^samsde] SGD noise as smoothing,[^kly] graduated optimization,[^gh] training on a smoothed loss,[^lpf] a ball of fixed radius rolled over the loss,[^rbo] the Helmholtz–Hodge split,[^hhd] the split of a Jacobian into a potential and a rotational part,[^balduzzi] and steps relative to the size of each layer.[^lars] [^fromage] The propositions below are short, and most of their parts follow from these results; after each one we say which. What we add is a viewpoint and a combination. Momentum's step is exactly the gradient of the loss averaged along the path, for a finite $\ell \approx s/(1-\beta)$ and not as an expansion in $h$ (Proposition 2). One first-order surface puts gradient descent, SAM and momentum side by side (Proposition 1). The least-squares surface, with its swirl as a test, applied to Adam gives near a minimum a symmetrized valley (Propositions 3 and 4). We found no earlier statement of these in this form, but each is an elementary consequence of known facts, so we call them propositions and not theorems. The blur is set directly, per tensor. The code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry).
 
 ## When is the surface actually smoothed?
 
@@ -157,6 +157,8 @@ Local corrections reshape the walls of a well and never remove it. To first orde
 
 Part 2 says that a short memory acts like SAM with $\rho = \ell$: both look a distance $\ell$ uphill. Part 3 says that a small blur is a short run of the heat equation, of time $\ell^2/d$. It lifts each point by its curvature, so narrow wells rise most; in 1D, $k_\ell * L \approx L + \ell^2 L''$. These expansions hold while $\ell$ is small against the width of a well. A well disappears beyond that regime, which Proposition 2 describes exactly. One caveat: $\rho\lVert\nabla L\rVert$ is not smooth at critical points and can turn a saddle into a local minimum, which matches the observation that SAM can get stuck at saddles.[^samsaddle]
 
+Where this comes from: part 1 is elementary. The SAM half of part 2 is the finite-difference form of a penalty on the gradient norm,[^zhao] and SAM's first-order loss is derived by Compagnoni et al.[^samsde] The momentum half agrees with the modified losses of momentum,[^ghosh] [^cs] whose coefficient of $\lVert\nabla L\rVert^2$ is proportional to the step size: with steps of fixed length that size scales like $1/\lVert\nabla L\rVert$, which leaves the first power. Part 3 is the standard expansion of a smoothed function, the heat equation behind graduated optimization.[^gh] Putting the three on one surface is ours.
+
 ## Momentum descends a blurred loss
 
 <Gist>
@@ -214,6 +216,8 @@ Momentum keeps the gradients it measured behind the ball. A gradient at a shifte
 Part 1 is exact and is the whole mechanism. Momentum never evaluates $L$ off its path, and the blur runs along the direction of travel only. Physically, the ball feels the slope averaged over the distance it travels within its memory of $1/(1-\beta)$ steps.
 
 Part 1 gives the first assumption of part 2 with $\ell = s/(-\ln\beta) \approx s/(1-\beta)$: the weight $(1-\beta)\beta^j$ is then the mass that the density $e^{-r/\ell}/\ell$ gives to $[js, (j+1)s)$, so $\bar L_k$ is a Riemann sum of $\kappa_\ell *_u L$. Part 2 is a model. Directions are not balanced at every point, and the step length changes during a run, so $\ell \approx \eta\lVert g\rVert/(1-\beta)$ is one number standing for many.
+
+Where this comes from: part 1 is the textbook unrolling of the momentum average. Reading it as the gradient of a loss shifted along the path, that is, a blur of finite length, is our viewpoint. Kleinberg et al. prove a stochastic relative: the noise of SGD makes it descend a convolved loss.[^kly] Part 2 is the polar-coordinates identity for a radial kernel.
 
 This $\ell$ shrinks during a run, because the learning rate decays and the slope falls near a minimum. Early on only the wide basins are left, and the ball rolls into one. Then the surface sharpens towards $L$, and the minimum under the ball moves towards a minimum of $L$. This is graduated optimization,[^gh] with a schedule that momentum sets itself.
 
@@ -294,7 +298,7 @@ $$
 The left side is zero. Test functions that vanish near the boundary give $\nabla\!\cdot r = 0$, and then all $\psi$ give $r\cdot\nu = 0$.
 </Proof>
 
-In words: every step field splits uniquely into the gradient of a surface and a part that only circulates, the Helmholtz–Hodge decomposition.[^hhd] For gradient descent $g = \nabla L$, so the surface is $L$ and the swirl is zero.
+In words: every step field splits uniquely into the gradient of a surface and a part that only circulates, the Helmholtz–Hodge decomposition.[^hhd] For gradient descent $g = \nabla L$, so the surface is $L$ and the swirl is zero. Proposition 3 restates this classical result, with the boundary condition it needs, only to fix the definitions.
 
 <Glance of="split" />
 
@@ -333,6 +337,8 @@ For part 3 put $y = x - x^\star$. Then $g = PHy = Sy + Ay$ and $Sy = \nabla\Phi^
 </Proof>
 
 In words: Adam always descends a surface in the least-squares sense of Definition 1. Near a minimum, where its factors have settled, that surface is again a valley, but with the symmetrized curvature $(PH+HP)/2$ instead of $H$. The antisymmetric rest only circulates around the minimum. It vanishes, and the surface is exact, only when the valley is aligned with the coordinate axes or the factors are equal.
+
+Where this comes from: parts 1 and 2 are the Poincaré lemma applied to $P\nabla L$. Part 3 is the classical split of a matrix into a symmetric part (strain) and an antisymmetric part (rotation), which game dynamics calls the potential and Hamiltonian parts.[^balduzzi] What we check is that on a ball this split is exactly the least-squares surface of Definition 1. One caveat: $P\nabla L$ is always the gradient of $L$ itself in the metric $P^{-1}$, so Adam is a gradient flow in a curved geometry. The swirl measures how far it is from a gradient in the flat metric, the one in which we draw and blur surfaces.
 
 Fig. 5 measures the other case on a valley tilted by 20°. Gradient descent leaves no swirl. For Adam about a third of the step field is swirl, and its closest surface is a different valley, turned toward the diagonal. Work on Adam's implicit bias also finds a geometry tied to the coordinates: a penalty on a perturbed one-norm of the gradient,[^cattaneo] and a preconditioned sharpness.[^adammanifold] [^adameos]
 
@@ -380,7 +386,7 @@ Why per tensor? A step shared by all weights shares its blur too, and in our run
 Part 1: the step of block $b$ is $\ell(1-\beta)\,v_b/\lVert v\rVert$, of length $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$. Proposition 2 turns a step of length $s$ along a steady direction into a blur of length $s/(-\ln\beta) \approx s/(1-\beta)$. Part 2 is the same computation with step length $\ell(1-\beta)\lVert x_b\rVert$. Part 3 by induction on $k$, with the hypothesis that $\tilde x_{j,b} = x_{j,b}/c$ and $\tilde x_{j,i} = x_{j,i}$ for $i \ne b$ and all $j \le k$. It holds at $k = 0$, and $m_0 = s_0 = 0$. At every $j \le k$, $\nabla_{\tilde x_b}\tilde L = c\,\nabla_{x_b}L$ and the other gradients agree. So $\tilde m_b = c\,m_b$ and $\tilde s_b = c^2 s_b$ after step $k$, and $u_b$ is unchanged; a bias correction multiplies both by scalars that cancel in $u_b/\lVert u_b\rVert$. The step length $\ell(1-\beta)\lVert\tilde x_b\rVert$ is $1/c$ times the original, so $\tilde x_{k+1,b} = x_{k+1,b}/c$. The other blocks see the same gradients and the same steps.
 </Proof>
 
-In words: with a shared step, a block with a small share of the gradient gets almost no blur, and in a transformer the gradients differ between blocks by orders of magnitude.[^hess] Under the relative rule, rescaling a block rescales its path and changes nothing else.
+In words: with a shared step, a block with a small share of the gradient gets almost no blur, and in a transformer the gradients differ between blocks by orders of magnitude.[^hess] Under the relative rule, rescaling a block rescales its path and changes nothing else. Steps relative to the size of each layer come from LARS and LAMB,[^lars] [^lamb] and invariance to rescaling a layer is the design principle of Fromage;[^fromage] part 3 checks it for our rule with Adam's direction.
 
 <Glance of="blocks" />
 
@@ -425,6 +431,11 @@ The theory is deterministic. The surface $k_\ell * L$ assumes balanced direction
 [^rbo]: M. Belgoumri et al., [Rolling Ball Optimizer: Learning by ironing out loss landscape wrinkles](https://arxiv.org/abs/2505.19527), 2025.
 [^samsde]: E. M. Compagnoni, L. Biggio, A. Orvieto, F. N. Proske, H. Kersting, A. Lucchi, [An SDE for Modeling SAM: Theory and Insights](https://arxiv.org/abs/2301.08203), ICML 2023.
 [^samsaddle]: H. Kim, J. Park, Y. Choi, J. Lee, [Stability Analysis of Sharpness-Aware Minimization](https://arxiv.org/abs/2301.06308), 2023.
+[^zhao]: Y. Zhao, H. Zhang, X. Hu, [Penalizing Gradient Norm for Efficiently Improving Generalization in Deep Learning](https://proceedings.mlr.press/v162/zhao22i.html), ICML 2022.
+[^lpf]: D. Bisla, J. Wang, A. Choromanska, [Low-Pass Filtering SGD for Recovering Flat Optima in the Deep Learning Optimization Landscape](https://proceedings.mlr.press/v151/bisla22a.html), AISTATS 2022.
+[^balduzzi]: D. Balduzzi, S. Racanière, J. Martens, J. Foerster, K. Tuyls, T. Graepel, [The Mechanics of n-Player Differentiable Games](https://arxiv.org/abs/1802.05642), ICML 2018.
+[^lars]: Y. You, I. Gitman, B. Ginsburg, [Large Batch Training of Convolutional Networks](https://arxiv.org/abs/1708.03888), 2017.
+[^fromage]: J. Bernstein, A. Vahdat, Y. Yue, M.-Y. Liu, [On the Distance between Two Neural Networks and the Stability of Learning](https://arxiv.org/abs/2002.03432), NeurIPS 2020.
 [^hhd]: H. Bhatia, G. Norgard, V. Pascucci, P.-T. Bremer, [The Helmholtz-Hodge Decomposition: A Survey](https://doi.org/10.1109/TVCG.2012.316), IEEE TVCG, 2013.
 [^ni]: Y. Quéau, J.-D. Durou, J.-F. Aujol, [Normal Integration: A Survey](https://arxiv.org/abs/1709.05940), J. Math. Imaging Vision, 2018.
 [^poincare]: The Poincaré lemma: on a star-shaped open set every closed form is exact (M. Spivak, *Calculus on Manifolds*, 1965, Theorem 4-11). For 1-forms, which is our case, a simply connected domain is enough.
