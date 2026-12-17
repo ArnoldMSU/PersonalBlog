@@ -22,18 +22,18 @@ const acc = (kind: string, hp: number) =>
     .filter((r: any) => r.split === 'test' && r.kind === kind && r.hp === hp)
     .map((r: any) => 100 * r.acc);
 // step sizes picked on a validation split held out from the training images
-const sgdm = acc('sgdm', 0.1),
+const sgdm = acc('sgdm', 0.05),
   ell = acc('ell', 1.5);
 const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
 const spec: PlotSpec = {
-  x: [89.2, 90.1],
+  x: [89.1, 90.1],
   y: [-0.7, 1.9],
   aspect: 1.25,
   aspectPhone: 1.4,
-  xAxis: { ends: ['89.2%', '90.1%'] },
-  ref: { x: 89.5 },
+  xAxis: { ends: ['89.1%', '90.1%'] },
+  ref: { x: 89.7 },
   ariaLabel:
-    'Test accuracy per seed: SGD with momentum near 89.5%, the blur schedule near 89.8%',
+    'Test accuracy per seed: SGD with momentum and the blur schedule both near 89.7%',
   points: [
     ...sgdm.map((x: number) => ({ x, y: 1, r: 5 })),
     ...ell.map((x: number) => ({ x, y: 0, r: 5, accent: true })),
@@ -79,14 +79,14 @@ const spec: PlotSpec = {
     <div class="card">
       <span class="pl mono">MLP on Fashion-MNIST: test accuracy, 10 seeds</span>
       <div class="host" data-plot={JSON.stringify(spec)}></div>
-      <p class="mono s">one dot per seed · dashed: 89.5%</p>
+      <p class="mono s">one dot per seed · dashed: 89.7%</p>
     </div>
   </div>
   <figcaption class="cap">
     Fig. 9 — Setting the blur length directly. Left: shrinking ℓ from 2 to 0 takes 91% of
     starts to the global minimum; normalizing alone gives 55%, heavy ball 27%. Right: on a
-    small network the same schedule gains 0.3 points over SGD with momentum, both tuned on
-    held-out data.
+    small network, both tuned on held-out data, the schedule ties SGD with momentum
+    (89.72% against 89.63%, within the seed spread).
   </figcaption>
 </figure>
 <script>

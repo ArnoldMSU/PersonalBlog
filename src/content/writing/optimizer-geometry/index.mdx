@@ -22,7 +22,7 @@ import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, Adam
     'Why Adam has no exact surface',
   ]}
   build={[
-    'A solver that rebuilds an optimizer\'s surface from its logged steps (Poisson equation, numpy and scipy)',
+    'A solver that rebuilds an optimizer\'s surface from its logged steps (Poisson equation, in PyTorch)',
     '1D and 2D experiments that compare the rebuilt surface with the predicted one',
     'A blur schedule set directly through normalized momentum steps, tested on the 1D loss and on a Fashion-MNIST network (Fig. 9)',
   ]}
@@ -37,7 +37,7 @@ Any optimizer moves along a field of arrows. For gradient descent the arrows are
 
 <Hero />
 
-The surface rebuilt from momentum's steps has no small wells, so there is nothing for the ball to get stuck in. Related ideas exist: SGD as descent on a smoothed loss,[^kly] graduated optimization,[^gh] and an optimizer that rolls a ball of fixed radius over the loss.[^rbo] We did not find momentum described as descent on a blurred loss whose blur length is speed times memory. All code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry) and uses numpy and scipy only.
+The surface rebuilt from momentum's steps has no small wells, so there is nothing for the ball to get stuck in. Related ideas exist: SGD as descent on a smoothed loss,[^kly] graduated optimization,[^gh] and an optimizer that rolls a ball of fixed radius over the loss.[^rbo] We did not find momentum described as descent on a blurred loss whose blur length is speed times memory. All code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry) and is plain PyTorch: it runs on a GPU when there is one and on the CPU otherwise.
 
 ## Three statements that hold in any dimension
 
@@ -132,9 +132,9 @@ For gradient descent the step depends on the position only, so $g = \nabla L$, t
 
 Computer vision calls this problem normal integration: a camera measures normals and one wants the shape.[^ni] We use its sparse least-squares solver on optimizer steps. The conditional mean is the average over all steps that begin in one grid cell, and $\nabla$ becomes forward differences:
 
-<RepoCode path="code/optimizer-geometry/geometry.py" lines="127-169" title="geometry.py: surface from slopes" />
+<RepoCode path="code/optimizer-geometry/geometry.py" lines="148-202" title="geometry.py: surface from slopes" />
 
-Fed the exact gradient of the 2D loss used below, the solver returns $L$ to within 0.02% and zero swirl.
+Fed the exact gradient of the 2D loss used below, the solver returns $L$ to within 0.3% of its range, the error of the grid, and zero swirl.
 
 ### Small steps never remove a minimum
 
@@ -352,7 +352,7 @@ Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however
 - Standard training sets $\ell$ only indirectly, through learning rate, momentum and gradient size.
 - A step of fixed length makes $\ell$ a schedule we choose.
 - On the loss of Fig. 4, shrinking $\ell$ from 2 to 0 takes 91% of starts to the global minimum, against 27% for heavy ball.
-- On a small network, with steps picked on held-out data, the gain is 0.3 points of test accuracy over 10 seeds.
+- On a small network, with steps picked on held-out data, it matches SGD with momentum: 0.1 points ahead over 10 seeds, within the noise.
 </Gist>
 
 Heavy ball's blur length $\ell \approx s/(1-\beta)$ follows the step length $s$, and $s$ follows the gradients. A learning-rate schedule therefore controls the blur only loosely. To control it exactly, we fix the step length.
@@ -370,11 +370,11 @@ Every step has length $\ell_k(1-\beta)$, so the blur length is $\ell_k$. In 1D t
 
 The first test uses the loss of Fig. 4 with 401 starts evenly spaced on $[-4.5, 4.5]$, $\beta = 0.9$ and 3,000 steps, followed by plain gradient descent until the ball stops. A start succeeds if it ends within 0.15 of the global minimum at $x = -1.53$. Each method gets its best setting from a small grid (Fig. 9, left). Heavy ball succeeds from 27% of starts, with a constant learning rate and with cosine decay alike. Normalized steps with a constant $\ell$ reach 55%. With $\ell$ shrinking linearly from 2 to 0 the rate is 91% (90.5% from 3, 81% from 1.5). So normalization alone takes the rate from 27% to 55%, and the schedule takes it from 55% to 91%.
 
-The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 epochs, $\beta = 0.9$, cosine decay, with the norm taken over all weights together. Each method picks its step from six values by accuracy on 10,000 images held out from the training set, averaged over three seeds: $h = 0.1$ for SGD with momentum ($h = 0.2$ diverges) and $\ell_0 = 1.5$ for the schedule, $\ell_0$ times the same cosine. On the validation images the two are close, 90.30% against 90.40%. Retrained on all 60,000 images with ten new seeds, SGD with momentum reaches 89.48 ± 0.10% test accuracy and a train loss of 0.132, and the schedule 89.82 ± 0.16% and 0.114 (Fig. 9, right). The gap of 0.34 points is larger than the seed spread (Welch's $t = 5.8$).
+The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 epochs, $\beta = 0.9$, cosine decay, with the norm taken over all weights together. Each method picks its step from six values by accuracy on 10,000 images held out from the training set, averaged over three seeds: $h = 0.05$ for SGD with momentum ($h = 0.2$ diverges) and $\ell_0 = 1.5$ for the schedule, $\ell_0$ times the same cosine. On the validation images the two are close, 90.37% against 90.50%. Retrained on all 60,000 images with ten new seeds, SGD with momentum reaches 89.63 ± 0.19% test accuracy and a train loss of 0.122, and the schedule 89.72 ± 0.15% and 0.114 (Fig. 9, right). The gap of 0.09 points is within the seed spread (Welch's $t = 1.2$, $p = 0.24$), so on this network the schedule is as good as tuned SGD with momentum, not better. It does reach a lower train loss.
 
 <ScheduleFig />
 
-The gain on the network is small and comes from one architecture, one dataset and 8 epochs, so it is a hint that needs a larger test. The code is in `experiments/ball.py` and `experiments/mlp.py`.
+One small network for 8 epochs cannot separate the two methods, so this needs a larger test. The code is in `experiments/ball.py` and `experiments/mlp.py`.
 
 ## Exact statements in low dimensions
 
@@ -475,7 +475,7 @@ The egg crate of Fig. 5 has $\lVert\xi\rVert = 6$. At $\ell = 0.4$ its amplitude
 <Gist>
 - The fixed surface rests on two assumptions: balanced directions and one blur length.
 - The coarse-to-fine picture has no theorem yet for how slowly $\ell$ must shrink.
-- The direct schedule has one small test on a network. Next: ResNet-18 on CIFAR-10.
+- The direct schedule ties tuned SGD with momentum on one small network. Next: ResNet-18 on CIFAR-10.
 </Gist>
 
 The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on one small network for 8 epochs. The next experiment is ResNet-18 on CIFAR-10, which needs a GPU.

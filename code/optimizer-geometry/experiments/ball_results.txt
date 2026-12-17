@@ -2,7 +2,7 @@ hb cos eta0 0.01 0.147 0.656
 hb cos eta0 0.03 0.247 0.324
 hb cos eta0 0.1 0.085 0.165
 hb cos eta0 0.3 0.269 0.123
-hb cos eta0 1.0 0.195 0.092
+hb cos eta0 1.0 0.19 0.094
 ell sched l0 0.25 0.135 0.079
 ell sched l0 0.5 0.324 -0.184
 ell sched l0 1 0.746 -0.485
