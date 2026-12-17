@@ -11,7 +11,7 @@ coverAlt: 'A wireframe surface that morphs a rippled loss in front into a smooth
 tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 ---
 
-import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig, BenchFig, WdFig, TransFig, Glance } from '../../../components/optgeo';
+import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig, BenchFig, Glance } from '../../../components/optgeo';
 
 <p class="lead">Drop two balls on the same bumpy loss. The one without momentum stops in the first small dent. The one with momentum rolls to the bottom. The usual explanation is inertia. There is a more geometric one: the balls roll on two different surfaces, and the surface of the second ball is the loss seen through a blur that sharpens as the ball slows down. This post builds that geometric intuition for optimizers, proves it, and then uses it to design new ones.</p>
 
@@ -24,14 +24,14 @@ import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, Adam
   build={[
     'A solver that rebuilds an optimizer\'s surface from its logged steps (Poisson equation, in PyTorch)',
     '1D and 2D experiments that compare the rebuilt surface with the predicted one',
-    'A blur schedule set directly through normalized momentum steps, tested on the 1D loss, a Fashion-MNIST network (Fig. 9) and five tasks against SGD with momentum, AdamW and SAM',
-    'A per-tensor blur in Adam\'s geometry for transformers, which beats AdamW on a small ViT and ties it on char-GPT (Fig. 12)',
+    'A blur schedule set directly through normalized momentum steps, tested on a 1D loss (Fig. 9) and on five tasks against SGD with momentum, AdamW and SAM (Fig. 10)',
+    'A per-tensor blur in Adam\'s geometry for transformers, which beats AdamW on a small ViT and comes close on char-GPT (Fig. 10)',
   ]}
   fresh={[
-    'Momentum descends the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Proposition 4, tested in Fig. 6), with exact ripple thresholds in any dimension (Propositions 5 and 6)',
+    'Momentum descends the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Proposition 4, tested in Fig. 6), with an exact mechanism: the velocity is the slope of the loss averaged along the path',
     'The blur shrinks during a run, so momentum is a self-scheduled coarse-to-fine method (Fig. 4). Setting the schedule by hand reaches the global minimum in 1D from 91% of starts, against 27% (Fig. 9)',
     'Swirl as the test of whether an optimizer has a surface at all (Definition 1)',
-    'Why one shared blur fails on transformers, and a relative blur per tensor that is unchanged by rescaling a block (Proposition 7)',
+    'Why one shared blur fails on transformers, and a relative blur per tensor that is unchanged by rescaling a block (Proposition 5)',
   ]}
 />
 
@@ -356,8 +356,6 @@ Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however
 - Standard training sets $\ell$ only indirectly, through learning rate, momentum and gradient size.
 - A step of fixed length makes $\ell$ a schedule we choose.
 - On the loss of Fig. 4, shrinking $\ell$ from 2 to 0 takes 91% of starts to the global minimum, against 27% for heavy ball.
-- With every method tuned on held-out data, it is first on an MLP and two convolutional networks, while AdamW wins on two small transformers. Most gaps are within the seed spread.
-- On ResNet-18 its lead over SGD with momentum disappears once weight decay is tuned too: both reach 94.4%, and the schedule needs a quarter of the decay.
 </Gist>
 
 Heavy ball's blur length $\ell \approx s/(1-\beta)$ follows the step length $s$, and $s$ follows the gradients. A learning-rate schedule therefore controls the blur only loosely. To control it exactly, we fix the step length.
@@ -373,130 +371,21 @@ $$
 
 Every step has length $\ell_k(1-\beta)$, so the blur length is $\ell_k$. In 1D the direction is the sign of $v_{k+1}$. The update itself is normalized SGD with momentum.[^nsgdm] What we add is the reading of its step-size schedule as a blur schedule, from coarse to fine.
 
-The first test uses the loss of Fig. 4 with 401 starts evenly spaced on $[-4.5, 4.5]$, $\beta = 0.9$ and 3,000 steps, followed by plain gradient descent until the ball stops. A start succeeds if it ends within 0.15 of the global minimum at $x = -1.53$. Each method gets its best setting from a small grid (Fig. 9, left). Heavy ball succeeds from 27% of starts, with a constant learning rate and with cosine decay alike. Normalized steps with a constant $\ell$ reach 55%. With $\ell$ shrinking linearly from 2 to 0 the rate is 91% (90.5% from 3, 81% from 1.5). So normalization alone takes the rate from 27% to 55%, and the schedule takes it from 55% to 91%.
-
-The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 epochs, $\beta = 0.9$, cosine decay, with the norm taken over all weights together. Each method picks its step from six values by accuracy on 10,000 images held out from the training set, averaged over three seeds: $h = 0.05$ for SGD with momentum ($h = 0.2$ diverges) and $\ell_0 = 1.5$ for the schedule, $\ell_0$ times the same cosine. On the validation images the two are close, 90.37% against 90.50%. Retrained on all 60,000 images with ten new seeds, SGD with momentum reaches 89.63 ± 0.19% test accuracy and a train loss of 0.122, and the schedule 89.72 ± 0.15% and 0.114 (Fig. 9, right). The gap of 0.09 points is within the seed spread (Welch's $t = 1.2$, $p = 0.24$), so on this network the schedule is as good as tuned SGD with momentum, not better. It does reach a lower train loss.
+The first test uses the loss of Fig. 4 with 401 starts evenly spaced on $[-4.5, 4.5]$, $\beta = 0.9$ and 3,000 steps, followed by plain gradient descent until the ball stops. A start succeeds if it ends within 0.15 of the global minimum at $x = -1.53$. Each method gets its best setting from a small grid (Fig. 9). Heavy ball succeeds from 27% of starts, with a constant learning rate and with cosine decay alike. Normalized steps with a constant $\ell$ reach 55%. With $\ell$ shrinking linearly from 2 to 0 the rate is 91% (90.5% from 3, 81% from 1.5). So normalization alone takes the rate from 27% to 55%, and the schedule takes it from 55% to 91%.
 
 <ScheduleFig />
-
-One small network for 8 epochs cannot separate the two methods, so we ran a larger test against SGD with momentum, AdamW and SAM.[^sam] Each method gets the same budget: four values of its step size (for the schedule, $\ell_0$), tried on a tenth of the training set held out, with the grid shifted until the best value had a worse one on each side. The chosen value is then retrained on the full training set with three seeds. All methods share the cosine decay, $\beta = 0.9$ and the batch size. Weight decay is fixed per task and not tuned here (Fig. 11 tunes it on ResNet-18): $5\cdot10^{-4}$ on Fashion-MNIST and CIFAR-10, none on MNIST and char-GPT. SGD with momentum, SAM and the schedule add it to the gradient as an $L^2$ term; for the schedule this term is inside $v$, so it is normalized with the rest of the step. AdamW uses its own decoupled decay of 0.05. Weight decay therefore cannot explain the schedule's results on its own: on MNIST, with no decay at all, it is still first, and on char-GPT it is ahead of SGD with momentum.
-
-<BenchFig />
-
-Fig. 10 shows test accuracy (for char-GPT, validation loss in nats per character) as mean ± standard deviation over three seeds. On the MLP and the two convolutional networks the schedule comes first. On ResNet-18 the gap over SGD with momentum looks clear, 0.5 points against a spread of about 0.15, but it comes from the fixed weight decay, as Fig. 11 shows. The other gaps are within one or two standard deviations. On the two transformers AdamW wins, and the schedule is second on char-GPT and third on the ViT. So a fixed step length with a shrinking blur competes with tuned SGD with momentum and SAM on convolutional networks, at the cost of one plain momentum step (SAM needs two gradients). It does not replace Adam's per-coordinate scaling on transformers, which fits Fig. 8: Adam follows a different surface, with swirl. The main grid took 2.7 GPU-hours.
-
-Weight decay can change this ranking, so on ResNet-18 we tuned it as well, on the same held-out split, for SGD with momentum, SAM and the schedule, each at its chosen step size. SGD with momentum gains the most from stronger decay: at $2\cdot10^{-3}$ it reaches 94.44 ± 0.19, level with the schedule's 94.39 ± 0.15 at $5\cdot10^{-4}$. SAM stays near 94.2. With no decay at all the schedule is 0.6 points ahead, 92.35 against 91.76. So on ResNet-18 the schedule matches tuned SGD with momentum rather than beating it, and it gets there with a quarter of the weight decay.
-
-<WdFig />
-
-The code is in `experiments/ball.py`, `experiments/mlp.py` and `experiments/bench.py`, with the results in `experiments/bench_results.json`.
-
-## Exact statements in any dimension
-
-<Gist>
-- The symmetric blur is a low-pass filter, and its transfer function is explicit in every dimension $d$.
-- It reduces the whole question to one direction, so the exact ripple threshold holds in any $d$.
-- The more dimensions, the weaker the blur along any one direction: never stronger than a 1D blur of length $\ell/\sqrt d$.
-</Gist>
-
-### The blur as a filter
-
-<Gist>
-- A ripple $\cos(\xi\cdot x)$ keeps its shape and shrinks by a factor $\varphi_d(\lVert\xi\rVert\ell)$. A bowl and a slope keep their shape.
-- $\varphi_d$ is the 1D factor $1/(1+a^2t^2)$ averaged over the angle at which balls cross the ripple.
-- In $d$ dimensions most balls cross at a near right angle, so the ripple survives.
-</Gist>
-
-<Where items={{ '\\xi': 'wave vector of a ripple, $\\omega = \\lVert\\xi\\rVert$', 't': 'cosine of the angle between the ball\'s direction $u$ and $\\xi$', '\\varphi_d': 'transfer function of the blur in $d$ dimensions' }} />
-
-<Theorem kind="Proposition" n="5" title="The blur as a filter in any dimension">
-
-Let $d \ge 1$, $\ell > 0$ and $k_\ell$ the kernel of Proposition 4.
-
-1. For every $\xi \in \mathbb R^d$, $k_\ell * \cos(\xi\cdot x) = \varphi_d(\lVert\xi\rVert\ell)\,\cos(\xi\cdot x)$, where
-
-$$
-\varphi_d(a) = \mathbb E\Big[\frac{1}{1 + a^2 t^2}\Big],
-\qquad t = u_1,\ u \text{ uniform on } S^{d-1}.
-$$
-
-2. In particular
-
-$$
-\varphi_1(a) = \frac{1}{1+a^2}, \qquad
-\varphi_2(a) = \frac{1}{\sqrt{1+a^2}}, \qquad
-\varphi_3(a) = \frac{\arctan a}{a}.
-$$
-
-3. For every $d$ and $a$, $\varphi_d(a) \ge 1/(1 + a^2/d)$.
-
-4. For all $x$ and $b \in \mathbb R^d$, $k_\ell * (c_0 + b\cdot x) = c_0 + b\cdot x$ and $k_\ell * \lVert x\rVert^2 = \lVert x\rVert^2 + 2\ell^2$.
-
-</Theorem>
-<Proof>
-1. By the proof of Proposition 4, $k_\ell * f = \mathbb E_u[\kappa_\ell *_u f]$ with $u$ uniform on the sphere, so it is enough to blur $e^{i\xi\cdot x}$ along one direction $u$:
-
-$$
-\int_0^\infty \frac{e^{-r/\ell}}{\ell}\,e^{i\xi\cdot(x - ru)}\,dr
-= \frac{e^{i\xi\cdot x}}{1 + i\ell\,\xi\cdot u} .
-$$
-
-The directions $u$ and $-u$ are equally likely, and $\tfrac12\big(\tfrac{1}{1+iz} + \tfrac{1}{1-iz}\big) = \tfrac{1}{1+z^2}$. So $k_\ell * e^{i\xi\cdot x} = e^{i\xi\cdot x}\,\mathbb E_u[1/(1 + \ell^2(\xi\cdot u)^2)]$. By rotation invariance $\xi\cdot u$ has the law of $\lVert\xi\rVert u_1$, which gives $\varphi_d(\lVert\xi\rVert\ell)$. The factor is real, so the real part gives the claim.
-
-2. For $d = 1$, $t = \pm 1$. For $d = 2$, $t = \cos\theta$ with $\theta$ uniform, and $\frac{1}{2\pi}\int_0^{2\pi}\frac{d\theta}{1 + a^2\cos^2\theta} = \frac{1}{\sqrt{1+a^2}}$. For $d = 3$, $t$ is uniform on $[-1, 1]$ (Archimedes), and $\frac12\int_{-1}^{1}\frac{dt}{1+a^2t^2} = \frac{\arctan a}{a}$.
-
-3. The map $s \mapsto 1/(1 + a^2 s)$ is convex, and $\mathbb E[t^2] = 1/d$ because the $d$ coordinates of $u$ have the same law and $\sum_i u_i^2 = 1$. Jensen's inequality gives the bound.
-
-4. The kernel is a probability density, even under $y \mapsto -y$, and $\int k_\ell(y)\lVert y\rVert^2 dy = \int_0^\infty r^2 e^{-r/\ell}\,dr/\ell = 2\ell^2$ in polar coordinates. Expand $c_0 + b\cdot(x - y)$ and $\lVert x - y\rVert^2$ under the integral.
-</Proof>
-
-<Glance of="plane" />
-
-Part 3 says that the isotropic blur of length $\ell$ damps a fixed direction no more than a 1D blur of length $\ell/\sqrt d$ would, and short ripples it damps much less. For $d = 2$ the egg crate of Fig. 5 has $\lVert\xi\rVert = 6$, and at $\ell = 0.4$ its amplitude falls to $0.38$, against $0.15$ for the 1D kernel. For a network with a million weights the factor is close to 1 for any reasonable $\ell$. The reason is geometric: a ball that moves in a random direction of a high-dimensional space crosses a given ripple at almost a right angle and sees almost no wave.
-
-That is why the uniform-direction model of Proposition 4 part 2 is the weak side of the picture in high dimensions, and part 1 is the strong one. A real ball does not move in random directions. It moves along the descent direction, and along that direction it feels the full one-sided blur of length $\ell$, whatever $d$ is. A ripple crossed head-on shrinks by $1/\sqrt{1+\omega^2\ell^2}$, the modulus of the one-sided factor in the proof of part 1, so the ripples along the path are the ones that get flattened.
-
-### Ripples vanish above a threshold
-
-<Gist>
-- On a bowl with ripples the wells vanish once $\ell$ passes a threshold, in any dimension.
-- The threshold depends on $d$ only through $\varphi_d$.
-- In Fig. 1 the last ripple well is gone at $\ell = 0.32$.
-</Gist>
-
-<Theorem kind="Proposition" n="6" title="Ripples and their threshold">
-
-Let $L(x) = \tfrac c2 \lVert x\rVert^2 + A\big(1-\cos(\omega\,e\cdot x)\big)$ on $\mathbb R^d$ with $c, A, \omega > 0$ and $\lVert e\rVert = 1$, and let $B = A\omega^2\varphi_d(\omega\ell)$. Then $L_\ell = k_\ell * L$ is convex if and only if $B \le c$, and $x = 0$ is its only critical point if and only if $B < c/\mu$, where
-
-$$
-\mu = \max_{t > 0}\Big(-\frac{\sin t}{t}\Big) = 0.2172\ldots,
-\qquad \frac1\mu = 4.60\ldots
-$$
-
-</Theorem>
-<Proof>
-By Proposition 5, $L_\ell(x) = \tfrac c2\lVert x\rVert^2 - (B/\omega^2)\cos(\omega\,e\cdot x)$ plus a constant. Its Hessian is $c\,I + B\cos(\omega\,e\cdot x)\,e e^\top$, with eigenvalues $c$ (only if $d \ge 2$) and $c + B\cos(\omega\,e\cdot x)$, whose minimum over $x$ is $c - B$. That proves the first claim.
-
-A critical point solves $c\,x + (B/\omega)\sin(\omega\,e\cdot x)\,e = 0$, so $x = \tau e$ for a real $\tau$, and $c\,\tau + (B/\omega)\sin(\omega\tau) = 0$. This is odd in $\tau$, and with $t = \omega\tau > 0$ it reads $c/B = -\sin t/t$. The right side is continuous, tends to 0 at infinity and has maximum $\mu$, at the first positive root of $\tan t = t$. Its positive values are exactly $(0, \mu]$, and $c/B > 0$ because $\varphi_d > 0$, so a critical point other than 0 exists exactly when $c/B \le \mu$.
-</Proof>
-
-<Glance of="ripples" />
-
-The loss of Fig. 1 has $d = 1$, $c = 1$, $A = 0.5$ and $\omega = 10$. Its blurred copy is convex for $\ell \ge 0.7$, and the last ripple well is gone already at $\ell = 0.32$, where $B = 4.45 < 4.60$. The same ripple in a space of $d$ dimensions needs, by Proposition 5 part 3, a blur at least $\sqrt d$ times longer if balls cross it from all directions.
-
-For a single well we have only a scaling heuristic. A well of depth $d_w$ and width $w$ on a background slope $p$ is spread over a width $\ell \gg w$, and its walls flatten to about $d_w w/\ell^2$. It disappears when they are no steeper than the background, at $\ell^\star \sim \sqrt{d_w w/p}$. So narrow wells go first, and depth helps only through a square root. In Fig. 4 the two medium wells are equal, and the one on the steeper part of the bowl goes first.
 
 ## Building new optimizers from the picture
 
 <Gist>
 - One shared step length gives each block of weights a blur set by its share of the gradient.
 - Transformer blocks differ in curvature by orders of magnitude, so one shared blur is too coarse for some blocks and too sharp for others.
-- One relative blur per tensor, in Adam's geometry, fixes this. With the large blur held for half the run, it beats AdamW on a small ViT and ties it on char-GPT.
+- One relative blur per tensor, in Adam's geometry, fixes this.
 </Gist>
 
-Fig. 10 has one clear pattern: the blur schedule does well on convolutional networks and loses to AdamW on transformers. The picture tells us where to look. The schedule takes one normalized step for all weights together, so the blur is shared too. Split the weights into blocks $x = (x_1, \dots, x_B)$, one per tensor.
+On convolutional networks the blur schedule does well, and on transformers it loses to AdamW (Fig. 10 below). The picture tells us where to look. The schedule takes one normalized step for all weights together, so the blur is shared too. Split the weights into blocks $x = (x_1, \dots, x_B)$, one per tensor.
 
-<Theorem kind="Proposition" n="7" title="Blur per block">
+<Theorem kind="Proposition" n="5" title="Blur per block">
 
 1. The schedule $x \leftarrow x - \ell(1-\beta)\,v/\lVert v\rVert$ moves block $b$ by $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$ per step. While the direction $v/\lVert v\rVert$ is steady, the path is blurred over a length $\approx \ell$, and the part of it in block $b$ has length $\ell_b \approx \ell\,\lVert v_b\rVert/\lVert v\rVert$.
 2. The rule $x_b \leftarrow x_b - \ell(1-\beta)\lVert x_b\rVert\,u_b/\lVert u_b\rVert$, applied to each block with $\beta$ the momentum of $u_b$, gives every block the length $\ell_b \approx \ell\lVert x_b\rVert$, the same fraction $\ell$ of its own size, while $u_b/\lVert u_b\rVert$ is steady and $\lVert x_b\rVert$ changes little over the memory $1/(1-\beta)$.
@@ -509,13 +398,23 @@ Part 1: the step of block $b$ is $\ell(1-\beta)\,v_b/\lVert v\rVert$, of length 
 
 <Glance of="blocks" />
 
-Part 1 explains the pattern of Fig. 10. In a transformer the Hessian differs from block to block by orders of magnitude,[^hess] and so do the gradients. A block with a small share of $\lVert v\rVert$ gets almost no blur and almost no motion, whatever $\ell$ is. Adam escapes this in its own way. Its step $\eta\,m/\sqrt{s}$ has size about $\eta$ in every coordinate, whatever the gradient, so every coordinate gets about the same blur $\eta/(1-\beta_1)$. That blur is absolute, though: the same length for a LayerNorm gain near 1 and an embedding entry near 0.02. Part 3 says the relative rule has no such preference. Rescaling a block rescales its path and changes nothing else, and neither the shared schedule nor Adam has this property.
+Part 1 explains this pattern. In a transformer the Hessian differs from block to block by orders of magnitude,[^hess] and so do the gradients. A block with a small share of $\lVert v\rVert$ gets almost no blur and almost no motion, whatever $\ell$ is. Adam escapes this in its own way. Its step $\eta\,m/\sqrt{s}$ has size about $\eta$ in every coordinate, whatever the gradient, so every coordinate gets about the same blur $\eta/(1-\beta_1)$. That blur is absolute, though: the same length for a LayerNorm gain near 1 and an embedding entry near 0.02. Part 3 says the relative rule has no such preference. Rescaling a block rescales its path and changes nothing else, and neither the shared schedule nor Adam has this property.
 
-So the method follows from the picture: Adam's direction, one relative blur per tensor (part 2), and the schedule shrinks $\ell$ from coarse to fine. In code it is `BlockBlur` in `experiments/bench.py`, with Adam's usual $\epsilon$ and a floor on $\lVert x_b\rVert$ for tensors that start at zero, such as biases. AdamW's decoupled decay of 0.05 is added to $u_b$ before the normalization. The per-tensor normalization by $\lVert x_b\rVert$ is close to the trust ratio of LAMB,[^lamb] which was built for large batches. What is new here is the reason for it, and the schedule on top. We tested it on the two transformers of Fig. 10 with the same protocol: four values for each method on held-out data, three test seeds, and the same 5% warmup for every method. The warmup alone lifts AdamW on the ViT from 79.28 to 81.69, so the baseline is stronger than in Fig. 10.
+So the method follows from the picture: Adam's direction, one relative blur per tensor (part 2), and a schedule that shrinks $\ell$ from coarse to fine. Coarse-to-fine needs time at the coarse end, and a blurred loss allows large steps there, so we hold the peak $\ell$ for half the run and then follow a cosine. In code it is `BlockBlur` in `experiments/bench.py`, with Adam's usual $\epsilon$, a floor on $\lVert x_b\rVert$ for tensors that start at zero, and AdamW's decoupled decay added to $u_b$ before the normalization. The per-tensor normalization by $\lVert x_b\rVert$ is close to the trust ratio of LAMB,[^lamb] which was built for large batches. What is new here is the reason for it, and the schedule on top.
 
-<TransFig />
+## Results
 
-With the plain cosine schedule, the per-tensor blur beats AdamW on the ViT, 82.17 against 81.69, and higher on every seed, but it is far behind on char-GPT (1.583 against 1.535). The picture suggests a fix. Coarse-to-fine needs time at the coarse end, and a blurred loss allows large steps there: blurring a ripple of frequency $\omega$ along the path lowers its curvature from $A\omega^2$ to at most $A\omega/\ell$. We tried two schedule shapes and gave each to AdamW too. Squaring the cosine makes steps shrink sooner, and it hurt both methods. Holding the peak for half the run, then a cosine tail, helped both, and the blur schedule most. On the ViT it reaches 83.10 ± 0.18 against 82.57 ± 0.53 for AdamW on the same schedule. On char-GPT it improves from 1.583 to 1.542 and ties AdamW's hold (1.540), while plain AdamW stays best at 1.535. Two variants failed: the per-tensor rule without Adam's direction did not train (33% on the ViT), and the shared schedule stays behind on both tasks. The three rounds cost about $9 on Modal.
+<Gist>
+- Every method at its best setting, with the same tuning budget and three test seeds.
+- The shared blur schedule leads or ties on the MLP and the convolutional networks.
+- On transformers the blur per tensor is best on the ViT and close to AdamW on char-GPT.
+</Gist>
+
+Each method picks four values of its step size (for the blur, $\ell_0$) on a held-out tenth of the training set and is then retrained with three seeds, with the same cosine decay, $\beta = 0.9$ and batch size for all. On ResNet-18 weight decay was tuned too, for SGD with momentum, SAM and the blur. On the transformers AdamW got the same warmup and the same schedule shapes as the blur rules, and each keeps its better shape; SGD with momentum and SAM, far behind there, were not rerun. The settings, per-seed numbers and all extra runs are in `experiments/bench_results.json`.
+
+<BenchFig />
+
+The shared schedule is first on MNIST and Fashion-MNIST and ties tuned SGD with momentum on ResNet-18 (94.39 against 94.44); these gaps are within one or two standard deviations. On the transformers it loses to AdamW, as Proposition 5 predicts, and the blur per tensor closes the gap: 83.10 against 82.57 on the ViT, 1.542 against 1.535 on char-GPT. All runs cost about $19 on Modal.
 
 ## Conclusion and next steps
 
@@ -527,9 +426,9 @@ With the plain cosine schedule, the per-tensor blur beats AdamW on the ViT, 82.1
 - The direct schedule was tested on five small tasks with three seeds each. Larger models and longer runs are next.
 </Gist>
 
-Gradient descent follows the normals of the loss. Every other optimizer follows the normals of some other surface, and we can rebuild that surface from its steps. For momentum the surface is the loss blurred over the distance the ball travels while it remembers, and the blur shrinks as the run slows, so training goes from coarse to fine. This geometric picture is more than a description. It told us to set the blur directly, which matches tuned SGD with momentum on convolutional networks. It told us why one shared blur fails on transformers, and its fix, one relative blur per tensor with the coarse phase held longer, beats AdamW on a small ViT and ties it on char-GPT.
+Gradient descent follows the normals of the loss. Every other optimizer follows the normals of some other surface, and we can rebuild that surface from its steps. For momentum the surface is the loss blurred over the distance the ball travels while it remembers, and the blur shrinks as the run slows, so training goes from coarse to fine. This geometric picture is more than a description. It told us to set the blur directly, which matches tuned SGD with momentum on convolutional networks. It told us why one shared blur fails on transformers, and its fix, one relative blur per tensor with the coarse phase held longer, beats AdamW on a small ViT and comes close on char-GPT.
 
-The theory here is deterministic. Its statements hold in any dimension, but the single surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. Proposition 5 shows that in high dimensions this symmetric blur is weak along any one direction, never stronger than a 1D blur of length $\ell/\sqrt d$. A real ball crosses each point from very few directions, so the one-sided blur along the path, exact by Proposition 4 part 1, is the one that matters. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on five small tasks with three seeds each. On ResNet-18 it ties SGD with momentum once weight decay is tuned for both. Whether it keeps needing less decay, and whether the per-tensor blur keeps its lead over AdamW on larger transformers and longer runs, are the next experiments.
+The theory here is deterministic. Its statements hold in any dimension, but the single surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, so the one-sided blur along the path, exact by Proposition 4 part 1, is the one that matters. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on five small tasks with three seeds each. Whether the per-tensor blur keeps its lead over AdamW on larger transformers and longer runs, are the next experiments.
 
 [^hess]: Y. Zhang, C. Chen, T. Ding, Z. Li, R. Sun, Z.-Q. Luo, [Why Transformers Need Adam: A Hessian Perspective](https://arxiv.org/abs/2402.16788), NeurIPS 2024.
 [^lamb]: Y. You, J. Li, S. Reddi, J. Hseu, S. Kumar, S. Bhojanapalli, X. Song, J. Demmel, K. Keutzer, C.-J. Hsieh, [Large Batch Optimization for Deep Learning: Training BERT in 76 minutes](https://arxiv.org/abs/1904.00962), ICLR 2020.

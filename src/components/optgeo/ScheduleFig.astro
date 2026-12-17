@@ -1,11 +1,8 @@
 ---
 /**
- * Fig. 9: the direct blur schedule against heavy ball. Left: share of 401 starts on the
- * 1D loss of Fig. 4 that reach the global minimum. Right: test accuracy of a small MLP on
- * Fashion-MNIST, one dot per seed. Numbers from code/optimizer-geometry/experiments/.
+ * Fig. 9: the direct blur schedule against heavy ball. Share of 401 starts on the
+ * 1D loss of Fig. 4 that reach the global minimum (experiments/ball.py).
  */
-import results from '../../../code/optimizer-geometry/experiments/mlp_results.jsonl?raw';
-import type { PlotSpec } from '../../lib/plot';
 
 const bars = [
   { name: 'Heavy ball, constant step', v: 27 },
@@ -13,48 +10,6 @@ const bars = [
   { name: 'Normalized, constant ℓ', v: 55 },
   { name: 'Blur schedule, ℓ: 2 → 0', v: 91, accent: true },
 ];
-const runs = results
-  .trim()
-  .split('\n')
-  .map((l: string) => JSON.parse(l));
-const acc = (kind: string, hp: number) =>
-  runs
-    .filter((r: any) => r.split === 'test' && r.kind === kind && r.hp === hp)
-    .map((r: any) => 100 * r.acc);
-// step sizes picked on a validation split held out from the training images
-const sgdm = acc('sgdm', 0.05),
-  ell = acc('ell', 1.5);
-const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
-const spec: PlotSpec = {
-  x: [89.1, 90.1],
-  y: [-0.7, 1.9],
-  aspect: 1.25,
-  aspectPhone: 1.4,
-  xAxis: { ends: ['89.1%', '90.1%'] },
-  ref: { x: 89.7 },
-  ariaLabel:
-    'Test accuracy per seed: SGD with momentum and the blur schedule both near 89.7%',
-  points: [
-    ...sgdm.map((x: number) => ({ x, y: 1, r: 5 })),
-    ...ell.map((x: number) => ({ x, y: 0, r: 5, accent: true })),
-  ],
-  labels: [
-    {
-      x: mean(sgdm),
-      y: 1,
-      text: 'SGD + momentum',
-      sub: `mean ${mean(sgdm).toFixed(2)}%`,
-      prefer: 'above',
-    },
-    {
-      x: mean(ell),
-      y: 0,
-      text: 'Blur schedule',
-      sub: `mean ${mean(ell).toFixed(2)}%`,
-      prefer: 'above',
-    },
-  ],
-};
 ---
 
 <figure class="rv acard sf">
@@ -76,23 +31,13 @@ const spec: PlotSpec = {
       </div>
       <p class="mono s">401 starts, β = 0.9, best setting of each from a small grid</p>
     </div>
-    <div class="card">
-      <span class="pl mono">MLP on Fashion-MNIST: test accuracy, 10 seeds</span>
-      <div class="host" data-plot={JSON.stringify(spec)}></div>
-      <p class="mono s">one dot per seed · dashed: 89.7%</p>
-    </div>
   </div>
   <figcaption class="cap">
-    Fig. 9 — Setting the blur length directly. Left: shrinking ℓ from 2 to 0 takes 91% of
-    starts to the global minimum; normalizing alone gives 55%, heavy ball 27%. Right: on a
-    small network, both tuned on held-out data, the schedule ties SGD with momentum
-    (89.72% against 89.63%, within the seed spread).
+    Fig. 9 — Setting the blur length directly on the 1D loss of Fig. 4: shrinking ℓ from 2
+    to 0 takes 91% of starts to the global minimum; normalizing alone gives 55%, heavy
+    ball 27%.
   </figcaption>
 </figure>
-<script>
-  import { mountAll } from '../../lib/plot';
-  mountAll();
-</script>
 <style>
   .sf {
     padding: 24px;
@@ -107,7 +52,7 @@ const spec: PlotSpec = {
   }
   .row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
   .card {

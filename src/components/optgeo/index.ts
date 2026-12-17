@@ -9,5 +9,3 @@ export { default as FromArrows } from './FromArrows.astro';
 export { default as ScheduleFig } from './ScheduleFig.astro';
 export { default as Glance } from './Glance.astro';
 export { default as BenchFig } from './BenchFig.astro';
-export { default as WdFig } from './WdFig.astro';
-export { default as TransFig } from './TransFig.astro';

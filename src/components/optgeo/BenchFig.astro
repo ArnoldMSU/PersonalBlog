@@ -1,42 +1,94 @@
 ---
 /**
- * Fig. 10: the blur schedule against SGD with momentum, SAM and AdamW on five tasks.
- * Mean and standard deviation over 3 test seeds at the value picked on held-out data.
+ * Fig. 10: final numbers of five optimizers on five tasks, each method at its best setting
+ * (step size, and on ResNet-18 weight decay, picked on held-out data; on the transformers
+ * the better of the schedule shapes run for both AdamW and the blur). 3 test seeds.
  * Numbers from code/optimizer-geometry/experiments/bench_results.json.
  */
 import bench from '../../../code/optimizer-geometry/experiments/bench_results.json';
 
-const R = bench.results as Record<
-  string,
-  Record<string, { mean: number; std: number; value: number }>
->;
+type Cell = { mean: number; std: number };
+const B = bench as any;
+const R = B.results as Record<string, Record<string, Cell>>;
+const T = B.transformers as Record<string, Record<string, Cell>>;
+const W = B.wd_ablation;
+// best of the variants a method was run with (schedule shape, warmup), by mean
+const best = (lower: boolean, ...cs: (Cell | undefined)[]) =>
+  cs
+    .filter((c): c is Cell => !!c)
+    .reduce((a, c) => ((lower ? c.mean < a.mean : c.mean > a.mean) ? c : a));
+const wd = (m: string): Cell => {
+  const [mean, std] = W.test[m][String(W.picked[m])] ?? [];
+  return { mean, std };
+};
+const tf = (task: string, lower: boolean, ...keys: string[]) =>
+  best(lower, ...keys.map((k) => T[task][k]));
 const methods = [
   { key: 'sgdm', name: 'SGD + mom.' },
   { key: 'sam', name: 'SAM' },
   { key: 'adamw', name: 'AdamW' },
   { key: 'blur', name: 'Blur', accent: true },
+  { key: 'tensor', name: 'Blur / tensor', accent: true },
 ];
-const tasks = [
-  { key: 'mnist', name: 'MNIST', sub: 'MLP · 10 epochs' },
-  { key: 'fmnist', name: 'Fashion-MNIST', sub: 'CNN · 15 epochs' },
-  { key: 'cifar_resnet', name: 'CIFAR-10', sub: 'ResNet-18 · 50 epochs' },
-  { key: 'cifar_vit', name: 'CIFAR-10', sub: 'ViT, 3M · 50 epochs' },
-  { key: 'chargpt', name: 'Shakespeare', sub: 'char-GPT · loss ↓', lower: true },
+const tasks: {
+  name: string;
+  sub: string;
+  lower?: boolean;
+  cells: Record<string, Cell | undefined>;
+}[] = [
+  { name: 'MNIST', sub: 'MLP · 10 epochs', cells: R.mnist },
+  { name: 'Fashion-MNIST', sub: 'CNN · 15 epochs', cells: R.fmnist },
+  {
+    name: 'CIFAR-10',
+    sub: 'ResNet-18 · 50 epochs',
+    cells: {
+      sgdm: wd('sgdm'),
+      sam: wd('sam'),
+      adamw: R.cifar_resnet.adamw,
+      blur: wd('blur'),
+    },
+  },
+  {
+    name: 'CIFAR-10',
+    sub: 'ViT, 3M · 50 epochs',
+    cells: {
+      sgdm: R.cifar_vit.sgdm,
+      sam: R.cifar_vit.sam,
+      adamw: tf('cifar_vit', false, 'adamw', 'adamw_hold', 'adamw_sq'),
+      blur: best(false, R.cifar_vit.blur, T.cifar_vit.blur),
+      tensor: tf('cifar_vit', false, 'blur_adam', 'blur_adam_hold', 'blur_adam_sq'),
+    },
+  },
+  {
+    name: 'char-GPT',
+    sub: 'Shakespeare · loss ↓',
+    lower: true,
+    cells: {
+      sgdm: R.chargpt.sgdm,
+      sam: R.chargpt.sam,
+      adamw: tf('chargpt', true, 'adamw', 'adamw_hold', 'adamw_sq'),
+      blur: best(true, R.chargpt.blur, T.chargpt.blur),
+      tensor: tf('chargpt', true, 'blur_adam', 'blur_adam_hold', 'blur_adam_sq'),
+    },
+  },
 ];
 const rows = tasks.map((t) => {
-  const cells = methods.map((m) => R[t.key][m.key]);
-  const best = t.lower
-    ? Math.min(...cells.map((c) => c.mean))
-    : Math.max(...cells.map((c) => c.mean));
+  const cells = methods.map((m) => t.cells[m.key]);
+  const ms = cells.filter((c): c is Cell => !!c).map((c) => c.mean);
+  const top = t.lower ? Math.min(...ms) : Math.max(...ms);
   const d = t.lower ? 3 : 2;
   return {
     ...t,
-    cells: cells.map((c, i) => ({
-      mean: c.mean.toFixed(d),
-      std: c.std.toFixed(d),
-      best: c.mean === best,
-      accent: methods[i].accent,
-    })),
+    cells: cells.map((c, i) =>
+      c
+        ? {
+            mean: c.mean.toFixed(d),
+            std: c.std.toFixed(d),
+            best: c.mean === top,
+            accent: methods[i].accent,
+          }
+        : { mean: '—', std: '', best: false, accent: false },
+    ),
   };
 });
 ---
@@ -45,7 +97,7 @@ const rows = tasks.map((t) => {
   <div
     class="grid"
     role="table"
-    aria-label="Test results of four optimizers on five tasks"
+    aria-label="Test results of five optimizers on five tasks"
   >
     <div class="hd" role="row">
       <span class="pl" role="columnheader">
@@ -66,21 +118,20 @@ const rows = tasks.map((t) => {
         {r.cells.map((c) => (
           <span class:list={['num', 'cell', { best: c.best, acc: c.accent }]} role="cell">
             <span class="m">{c.mean}</span>
-            <span class="sd mono">± {c.std}</span>
+            {c.std && <span class="sd mono">± {c.std}</span>}
           </span>
         ))}
       </div>
     ))}
   </div>
   <p class="mono s">
-    test accuracy, % (Shakespeare: validation loss, lower is better) · 3 seeds · bold:
+    test accuracy, % (char-GPT: validation loss, lower is better) · 3 seeds · bold:
     best
   </p>
   <figcaption class="cap">
-    Fig. 10 — Four optimizers, each tuned on held-out data with the same budget of four
-    step sizes, with weight decay fixed per task. The blur schedule is first on the MLP
-    and the two convolutional networks; on ResNet-18 its lead goes away once decay is
-    tuned too (Fig. 11). AdamW is best on the two transformers.
+    Fig. 10 — Final numbers: every method at its best setting, tuned on held-out data with
+    the same budget. The shared blur leads or ties on the MLP and the convolutional
+    networks; the blur per tensor is best on the ViT and close to AdamW on char-GPT.
   </figcaption>
 </figure>
 
@@ -98,7 +149,7 @@ const rows = tasks.map((t) => {
   .hd,
   .tr {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.6fr) repeat(5, minmax(0, 1fr));
     gap: 8px;
     align-items: center;
     padding: 12px 4px;
@@ -164,7 +215,7 @@ const rows = tasks.map((t) => {
     }
     .hd,
     .tr {
-      grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1.25fr) repeat(5, minmax(0, 1fr));
       gap: 6px;
       padding: 10px 0;
     }
@@ -172,13 +223,24 @@ const rows = tasks.map((t) => {
       font-size: 9px;
       letter-spacing: 0.02em;
     }
-    .tn,
+    .hd,
+    .tr {
+      grid-template-columns: minmax(0, 1.1fr) repeat(5, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .tn {
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
     .m {
-      font-size: 13px;
+      font-size: 12px;
     }
     .ts,
     .sd {
-      font-size: 9px;
+      font-size: 8px;
+    }
+    .ts {
+      overflow-wrap: anywhere;
     }
   }
 </style>
