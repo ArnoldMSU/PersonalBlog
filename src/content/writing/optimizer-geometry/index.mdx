@@ -1,8 +1,8 @@
 ---
 title: What surface does
 titleMuted: your optimizer descend?
-subtitle: Every optimizer follows the normals of some surface. We solve for that surface and find that momentum descends a blurred copy of the loss.
-excerpt: Gradient descent follows the normals of the loss. Momentum follows the normals of a second, fixed surface, the loss blurred over a length of about step/(1 − β). We rebuild these surfaces from optimizer steps in 1D and 2D, with proofs.
+subtitle: Every optimizer follows the normals of some surface. We solve for that surface and find that momentum descends a blurred copy of the loss, with a blur that shrinks as training goes on.
+excerpt: Gradient descent follows the normals of the loss. Momentum follows the normals of a second, fixed surface, the loss blurred over a length of about step/(1 − β). The blur shrinks as the run slows, so training goes from coarse to fine. We rebuild these surfaces from optimizer steps in 1D and 2D, with proofs.
 category: research
 date: 2026-12-16
 cover: ./cover.svg
@@ -13,12 +13,12 @@ tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 
 import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig } from '../../../components/optgeo';
 
-<p class="lead">Drop two balls on the same bumpy loss. The one without momentum stops in the first small dent. The one with momentum rolls to the bottom. The usual explanation is inertia. There is a more geometric one: the two balls roll on two different surfaces, and each surface is fixed.</p>
+<p class="lead">Drop two balls on the same bumpy loss. The one without momentum stops in the first small dent. The one with momentum rolls to the bottom. The usual explanation is inertia. There is a more geometric one: the balls roll on two different surfaces, and the surface of the second ball is the loss seen through a blur that sharpens as the ball slows down.</p>
 
 <Overview
   learn={[
     'Why an optimizer\'s steps are the normals of a surface, and when that surface exists',
-    'Why momentum rolls past narrow wells, and where it still gets stuck',
+    'Why momentum rolls past narrow wells, and why a run goes from a coarse surface to a fine one',
     'Why Adam has no exact surface',
   ]}
   build={[
@@ -26,136 +26,80 @@ import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, Adam
     '1D and 2D experiments that compare the rebuilt surface with the predicted one',
   ]}
   fresh={[
-    'Momentum descends one fixed surface, the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Propositions 7 and 13, tested in Fig. 6)',
-    'Exact thresholds at which the blur removes the ripple wells (Corollary 11)',
-    'Swirl as the test of whether an optimizer has a surface at all (Definition 3, Proposition 14)',
+    'Momentum descends the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Proposition 4, tested in Fig. 6), with exact thresholds for ripples (Proposition 5)',
+    'The blur shrinks during a run, so momentum is a self-scheduled coarse-to-fine method (Fig. 4)',
+    'Swirl as the test of whether an optimizer has a surface at all (Definition 1)',
   ]}
 />
 
-Any optimizer moves along a field of arrows. For gradient descent these arrows are the projected normals of the loss surface. For other optimizers they are the normals of some other surface, and we can solve for it. Here is what comes out on a bowl covered with small wells:
+Any optimizer moves along a field of arrows. For gradient descent the arrows are the projected normals of the loss surface. For other optimizers they are the normals of some other surface, and we can solve for it. Here is what comes out on a bowl covered with small wells:
 
 <Hero />
 
-The surface rebuilt from momentum's steps has no small wells, so there is nothing for the ball to get stuck in. The rest of this post explains where that surface comes from and proves what it is: the loss blurred over a length $\ell \approx$ step$/(1-\beta)$. The blur removes wells narrower than about $\ell$ and keeps the wide ones. We also show where the picture breaks. All code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry) and uses numpy and scipy only.
+The surface rebuilt from momentum's steps has no small wells, so there is nothing for the ball to get stuck in. Related ideas exist: SGD as descent on a smoothed loss,[^kly] graduated optimization,[^gh] and an optimizer that rolls a ball of fixed radius over the loss.[^rbo] We did not find momentum described as descent on a blurred loss whose blur length is speed times memory. All code is in [code/optimizer-geometry](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/optimizer-geometry) and uses numpy and scipy only.
 
-## Gradients are normals, and normals determine the surface
+## Three statements that hold in any dimension
+
+<Gist>
+- Every optimizer has a surface: the one whose normals fit its average steps best.
+- For small steps it keeps every minimum of the loss.
+- For momentum it is the loss blurred over a length $\ell$.
+</Gist>
+
+Throughout, the loss $L$ is twice continuously differentiable on $\mathbb{R}^d$, and $L$ and $\nabla L$ grow at most polynomially, so that every blur below converges.
+
+### An optimizer's steps define a surface
 
 <Gist>
 - **A gradient step is the shadow of the surface normal.**
-- Normals and gradients carry the same information, and a gradient field fixes its surface up to a constant (Proposition 1).
 - Every optimizer has a field of arrows: its average step at each point.
-- So for any optimizer we can ask which surface its arrows are the normals of. If one exists, it is unique.
+- If the arrows are a gradient, their surface is unique up to height.
+- If not, we take the least-squares surface. What it cannot explain only circulates: the swirl.
 </Gist>
 
 <Where items={{ 'L': 'the loss, $\\mathbb{R}^d \\to \\mathbb{R}$', 'h': 'step size', 'n': 'unit normal of the graph $z = L(x)$' }} />
 
-Throughout, the loss $L$ is twice continuously differentiable, $L \in C^2(\mathbb{R}^d)$. Gradient descent with step $h > 0$ is the Euler discretization of gradient flow:
-
-$$
-\dot x = -\nabla L(x), \qquad x_{k+1} = x_k - h\,\nabla L(x_k).
-$$
-
-The graph $z = L(x)$ has, at every point, the upward normal
+Gradient descent with step $h > 0$ iterates $x_{k+1} = x_k - h\,\nabla L(x_k)$. The graph $z = L(x)$ has the upward unit normal
 
 $$
 n(x) = \frac{(-\nabla L(x),\ 1)}{\sqrt{1 + \lVert\nabla L(x)\rVert^2}} .
 $$
 
-Its horizontal part points along $-\nabla L$, the direction of the gradient step, and its length encodes the steepness. So gradient descent walks along the shadows of the normals of $L$:
+Its horizontal part points along $-\nabla L$, so gradient descent walks along the shadows of the normals of $L$ (Fig. 2).
 
 <NormalsFig />
 
-Nothing is lost in going from normals to gradients and back: the normal gives the gradient through $\nabla L = -n_{\mathrm{xy}}/n_z$ (the floor part divided by the vertical part; $n_z > 0$ for a graph), and the gradient gives the normal through the formula above. The next question is whether the normals also give back the surface itself. They do, up to its height.
+With memory, the step taken at $x$ depends on how the run got there, so we average over runs.
 
-<Theorem kind="Proposition" n="1" title="Normals determine the surface">
+<Theorem kind="Definition" n="1" title="Step field, surface and swirl">
 
-Let $\Omega \subset \mathbb{R}^d$ be open and connected, and $g$ a $C^1$ vector field on $\Omega$.
-
-1. If $\Phi_1, \Phi_2 \in C^1(\Omega)$ satisfy $\nabla\Phi_1 = \nabla\Phi_2 = g$, then $\Phi_1 - \Phi_2$ is constant.
-2. Let $d = 2$ and let $\Omega$ be simply connected (no holes). A function $\Phi$ with $\nabla\Phi = g$ exists if and only if $\operatorname{curl} g = \partial_x g_2 - \partial_y g_1 = 0$ on $\Omega$. Then, for any piecewise smooth path $\gamma$ in $\Omega$ from $x_0$ to $x$,
+Fix an optimizer with effective learning rate $\eta > 0$, a distribution of starting points and a range of step numbers $k$. Write $\Delta x_k = x_{k+1} - x_k$. The **step field** is the conditional mean
 
 $$
-\Phi(x) = \Phi(x_0) + \int_{\gamma} g\cdot d\gamma .
+g(x) = -\frac{\mathbb E[\Delta x_k \mid x_k = x]}{\eta} .
 $$
 
-</Theorem>
-<Proof open>
-1. The difference $D = \Phi_1 - \Phi_2$ has $\nabla D = 0$. Along any piecewise smooth path $\gamma$ in $\Omega$, $\frac{d}{dt}D(\gamma(t)) = \nabla D\cdot\dot\gamma = 0$, so $D$ is the same at both ends. An open connected set joins any two of its points by such a path, so $D$ is constant.
-2. If $g = \nabla\Phi$, then $\Phi \in C^2$ and $\operatorname{curl} g = \partial_x\partial_y\Phi - \partial_y\partial_x\Phi = 0$, because mixed derivatives commute. Conversely, let $\operatorname{curl} g = 0$. A simple closed curve in $\Omega$ bounds a region $R$, and $R \subset \Omega$ because $\Omega$ has no holes. Green's theorem gives $\oint_{\partial R} g\cdot d\gamma = \int_R \operatorname{curl} g\,dA = 0$. A general closed path reduces to this case: it can be replaced by a closed polygon with the same integral, and a polygon splits into finitely many simple closed ones. So the integral of $g$ over every closed path is zero, the integrals over two paths from $x_0$ to $x$ agree, and $\Phi$ is well defined. Take the last segment of the path straight along the $i$-th axis and differentiate the integral in its endpoint: $\partial_i\Phi = g_i$, because $g$ is continuous.
-</Proof>
-
-For $d > 2$ the condition $\operatorname{curl} g = 0$ becomes $\partial_i g_j = \partial_j g_i$ for all $i, j$, and the statement is the same. In words: a surface and its field of normals are the same object, once we forget where zero height is. This is the Poincaré lemma for 1-forms, in the language of surfaces.[^poincare] In 1D the curl condition is empty, so every field of arrows comes from exactly one curve up to a shift. Here is that reconstruction done by hand:
-
-<FromArrows />
-
-Every optimizer gives a field of arrows: its average step at each point. For an optimizer with memory, the step taken at $x$ depends on how the run got there, so the definition has to say which runs the average is over.
-
-<Theorem kind="Definition" n="2" title="Step field">
-
-Fix an optimizer with effective learning rate $\eta > 0$, a probability distribution of starting points, and a range of step numbers $k$. Each run gives pairs $(x_k, \Delta x_k)$ with $\Delta x_k = x_{k+1} - x_k$. The **step field** of the optimizer is the conditional mean
-
-$$
-g(x) = -\frac{\mathbb E[\Delta x_k \mid x_k = x]}{\eta},
-$$
-
-taken over the starts and over the steps $k$ in the range.
-
-</Theorem>
-
-For gradient descent the step depends on the position only, so $g = \nabla L$ exactly, with $\eta = h$ and any distribution of starts. With memory, $g$ depends on the starts, and we say which ones we use. In the code the conditional mean is the average over all steps that begin in one grid cell.
-
-Proposition 1 turns the question "what does this optimizer do?" into "which surface are these arrows the normals of?", and says the answer is unique whenever it exists.
-
-## The closest surface solves a Poisson equation
-
-<Gist>
-- In 2D the measured arrows usually have some curl, so no surface fits them exactly.
-- We take the least-squares surface $\Phi^\star$, whose gradient is closest to the arrows.
-- It solves the Poisson equation $\Delta\Phi = \nabla\!\cdot g$ (Proposition 4).
-- The leftover only circulates. Its relative size, the swirl, says how far the arrows are from having a surface.
-</Gist>
-
-In 1D we just integrate, as in Fig. 3. In 2D the arrows measured from an optimizer usually have some curl, and then no surface fits them exactly. We take the closest one in the least-squares sense.
-
-<Theorem kind="Definition" n="3" title="Surface and swirl of an optimizer">
-
-Let $\Omega \subset \mathbb{R}^d$ be a bounded connected domain with Lipschitz boundary, and let the step field $g \ne 0$ be square-integrable on $\Omega$. The **surface** of the optimizer is
+Let $\Omega \subset \mathbb{R}^d$ be a bounded connected domain with Lipschitz boundary, and let $g \ne 0$ be square-integrable on $\Omega$. The **surface** of the optimizer is the least-squares fit
 
 $$
 \Phi^\star = \arg\min_{\Phi \in H^1(\Omega)} \int_\Omega \lVert \nabla\Phi - g \rVert^2 \,dx ,
 $$
 
-where $H^1(\Omega)$ is the space of functions that are square-integrable together with their gradient. Let $r = g - \nabla\Phi^\star$ be the part of the arrows that the surface leaves unexplained. The **swirl** is its relative size in $L^2(\Omega)$:
+where $H^1(\Omega)$ is the space of functions that are square-integrable together with their gradient. With $r = g - \nabla\Phi^\star$, the **swirl** is the ratio of $L^2(\Omega)$ norms
 
 $$
-\operatorname{swirl}(g) = \frac{\lVert r\rVert_{L^2}}{\lVert g\rVert_{L^2}},
-\qquad \lVert f\rVert_{L^2}^2 = \int_\Omega \lVert f\rVert^2\,dx .
+\operatorname{swirl}(g) = \frac{\lVert r\rVert}{\lVert g\rVert} .
 $$
 
 </Theorem>
 
-Proposition 4 below shows that $\Phi^\star$ exists and is unique up to a constant, so the surface and the swirl are well defined. If $g = \nabla\Phi$ for some $\Phi$, then $\Phi^\star = \Phi$ up to a constant and the swirl is zero, in agreement with Proposition 1.
+<Theorem kind="Proposition" n="2" title="The surface exists and is unique">
 
-The fastest way to see what $\Phi^\star$ solves is to reason backwards from the answer we want.
+Let $\Omega$ and $g$ be as in Definition 1.
 
-1. Suppose a surface did exist, $\nabla\Phi = g$. Take the divergence of both sides: $\Delta\Phi = \nabla\!\cdot g$. That is one equation for one unknown function, the Poisson equation, and unlike $\nabla\Phi = g$ it always has a solution (with the right boundary condition).
-2. So use the Poisson equation as the definition, even when $\nabla\Phi = g$ has no solution. Whatever is left over, $r = g - \nabla\Phi$, then satisfies $\nabla\!\cdot r = 0$: it only circulates, with no sources or sinks.
-3. Such a field is orthogonal to every gradient: $\int_\Omega r\cdot\nabla\psi = -\int_\Omega (\nabla\!\cdot r)\,\psi = 0$ when $r$ has no flux through the boundary. So $\nabla\Phi$ is the orthogonal projection of $g$ onto gradients, which is exactly the least-squares fit.
-
-This is the Helmholtz–Hodge decomposition, $g = \nabla\Phi + r$: every field splits into a part that is the normal field of a surface and a part that circulates.[^hhd] Proposition 4 states it precisely.
-
-<Theorem kind="Proposition" n="4" title="Poisson equation">
-
-Let $\Omega$ and $g$ be as in Definition 3.
-
-1. $\Phi^\star$ exists and is unique up to a constant. It is the only function in $H^1(\Omega)$, up to a constant, with
-
-$$
-\int_\Omega (\nabla\Phi^\star - g)\cdot\nabla\psi \,dx = 0
-\quad\text{for all } \psi \in H^1(\Omega).
-$$
-
-2. If $g$ and $\Phi^\star$ are smooth up to the boundary ($g \in C^1(\bar\Omega)$, $\Phi^\star \in C^2(\bar\Omega)$), this identity is the Poisson problem with Neumann boundary condition
+1. $\Phi^\star$ exists and is unique up to an additive constant.
+2. $\lVert g\rVert^2 = \lVert\nabla\Phi^\star\rVert^2 + \lVert r\rVert^2$. So the swirl lies in $[0, 1]$, and it is zero if and only if $g = \nabla\Phi$ for some $\Phi \in H^1(\Omega)$. In that case $\Phi^\star = \Phi$ up to a constant.
+3. If $g \in C^1(\bar\Omega)$ and $\Phi^\star \in C^2(\bar\Omega)$, then $\Phi^\star$ solves the Poisson problem
 
 $$
 \Delta\Phi^\star = \nabla\!\cdot g \ \text{ in } \Omega,
@@ -164,337 +108,156 @@ $$
 
 where $\nu$ is the outward unit normal. Equivalently, $r$ has zero divergence and no flux through the boundary.
 
-3. $\lVert g\rVert^2 = \lVert\nabla\Phi^\star\rVert^2 + \lVert r\rVert^2$ in $L^2(\Omega)$. So the swirl lies in $[0, 1]$, and it is zero if and only if $g$ is a gradient.
-
 </Theorem>
 <Proof>
-1. Let $G$ be the set of gradients of $H^1(\Omega)$ functions. It is a closed subspace of the square-integrable fields: by the Poincaré inequality $\lVert\Phi - \bar\Phi\rVert_{L^2} \le C\lVert\nabla\Phi\rVert_{L^2}$, valid on a bounded connected Lipschitz domain ($\bar\Phi$ is the mean of $\Phi$), a convergent sequence of gradients has mean-zero potentials that converge in $H^1(\Omega)$. Minimizing $\lVert\nabla\Phi - g\rVert_{L^2}$ is the orthogonal projection of $g$ onto $G$. The projection exists, is unique, and is the only element of $G$ whose difference from $g$ is orthogonal to $G$, which is the displayed identity. Two minimizers have the same gradient, so their difference has zero gradient and is constant, as in Proposition 1.
+1. By the Poincaré inequality on $\Omega$, the gradients of $H^1(\Omega)$ functions form a closed subspace $G$ of the square-integrable fields. The minimizer's gradient is the orthogonal projection of $g$ onto $G$, which exists and is unique. Two minimizers have the same gradient, and a function with zero gradient on a connected domain is constant.
 
-2. Under the smoothness assumption the divergence theorem gives, for every smooth $\psi$,
+2. The projection is characterized by $\int_\Omega r\cdot\nabla\psi\,dx = 0$ for all $\psi \in H^1(\Omega)$. Take $\psi = \Phi^\star$: $r$ is orthogonal to $\nabla\Phi^\star$, and $g = \nabla\Phi^\star + r$, so the squared norms add. The swirl is zero exactly when $r = 0$, and the projection of a gradient is itself.
+
+3. By the divergence theorem, for smooth $\psi$,
 
 $$
-\begin{aligned}
-&\int_\Omega (\nabla\Phi^\star - g)\cdot\nabla\psi \,dx \\
-&\quad = -\int_\Omega \nabla\!\cdot(\nabla\Phi^\star - g)\,\psi \,dx \\
-&\qquad + \int_{\partial\Omega} (\nabla\Phi^\star - g)\cdot\nu\,\psi \,dS .
-\end{aligned}
+\int_\Omega r\cdot\nabla\psi\,dx = -\int_\Omega (\nabla\!\cdot r)\,\psi\,dx + \int_{\partial\Omega} (r\cdot\nu)\,\psi\,dS .
 $$
 
-Taking $\psi$ that vanish near the boundary shows $\nabla\!\cdot(\nabla\Phi^\star - g) = 0$ inside. Then the boundary integral vanishes for all $\psi$, so $(\nabla\Phi^\star - g)\cdot\nu = 0$ on $\partial\Omega$. These are the Poisson problem, and they say $\nabla\!\cdot r = 0$ and $r\cdot\nu = 0$. The converse is the same computation read backwards.
-
-3. Take $\psi = \Phi^\star$ in part 1: $r$ is orthogonal to $\nabla\Phi^\star$, and $g = \nabla\Phi^\star + r$, so the squared norms add. The swirl is zero exactly when $r = 0$, that is $g = \nabla\Phi^\star$.
+The left side is zero. Test functions that vanish near the boundary give $\nabla\!\cdot r = 0$, and then all $\psi$ give $r\cdot\nu = 0$.
 </Proof>
 
-The swirl is the share of the arrows that no surface can explain. It is zero for gradient descent. In computer vision the same problem is called normal integration: a camera measures surface normals and one wants the shape. The classical solvers are Frankot and Chellappa's Fourier method,[^fc] and the sparse least-squares formulation surveyed by Quéau, Durou and Aujol.[^ni] We use the latter and feed it optimizer steps instead of camera normals. On the grid, Definition 3 is applied with forward differences in place of $\nabla$ and a sum over the edges between visited cells in place of the integral:
+For gradient descent the step depends on the position only, so $g = \nabla L$, the surface is $L$ and the swirl is zero. In 1D every continuous field is a gradient, and the surface comes from integrating the arrows (Fig. 3). In 2D, on a domain without holes, a $C^1$ field is a gradient exactly when its curl $\partial_x g_2 - \partial_y g_1$ vanishes.[^poincare] The split $g = \nabla\Phi^\star + r$ is the Helmholtz–Hodge decomposition.[^hhd]
+
+<FromArrows />
+
+Computer vision calls this problem normal integration: a camera measures normals and one wants the shape.[^ni] We use its sparse least-squares solver on optimizer steps. The conditional mean is the average over all steps that begin in one grid cell, and $\nabla$ becomes forward differences:
 
 <RepoCode path="code/optimizer-geometry/geometry.py" lines="127-169" title="geometry.py: surface from slopes" />
 
-As a sanity check, feeding it the exact gradient of the 2D loss used later returns $L$ to within 0.02% and zero swirl.
+Fed the exact gradient of the 2D loss used below, the solver returns $L$ to within 0.02% and zero swirl.
 
-## Small steps do not blur
+### Small steps never remove a minimum
 
 <Gist>
 - For small steps, backward error analysis gives the modified loss $L + c\lVert\nabla L\rVert^2$.
-- The added term is zero at every minimum of $L$ and never negative, so every minimum stays (Proposition 5).
-- So the surface without small wells in Fig. 1 must come from finite steps with long memory.
+- The added term is zero at every minimum of $L$ and never negative, so every minimum stays.
+- So the smooth surface in Fig. 1 must come from finite steps with long memory.
 </Gist>
 
-There is a well-known way to find "the surface an optimizer descends": backward error analysis. Gradient descent with step $h$ follows the gradient flow of a modified loss, with an error of order $h^3$ per step,[^igr] and heavy-ball momentum has a similar one:[^ghosh]
+The known way to find the surface an optimizer descends is backward error analysis. Up to an error of order $h^3$ per step, gradient descent follows the gradient flow of $L + \tfrac h4\lVert\nabla L\rVert^2$,[^igr] and heavy-ball momentum has a modified loss of the same form with a larger coefficient.[^ghosh]
 
-$$
-\begin{aligned}
-\tilde L_{\mathrm{GD}} &= L + \frac{h}{4}\,\lVert\nabla L\rVert^2, \\
-\tilde L_{\mathrm{HB}} &= L + \frac{(1+\beta)\,h}{4(1-\beta)^2}\,\lVert\nabla L\rVert^2 .
-\end{aligned}
-$$
+<Theorem kind="Proposition" n="3" title="The small-step correction keeps every minimum">
 
-Both have the form $L + c\lVert\nabla L\rVert^2$, and that form cannot explain Fig. 1.
-
-<Theorem kind="Proposition" n="5" title="The small-step correction keeps every minimum">
-
-Let $L \in C^2(\mathbb{R}^d)$ and $\tilde L = L + c\lVert\nabla L\rVert^2$ with $c > 0$. Then:
-
-1. every critical point of $L$ is a critical point of $\tilde L$;
-2. every local minimum of $L$ is a local minimum of $\tilde L$, and a strict one stays strict.
+Let $\tilde L = L + c\lVert\nabla L\rVert^2$ with $c > 0$. Every critical point of $L$ is a critical point of $\tilde L$, and every local minimum of $L$ is a local minimum of $\tilde L$.
 
 </Theorem>
 <Proof open>
-1. $\tilde L$ is $C^1$ with $\nabla\tilde L = \nabla L + 2c\,H\nabla L = (I + 2cH)\nabla L$, where $H$ is the Hessian of $L$. So $\nabla\tilde L$ vanishes wherever $\nabla L$ does.
-2. Let $x^\star$ be a local minimum of $L$. Then $\nabla L(x^\star) = 0$, so $\tilde L(x^\star) = L(x^\star)$. Since $c\lVert\nabla L\rVert^2 \ge 0$, for every $x$ near $x^\star$
+With $H$ the Hessian of $L$, $\nabla\tilde L = (I + 2cH)\nabla L$, which vanishes wherever $\nabla L$ does. At a local minimum $x^\star$ of $L$ the added term is zero, and it is nonnegative everywhere, so for $x$ near $x^\star$
 
 $$
 \tilde L(x) \ \ge\ L(x) \ \ge\ L(x^\star) = \tilde L(x^\star).
 $$
-
-If the minimum is strict, the second inequality is strict for $x \ne x^\star$.
 </Proof>
 
-The first-order correction makes the walls steeper but never fills a well. (It can add critical points, where $I + 2cH$ is singular, but it removes none.) The smooth surface in Fig. 1 must come from somewhere else: from finite steps combined with long memory, which the small-$h$ expansion throws away.
+The correction makes the walls steeper and never fills a well.
 
-## Momentum descends a blurred loss
+### Momentum descends a blurred loss
 
 <Gist>
 - **Velocity = weighted average of past gradients.**
-- On a straight path, that average is the gradient of $L$ averaged over the same points (Proposition 7).
-- So the ball feels $L$ blurred behind it over a length $\ell \approx s/(1-\beta)$: step length times memory.
-- A bent path changes this only by the bend inside the memory window (Lemma 8).
+- On a straight path this is the gradient of $L$ averaged over the path behind the ball.
+- The average reaches back a length $\ell \approx s/(1-\beta)$: step length times memory.
+- Averaged over all directions of travel, the steps are the normals of one surface, $k_\ell * L$.
 </Gist>
 
-<Where items={{ '\\beta': 'momentum, between 0 and 1', 'h': 'step size', 'v_k': 'velocity after $k$ steps', '\\eta': 'effective learning rate $h/(1-\\beta)$' }} />
+<Where items={{ '\\beta': 'momentum, between 0 and 1', 'v_k': 'velocity after $k$ steps', '\\eta': 'effective learning rate $h/(1-\\beta)$', '\\ell': 'blur length', '\\sigma_d': 'area of the unit sphere in $\\mathbb{R}^d$: $\\sigma_1 = 2$, $\\sigma_2 = 2\\pi$' }} />
 
-Heavy ball keeps a velocity, a running sum of past gradients, and steps along it.
+Heavy ball with step $h > 0$ and momentum $\beta \in [0, 1)$ starts from $v_0 = 0$ and iterates
 
-<Theorem kind="Definition" n="6" title="Heavy ball">
+$$
+v_{k+1} = \beta v_k + \nabla L(x_k), \qquad x_{k+1} = x_k - h\,v_{k+1}.
+$$
 
-Let $L \in C^1(\mathbb{R}^d)$, with step size $h > 0$ and momentum $\beta \in [0, 1)$. From a start $x_0$ with $v_0 = 0$, **heavy ball** iterates
+On a constant slope $a$ its step tends to $-\eta a$ with $\eta = h/(1-\beta)$, the effective learning rate. We compare it with two blurs of length $\ell > 0$. The one-sided blur averages $L$ behind a ball that moves along a unit vector $u$, and the symmetric blur averages over all directions:
 
 $$
 \begin{aligned}
-v_{k+1} &= \beta v_k + \nabla L(x_k), \\
-x_{k+1} &= x_k - h\,v_{k+1}.
+(\kappa_\ell *_u L)(x) &= \int_0^\infty \frac{e^{-r/\ell}}{\ell}\,L(x - r u)\,dr , \\
+(k_\ell * L)(x) &= \int_{\mathbb{R}^d} k_\ell(y)\,L(x - y)\,dy ,
+\qquad k_\ell(y) = \frac{e^{-\lVert y\rVert/\ell}}{\sigma_d\,\ell\,\lVert y\rVert^{d-1}} .
 \end{aligned}
 $$
 
-Its effective learning rate is $\eta = h/(1-\beta)$.
+In 1D, $k_\ell(y) = e^{-\lvert y\rvert/\ell}/(2\ell)$. We set $k_0 * L = L$.
 
-</Theorem>
+<Theorem kind="Proposition" n="4" title="Heavy ball descends a blurred loss">
 
-The name of $\eta$ comes from a constant slope $\nabla L = a$: there $v_k \to a/(1-\beta)$ and the step tends to $-\eta a$. For $\beta = 0$ heavy ball is gradient descent with step $\eta$. Unrolling the recursion from $v_0 = 0$ (induction on $k$) gives an exact formula: the velocity is a weighted sum of the gradients at the points the ball has visited,
-
-$$
-(1-\beta)\,v_{k+1} = \sum_{j=0}^{k} (1-\beta)\beta^{j}\,\nabla L(x_{k-j}).
-$$
-
-The weights sum to $1 - \beta^{k+1}$, which is close to 1 after a few multiples of $1/(1-\beta)$ steps. Now suppose the ball has been moving in a straight line at a constant speed.
-
-<Theorem kind="Proposition" n="7" title="Momentum is a blur">
-
-Let heavy ball reach $x_k$ along a straight line with constant step: $x_{k-j} = x_k - j s\,u$ for $j = 0, \dots, k$, with $s \ge 0$ and $\lVert u\rVert = 1$. Then the velocity is the gradient of $L$ blurred along the path behind the ball:
+1. In every run of heavy ball, $(1-\beta)\,v_{k+1} = \sum_{j=0}^{k} (1-\beta)\beta^{j}\,\nabla L(x_{k-j})$. If the ball reached $x_k$ on a straight line with constant step, $x_{k-j} = x_k - j s\,u$ with $s \ge 0$ and $\lVert u\rVert = 1$, then
 
 $$
-\begin{aligned}
-(1-\beta)\,v_{k+1} &= \nabla L_{\kappa,k}(x_k), \\
-L_{\kappa,k}(x) &= \sum_{j=0}^{k}(1-\beta)\beta^{j}\,L(x - j s\,u).
-\end{aligned}
+(1-\beta)\,v_{k+1} = \nabla \bar L_k(x_k), \qquad
+\bar L_k(x) = \sum_{j=0}^{k}(1-\beta)\beta^{j}\,L(x - j s\,u).
 $$
 
-</Theorem>
-<Proof open>
-Substitute the straight path into the unrolled formula. Each term is $\nabla L$ evaluated at $x_k - jsu$, which is the gradient of the shifted function $x \mapsto L(x - jsu)$ at $x_k$. A finite weighted sum of gradients is the gradient of the weighted sum.
-</Proof>
-
-The sum stops at $j = k$ because the run started with $v_0 = 0$. We write $L_\kappa$ for the full sum over $j \ge 0$, whose weights add up to 1. It converges, with its gradient, when $L$ and $\nabla L$ grow at most polynomially, which holds for every loss in this post. The two differ by the tail:
+2. Assume that every ball passing $x$ feels the one-sided blur, $(1-\beta)v = \nabla(\kappa_\ell *_u L)(x)$, with one $\ell$ for all balls, and that its direction $u$ is uniform on the unit sphere. Then the step field is the gradient of one function:
 
 $$
-\begin{aligned}
-&\big\lVert \nabla L_\kappa(x_k) - \nabla L_{\kappa,k}(x_k) \big\rVert \\
-&\qquad \le \sum_{j>k}(1-\beta)\beta^{j}\,\lVert\nabla L(x_k - jsu)\rVert \ \le\ G\,\beta^{k+1},
-\end{aligned}
-$$
-
-if $\lVert\nabla L\rVert \le G$ on the line behind the ball. After a few multiples of $1/(1-\beta)$ steps the ball feels the gradient of $L_\kappa$, a copy of $L$ averaged over the stretch of path it remembers. Real paths are not straight, so we also need to know what a bend costs.
-
-<Theorem kind="Lemma" n="8" title="Bent paths">
-
-Let $\nabla L$ be $M$-Lipschitz. For any run of heavy ball, any unit vector $u$ and any $s \ge 0$, let $\delta_j = \lVert x_{k-j} - (x_k - jsu)\rVert$ be the distance of the true path from the straight line, $j = 0, \dots, k$. Then
-
-$$
-\begin{aligned}
-&\big\lVert (1-\beta)v_{k+1} - \nabla L_{\kappa,k}(x_k) \big\rVert \\
-&\qquad \le M \sum_{j=0}^{k}(1-\beta)\beta^{j}\,\delta_j .
-\end{aligned}
+g = \nabla (k_\ell * L) .
 $$
 
 </Theorem>
 <Proof>
-The unrolled formula and $\nabla L_{\kappa,k}(x_k)$ are sums over the same $j$ with the same weights. Their difference is
+1. Unroll the recursion from $v_0 = 0$ by induction on $k$. On the straight path each term is $\nabla L$ at $x_k - jsu$, which is the gradient of $x \mapsto L(x - jsu)$ at $x_k$, and a finite sum of gradients is the gradient of the sum.
+
+2. For heavy ball $\Delta x_k = -\eta\,(1-\beta)\,v_{k+1}$, so $g(x) = \mathbb E[(1-\beta)v_{k+1} \mid x_k = x]$, which under the assumptions is $\nabla\,\mathbb E_u[\kappa_\ell *_u L](x)$. In polar coordinates $y = ru$ the volume element is $dy = r^{d-1}\,dr\,d\sigma(u)$, so
 
 $$
-\sum_{j=0}^{k}(1-\beta)\beta^{j}\,\big(\nabla L(x_{k-j}) - \nabla L(x_k - jsu)\big).
+\frac{1}{\sigma_d}\int_{S^{d-1}}\!\int_0^\infty \frac{e^{-r/\ell}}{\ell}\,L(x - ru)\,dr\,d\sigma(u)
+= \int_{\mathbb{R}^d} k_\ell(y)\,L(x - y)\,dy .
 $$
 
-By the triangle inequality and the Lipschitz bound, the norm of the $j$-th bracket is at most $M\delta_j$.
+The gradient passes under the integrals because $\nabla L$ grows at most polynomially.
 </Proof>
 
-The error counts only the bend inside the memory window, weighted by how strongly it is remembered, and $\delta_0 = 0$. Mid-flight on the loss of Fig. 1 the two sides agree well: $(1-\beta)v = 2.419$ against the kernel prediction $2.434$, while the raw gradient at the same point is $1.653$.
+Part 1 is exact. It leads to the first assumption of part 2 with $\ell = s/(-\ln\beta) \approx s/(1-\beta)$: the weight $(1-\beta)\beta^j$ is then the mass that the density $e^{-r/\ell}/\ell$ gives to $[js, (j+1)s)$, so $\bar L_k$ is a Riemann sum of $\kappa_\ell *_u L$, cut off at the start of the run. If $\nabla L$ is $M$-Lipschitz, a bent path changes the velocity by at most $M\sum_j (1-\beta)\beta^j\delta_j$, where $\delta_j$ is the distance of $x_{k-j}$ from the straight line. Mid-flight on the loss of Fig. 1, $(1-\beta)v = 2.419$ against a predicted $2.434$, while the raw gradient there is $1.653$.
 
-To pass from sums to integrals, and from one path to a surface, we fix what a blur is.
-
-<Theorem kind="Definition" n="9" title="Blur">
-
-A **probability kernel** is a function $k \ge 0$ on $\mathbb{R}$ with $\int k = 1$. The **blur** of $L$ with $k$ is the convolution
+The assumptions of part 2 are a model. Directions are not balanced at every point, and the step length $s = \eta\,\lVert(1-\beta)v\rVert$ changes during a run, so
 
 $$
-(k * L)(x) = \int_{-\infty}^{\infty} k(r)\,L(x - r)\,dr ,
+\ell \approx \frac{\eta\,\lVert g\rVert}{1-\beta}
 $$
 
-the average of $L$ over shifts $r$ drawn from $k$. We use two kernels with blur length $\ell > 0$, the one-sided and the symmetric exponential:
+is one number standing for many, with $\lVert g\rVert$ the typical slope the ball meets. In Fig. 1, $\eta = 0.01$ and $\beta = 0.99$ give $\ell \approx \lVert g\rVert$, which is above 1 for most of the descent.
 
-$$
-\begin{aligned}
-\kappa_\ell(r) &= \frac{e^{-r/\ell}}{\ell}\ \ (r \ge 0), \qquad \kappa_\ell(r) = 0\ \ (r < 0), \\
-k_\ell(r) &= \frac{\kappa_\ell(r) + \kappa_\ell(-r)}{2} = \frac{e^{-\lvert r\rvert/\ell}}{2\ell}.
-\end{aligned}
-$$
-
-In $\mathbb{R}^d$ the one-sided kernel acts along a unit vector $u$:
-
-$$
-(\kappa_\ell *_u L)(x) = \int_0^\infty \kappa_\ell(r)\,L(x - r u)\,dr .
-$$
-
-For $\ell = 0$ we set $k_0 * L = L$: no blur.
-
-</Theorem>
-
-These integrals converge when $L$ is continuous and grows at most polynomially. If $\nabla L$ grows at most polynomially too, the gradient passes under the integral: $\nabla(k * L) = k * \nabla L$.
-
-The sum $L_\kappa$ of Proposition 7 is a one-sided blur sampled on a grid. Set
-
-$$
-\ell = \frac{s}{-\ln\beta} \approx \frac{s}{1-\beta},
-$$
-
-so that $\beta^j = e^{-js/\ell}$. Then the weight $(1-\beta)\beta^j$ is exactly the mass that $\kappa_\ell$ gives to the interval $[js, (j+1)s)$. So $L_\kappa$ is a Riemann sum of $\kappa_\ell *_u L$, and the two agree in the limit $s/\ell \to 0$, that is $\beta \to 1$ at fixed $\ell$. The blur length $\ell$ is the distance the ball travels during its memory time.
-
-### Averaging over directions gives one fixed surface
+## Training goes from coarse to fine
 
 <Gist>
-- Each ball blurs $L$ behind itself, so the blur depends on the direction of travel.
-- Assume straight paths, one blur length $\ell$, and all directions equally likely at every point.
-- Then the average step is the gradient of one function, $\tilde L = k_\ell * L$, with a symmetric kernel.
-- By Proposition 1 it is the only surface with these normals: the surface momentum descends.
+- At any moment the ball descends one surface, $L_\ell = k_\ell * L$.
+- $\ell$ is proportional to speed times learning rate, and both fall during training.
+- So a run moves through a family of surfaces: first a big blur finds the wide basin, then a shrinking blur brings the ball to a minimum of $L$ itself.
+- This works when $\ell$ shrinks slowly. If it shrinks fast, a well reappears and catches the ball.
 </Gist>
 
-Proposition 7 describes one ball on one path. The surface of an optimizer comes from its step field (Definition 2). For heavy ball $\Delta x_k = -\eta\,(1-\beta)\,v_{k+1}$, so
+Write $L_\ell = k_\ell * L$. Proposition 4 gives one surface for one $\ell$, but $\ell \approx \eta\lVert g\rVert/(1-\beta)$ changes during a run. The learning rate $\eta$ decays by schedule, and the averaged gradient $\lVert g\rVert$ falls as the ball nears the minimum of the surface it is on. So the surface changes over time. Early on $\ell$ is large and $L_\ell$ is very smooth: only the wide basins are left, and the ball rolls into one. Then $\ell$ shrinks, the surface sharpens towards $L_0 = L$, and the minimum the ball sits in moves towards a minimum of $L$.
 
-$$
-g(x) = \mathbb E\big[(1-\beta)\,v_{k+1} \mid x_k = x\big],
-$$
+This is graduated optimization, or continuation: minimize a heavily smoothed objective, then follow its minimum while the smoothing is reduced.[^gh] There the blur is Gaussian and the schedule is set by hand. Here the kernel is exponential and momentum sets the schedule itself.
 
-the average blurred gradient over the balls that pass $x$. To evaluate it we make two modelling assumptions. They are not consequences of the iteration.
+The scheme needs a slow schedule: the ball has to reach the wide basin while the narrow wells on its way are still blurred out. If $\ell$ shrinks too fast, a well of $L$ reappears in front of the ball and holds it. A ball that slows down early shrinks its own blur early, so this can happen without learning-rate decay. Wherever the ball ends, it is a critical point of $L$: at a fixed point of the iteration $x = x - hv_{k+1}$ forces $v_{k+1} = 0$, hence $v_k = 0$ and $\nabla L(x) = 0$.
 
-1. Every ball passes $x$ on a straight path with the same blur length $\ell$, so a ball moving in direction $u$ feels $\nabla(\kappa_\ell *_u L)(x)$.
-2. At every $x$ all directions $u$ are equally likely.
-
-In 1D the directions are $u = \pm 1$. One blurs $L$ over the points on one side of $x$, the other over the points on the other side. With equal weights the average of the two one-sided kernels is the symmetric kernel of Definition 9:
-
-$$
-\tfrac12\,\kappa_\ell *_{+1} L + \tfrac12\,\kappa_\ell *_{-1} L = k_\ell * L .
-$$
-
-The gradient is linear, so under the two assumptions the step field is the gradient of one function:
-
-<Formula tex="g = \nabla\tilde L, \qquad \tilde L = k_\ell * L" caption="The surface momentum descends: the loss blurred over the length ℓ" />
-
-By Proposition 1 this $\tilde L$ is the only surface with these normals, up to a constant. It plays the same role as the regularized loss of the previous section: one loss $L$, one new field of normals, one new surface $\tilde L$.
-
-Neither assumption holds exactly. Directions are not balanced at every point, and a ball's speed changes during a run, so $\ell$ is one number standing for many. The step length is $s = \eta\,\lVert(1-\beta)v\rVert$, about $\eta\,\lVert g\rVert$, so
-
-$$
-\ell \approx \frac{\eta\,\lVert g\rVert}{1-\beta},
-$$
-
-and we take $\lVert g\rVert$ to be the typical slope the ball meets while it travels. In Fig. 1, $\eta = 0.01$ and $\beta = 0.99$ give $\ell \approx \lVert g\rVert$, which is above 1 for most of the descent. Figures 4 to 6 test how far the fixed surface with one $\ell$ goes.
-
-### The blur damps ripples and keeps bowls
+## Examples in 1D and 2D
 
 <Gist>
-- **Blur = low-pass filter.** A ripple $\cos\omega x$ shrinks by $1/(1+\omega^2\ell^2)$ (Proposition 10).
-- A bowl keeps its shape and its minimum, and a constant slope is unchanged.
-- So on a bowl with ripples the wells vanish once $\ell$ passes a threshold (Corollary 11). In Fig. 1 the last one is gone at $\ell = 0.32$.
+- In 1D no fixed blur reaches the global minimum, and a slowly shrinking one does.
+- In 2D the surface rebuilt from heavy-ball steps has the same three minima as the predicted blurred loss.
+- The picture breaks for a narrow global minimum and for Adam.
 </Gist>
 
-<Theorem kind="Proposition" n="10" title="Blur damps ripples and keeps bowls">
-
-For every $\ell > 0$ and all real $\omega$, $a$, $b$:
-
-$$
-\begin{aligned}
-k_\ell * \cos(\omega x) &= \frac{\cos(\omega x)}{1+\omega^2\ell^2}, \\
-k_\ell * x^2 &= x^2 + 2\ell^2, \\
-k_\ell * (a + bx) &= a + bx .
-\end{aligned}
-$$
-
-So a ripple $A\cos\omega x$ is damped with no phase shift, a bowl $\tfrac c2 x^2$ becomes $\tfrac c2 x^2 + c\,\ell^2$, the same bowl with the same minimum, and a constant slope is unchanged.
-
-</Theorem>
-<Proof>
-The kernel $k_\ell$ is even with $\int k_\ell = 1$, so $\int k_\ell(r)\,r\,dr = 0$ and $k_\ell * (a + bx) = a + bx - b\int k_\ell(r)\,r\,dr = a + bx$. For the ripple, write $\cos\omega x = \operatorname{Re} e^{i\omega x}$ and split the integral at $r = 0$:
-
-$$
-\begin{aligned}
-&\int_{-\infty}^{\infty} \frac{e^{-\lvert r\rvert/\ell}}{2\ell}\, e^{i\omega(x-r)}\,dr \\
-&\quad = \frac{e^{i\omega x}}{2\ell}\int_0^\infty \big(e^{-r(1/\ell + i\omega)} + e^{-r(1/\ell - i\omega)}\big)\,dr \\
-&\quad = \frac{e^{i\omega x}}{2}\Big(\frac{1}{1 + i\omega\ell} + \frac{1}{1 - i\omega\ell}\Big)
-= \frac{e^{i\omega x}}{1 + \omega^2\ell^2}.
-\end{aligned}
-$$
-
-The factor is real, so taking the real part gives $\cos(\omega x)/(1+\omega^2\ell^2)$. For the bowl, expand the square:
-
-$$
-\begin{aligned}
-\int_{-\infty}^{\infty} k_\ell(r)\,(x - r)^2\,dr
-&= x^2 - 2x\!\int k_\ell\, r\,dr + \int k_\ell\, r^2\,dr \\
-&= x^2 + 2\ell^2 .
-\end{aligned}
-$$
-
-The middle term is zero because $k_\ell$ is even, and
-
-$$
-\int k_\ell\,r^2\,dr = \int_0^\infty \frac{r^2}{\ell}\,e^{-r/\ell}\,dr = 2\ell^2 .
-$$
-</Proof>
-
-The blur is a low-pass filter with transfer function $1/(1+\omega^2\ell^2)$: ripples much shorter than $\ell$ shrink by the factor $(\omega\ell)^2$, and shapes much longer than $\ell$ pass unchanged.
-
-<Theorem kind="Corollary" n="11" title="When the ripples vanish">
-
-Let $L = \tfrac c2 x^2 + A(1-\cos\omega x)$ with $c, A, \omega > 0$, let $\tilde L = k_\ell * L$, and write $B = A\omega^2/(1+\omega^2\ell^2)$.
-
-1. $\tilde L$ is convex if and only if $B \le c$. If $A\omega^2 > c$ this means $\ell \ge \frac1\omega\sqrt{A\omega^2/c - 1}$; otherwise $L$ is convex already.
-2. $x = 0$ is the only critical point of $\tilde L$ if and only if $B < c/\mu$, where
-
-$$
-\mu = \max_{t > 0}\Big(-\frac{\sin t}{t}\Big) = 0.2172\ldots,
-\qquad \frac1\mu = 4.60\ldots
-$$
-
-</Theorem>
-<Proof>
-By Proposition 10 and linearity,
-
-$$
-\tilde L = \tfrac c2 x^2 + c\ell^2 + A - \frac{B}{\omega^2}\cos\omega x .
-$$
-
-1. $\tilde L'' = c + B\cos\omega x$, whose smallest value is $c - B$.
-2. $\tilde L' = c\,x + (B/\omega)\sin\omega x$ is odd and vanishes at $x = 0$. With $t = \omega x > 0$, $\tilde L' = 0$ reads $c/B = -\sin t/t$. The function $-\sin t/t$ is continuous on $t > 0$, tends to 0 as $t\to\infty$, and attains its largest value $\mu$ at the first positive root of $\tan t = t$, $t \approx 4.493$. By the intermediate value theorem it takes every value in $(0, \mu]$ and none above. So another critical point exists exactly when $c/B \le \mu$.
-</Proof>
-
-The loss of Fig. 1 has $c = 1$, $A = 0.5$, $\omega = 10$, so $A\omega^2 = 50$. Its blurred copy is convex for $\ell \ge \tfrac{1}{10}\sqrt{49} = 0.7$, and the last ripple well is gone already at $\ell = 0.32$, where $B = 4.45 < 4.60$. Compare with Proposition 5: the regularizer $c\lVert\nabla L\rVert^2$ keeps every minimum of $L$ for every $c$, and the blur removes all but one.
-
-### Narrow wells disappear first
+### 1D: a slow schedule reaches the global minimum
 
 <Gist>
-- A well of width $w$ is made of frequencies up to about $1/w$, and the blur passes frequencies below $1/\ell$.
-- So the well is untouched for $\ell \ll w$, and spread out and flattened for $\ell \gg w$.
-- It disappears at about $\ell^\star \sim \sqrt{dw/p}$, for depth $d$ and background slope $p$ (a scaling heuristic).
-- As $\ell$ grows the wells leave narrow first: in Fig. 4, 18 wells become 9, then 5, then 1.
+- More blur removes more wells: 18, then 9, 5 and 1.
+- A small fixed blur leaves the ball in a narrow well, and a large one moves the minimum away.
+- Shrinking $\ell$ slowly from 1.5 to 0 ends at the global minimum. Shrinking it fast does not.
 </Gist>
 
-Ripples are one frequency. For a single well we have no theorem, only a scaling argument. It is a heuristic: it assumes one isolated well with a single length scale, a background that is close to a constant slope over a few $\ell$, and it drops all constants of order one.
-
-Take a well of depth $d$ and width $w$ on a background slope $p$. It is a well because its walls are steeper than the background, $d/w \gtrsim p$. By Proposition 10 the blur leaves the constant slope alone. The well is made of frequencies up to about $1/w$, and the filter $1/(1+\omega^2\ell^2)$ leaves frequencies below $1/\ell$ alone. So for $\ell \ll w$ the well is unchanged. For $\ell \gg w$ it is spread over a width $\ell$, with the same area: the depth falls to about $d\,w/\ell$ and the walls to about $d\,w/\ell^2$. The well disappears when its walls are no steeper than the background:
-
-$$
-\ell^\star \sim \sqrt{\frac{d\,w}{p}} \ \gtrsim\ w .
-$$
-
-In this estimate no well goes before $\ell$ reaches its width, a wide well needs more blur than a narrow one of the same depth, and depth helps only through a square root. As $\ell$ grows, the wells leave one group at a time, like steps of a staircase. Fig. 4 shows it on one loss with three sizes of wells:
+Fig. 4 uses one loss with three sizes of wells:
 
 $$
 \begin{aligned}
@@ -504,45 +267,18 @@ L(x) &= 0.15\,x^2 + 0.12\,(1 - \cos 12x) \\
 \end{aligned}
 $$
 
-This is a bowl with small ripples, two medium wells at $x = 3$ and $x = 1.6$, and one wide, deep well at $x = -1.5$, the global minimum. It has 18 wells in total. Each chip picks an $\ell$. The black curve is the one fixed surface $k_\ell * L$, and the ball does plain gradient descent on it from $x = 4.5$.
-
-- $\ell = 0$: the surface is the loss. The ball stops at $x = 4.10$, in the first ripple.
-- $\ell = 0.08$: 9 wells are left and the ripples on the ball's way are gone. It stops at $x = 2.98$, in the first medium well.
-- $\ell = 0.2$: 5 wells. The first medium well is gone, and the ball stops at $x = 1.52$, in the second one.
-- $\ell = 0.4$: 1 well. The ball reaches the wide well and stops at $x = -1.23$.
-- $\ell = 1.5$: still 1 well, but its minimum has drifted to $x = -0.42$. This much blur smears the wide well too.
-
-The two medium wells have the same depth and width. The one at $x = 3$ sits on the steeper part of the bowl, so it goes first, as the estimate for $\ell^\star$ says.
+It is a bowl with ripples, two medium wells at $x = 3$ and $x = 1.6$, and one wide well whose bottom, at $x = -1.53$, is the global minimum. There are 18 wells in total. The black curve is $L_\ell$, and the ball does plain gradient descent on it from the right. The schedule is set by hand here, to isolate its effect.
 
 <BlurLab />
 
-### A slow ball feels the loss itself
+With a fixed blur the ball stops at $x = 4.10$ in a ripple for $\ell = 0$ (18 wells), at $2.98$ in the first medium well for $\ell = 0.08$ (9 wells), at $1.52$ in the second for $\ell = 0.2$ (5 wells), and at $-1.23$ in the wide well for $\ell = 0.4$ (1 well). At $\ell = 1.5$ there is still one well, but its minimum has drifted to $x = -0.42$: too much blur. None of these is the global minimum of $L$. The slow schedule shrinks $\ell$ linearly from 1.5 to 0 over 3,000 steps of size 0.01. The black curve sharpens as the ball rolls, and the ball ends at $x = -1.53$, the global minimum. The fast schedule does the same over 400 steps, and the ball is caught at $x = 1.57$ in the second medium well.
+
+### 2D: the rebuilt surface matches the blurred loss
 
 <Gist>
-- The blur length is proportional to the speed, so it shrinks as the ball slows down.
-- A slow ball feels $L$ itself, and heavy ball can stop only at critical points of $L$ (Proposition 12).
-- So $\tilde L$ describes the fast part of a run. At the end the ball can settle in a well of $L$ that $\tilde L$ does not have.
-</Gist>
-
-In a real run $\ell$ is not constant, and the end of the run is governed by $L$.
-
-<Theorem kind="Proposition" n="12" title="Heavy ball stops only at critical points">
-
-Heavy ball is the map $(x, v) \mapsto (x - h v', v')$ with $v' = \beta v + \nabla L(x)$. Its fixed points are exactly the pairs $(x^\star, 0)$ with $\nabla L(x^\star) = 0$.
-
-</Theorem>
-<Proof open>
-At a fixed point $x = x - h v'$, so $v' = 0$ because $h > 0$, and $v = v' = 0$. Then $0 = v' = \beta\cdot 0 + \nabla L(x)$. Conversely, if $\nabla L(x^\star) = 0$ and $v = 0$, then $v' = 0$ and the pair does not move.
-</Proof>
-
-So $\tilde L$ describes the run while the ball moves fast. At the very end a ball that has lost its speed can still settle in a well of $L$ that $\tilde L$ does not have, and where it rests is always a critical point of $L$. Lowering the blur on purpose during a run is graduated optimization.[^gh]
-
-## In 2D the blur averages over all directions
-
-<Gist>
-- In the plane balls arrive from all directions, so the one-sided blur is averaged over the circle.
-- The average is a radial kernel $K_\ell$ that damps a ripple by $1/\sqrt{1+\lVert k\rVert^2\ell^2}$ (Proposition 13).
-- At $\ell = 0.4$ the predicted surface has 3 minima, as many as the surface rebuilt from heavy-ball steps (Fig. 6).
+- The surface rebuilt from heavy-ball steps keeps 3 of the 14 wells.
+- The loss blurred with $k_\ell$ at $\ell = 0.4$ also has 3 minima (Fig. 6).
+- Balls that slow down early stop in wells this surface does not have.
 - The rebuilt surface has 8% swirl, because directions are not balanced at every point.
 </Gist>
 
@@ -559,51 +295,9 @@ a tilted bowl with an egg crate of 14 small wells, and $\eta = 0.02$. Twelve bal
 
 <Intuition2D />
 
-The rebuilt momentum surface keeps only the three central wells, and 6 of the 12 momentum balls end in them, against none for gradient descent. This surface is what the moving balls feel on average over the 30,000 runs. The other six balls lose their speed early, next to an outer well of $L$ that the surface does not have, and stop there, as Proposition 12 allows.
+The rebuilt momentum surface keeps only the three central wells, and 6 of the 12 momentum balls end in them, against none for gradient descent. The other six lose their speed early next to an outer well of $L$. Their blur shrinks before it has carried them past that well, as with the fast schedule of Fig. 4.
 
-The theory predicts this surface. In 1D we averaged the one-sided kernel over two directions of travel. In the plane balls arrive from all directions, so we average it over the circle.
-
-<Theorem kind="Proposition" n="13" title="Isotropic kernel">
-
-Let $u_\theta = (\cos\theta, \sin\theta)$ with $\theta$ uniform on $[0, 2\pi)$. The average of the one-sided blur over $\theta$ is a convolution in the plane with a radial probability kernel:
-
-$$
-\begin{aligned}
-\mathbb E_\theta\big[\kappa_\ell *_{u_\theta} L\big] &= K_\ell * L, \\
-K_\ell(x) &= \frac{e^{-\lVert x\rVert/\ell}}{2\pi\,\ell\,\lVert x\rVert}, \qquad \int_{\mathbb R^2} K_\ell = 1 .
-\end{aligned}
-$$
-
-With the convention $\hat f(k) = \int_{\mathbb R^2} f(x)\,e^{-ik\cdot x}\,dx$, its Fourier transform is
-
-$$
-\widehat{K_\ell}(k) = \frac{1}{\sqrt{1 + \lVert k\rVert^2\ell^2}} .
-$$
-
-</Theorem>
-<Proof>
-Write the average as a double integral and change to the variable $y = r u_\theta$, whose area element is $dy = r\,dr\,d\theta$:
-
-$$
-\begin{aligned}
-&\int_0^{2\pi}\!\!\int_0^\infty \kappa_\ell(r)\,L(x - r u_\theta)\,dr\,\frac{d\theta}{2\pi} \\
-&\qquad = \int_{\mathbb R^2} \frac{\kappa_\ell(\lVert y\rVert)}{2\pi\lVert y\rVert}\,L(x - y)\,dy .
-\end{aligned}
-$$
-
-The kernel on the right is $K_\ell$. It is nonnegative and integrates to $\int_0^\infty \kappa_\ell = 1$; the singularity $1/\lVert y\rVert$ is integrable in the plane. For the Fourier transform, the integral of $e^{-ik\cdot x}$ over the circle of radius $r$ is $2\pi r J_0(\lVert k\rVert r)$, so
-
-$$
-\begin{aligned}
-\widehat{K_\ell}(k) &= \frac1\ell\int_0^\infty e^{-r/\ell} J_0(\lVert k\rVert r)\,dr \\
-&= \frac1\ell\cdot\frac{1}{\sqrt{1/\ell^2 + \lVert k\rVert^2}},
-\end{aligned}
-$$
-
-using the Laplace transform $\int_0^\infty e^{-ar}J_0(br)\,dr = (a^2+b^2)^{-1/2}$.
-</Proof>
-
-So in 2D, under the same two assumptions, the fixed surface is $\tilde L = K_\ell * L$. A plane ripple $\cos(k\cdot x)$ is damped by $1/\sqrt{1+\lVert k\rVert^2\ell^2}$, less than the 1D factor $1/(1+\omega^2\ell^2)$, because most balls cross it at an angle and see a longer wave. With $\eta = 0.02$ and $\beta = 0.9$, $\ell = 0.4$ is the blur length of a ball on a slope of 2. Blurring $L$ with $K_\ell$ at this $\ell$ leaves 3 minima, as many as the measured momentum surface has:
+The model predicts this surface. With $\eta = 0.02$ and $\beta = 0.9$, a ball on a slope of 2 has $\ell = 0.4$. Blurring $L$ with the 2D kernel at this $\ell$ leaves 3 minima, as many as the measured surface has:
 
 <Recon2D
   panels={[
@@ -611,39 +305,26 @@ So in 2D, under the same two assumptions, the fixed surface is $\tilde L = K_\el
     { key: 'pred0.4', title: 'Predicted: L blurred with K, ℓ = 0.4' },
   ]}
   cols={2}
-  caption="Fig. 6 — Contours, with local minima as dots. Left: surface solved from 30,000 heavy-ball runs (β = 0.9). Right: Proposition 13, where only ℓ is chosen."
+  caption="Fig. 6 — Contours, with local minima as dots. Left: surface solved from 30,000 heavy-ball runs (β = 0.9). Right: the blurred loss of Propositions 4 and 6, where only ℓ is chosen."
 />
 
-The measured surface has 8% swirl, more than noise gives. Each ball blurs with the one-sided kernel, backwards along its own path, so the arrows at a point depend on where the balls came from. Unless every direction is equally likely at every point (assumption 2), their average is not an exact gradient.
+The measured surface has 8% swirl, more than noise gives. Each ball blurs backwards along its own path, so unless every direction is equally likely at every point, the average of the arrows is not an exact gradient.
 
-## Blur keeps what is wide, not what is deep
+### Where it breaks: narrow global minima and Adam
 
 <Gist>
-- The blur removes by width: everything shorter than about $\ell$ is damped, and depth delays this only through a square root.
-- So a narrow, deep global minimum is removed too.
-- Momentum finds the global minimum when that minimum is the wide trend of the loss and the bad minima are narrow ripples on it.
+- The blur removes by width, so a narrow, deep global minimum is removed too.
+- Coarse-to-fine finds the minimum of the wide trend of the loss, which may be a different one.
+- Adam rescales each coordinate. That gives its arrows a curl, so it has no exact surface.
 </Gist>
 
-It is tempting to say that momentum removes the small minima and keeps the global one. Here the global minimum is a hole 1.6 deep and about 0.12 wide, and at $\ell = 1$ it is gone:
+It is tempting to say that momentum removes the small minima and keeps the global one. In Fig. 7 the global minimum is a hole 1.6 deep and about 0.12 wide, and at $\ell = 1$ it is gone:
 
 <Golf />
 
-So the claim holds when the global minimum is the wide, low-frequency trend of the loss and the bad minima are narrow ripples on top of it. Too much blur hurts even then: at $\ell = 1.5$ in Fig. 4 the minimum of the surface sits far from the wide well. This is close to the one-point convexity condition under which SGD's noise, which also acts as a blur, is known to help.[^kly]
+So momentum finds the global minimum when that minimum is the wide, low-frequency trend of the loss and the bad minima are narrow ripples on it. This is close to the one-point convexity condition under which SGD's noise, which also acts as a blur, is known to help.[^kly]
 
-## Adam's arrows swirl and have no exact surface
-
-<Gist>
-- Adam rescales each coordinate of the gradient by its own factor.
-- Unequal rescaling of a loss that couples the coordinates gives the arrows a curl (Proposition 14).
-- Arrows with curl are not the normals of any surface (Proposition 1), so Adam has only a closest surface plus a swirl.
-- Its momentum still blurs, over about $\eta/(1-\beta_1)$: a length set by the learning rate alone.
-</Gist>
-
-Adam rescales each coordinate by a running estimate of its gradient size. With instant averaging and $\varepsilon \to 0$ this becomes sign descent, $\dot x = -\operatorname{sign}\nabla L(x)$. In 1D the rebuilt surface solves $\Phi' = \operatorname{sign} L'$: a tent made of unit slopes, with the same minima as $L$ and none of its heights. In 2D something new happens.
-
-<Theorem kind="Proposition" n="14" title="Rescaling makes the arrows swirl">
-
-Let $L \in C^2(\mathbb{R}^2)$ and let $P(x) = \operatorname{diag}(p_1(x), p_2(x))$ be a diagonal rescaling with $p_1, p_2 \in C^1$ on an open set $U$. Then on $U$
+Adam breaks the picture in another way. It multiplies each coordinate of the gradient by its own factor, $g = P\,\nabla L$ with $P = \operatorname{diag}(p_1, p_2)$. For $C^1$ factors the product rule gives, in 2D,
 
 $$
 \begin{aligned}
@@ -652,69 +333,112 @@ $$
 \end{aligned}
 $$
 
-</Theorem>
-<Proof>
-The field is $P\nabla L = (p_1\,\partial_x L,\ p_2\,\partial_y L)$, so by the definition of the curl in Proposition 1
-
-$$
-\operatorname{curl}(P\nabla L) = \partial_x(p_2\,\partial_y L) - \partial_y(p_1\,\partial_x L).
-$$
-
-Expand both terms with the product rule. The two second-derivative terms are $p_2\,\partial_{xy}L$ and $-p_1\,\partial_{yx}L$, and they combine because $L \in C^2$.
-</Proof>
-
-For sign descent $p_i = 1/\lvert\partial_i L\rvert$, which is $C^1$ only where $\partial_i L \ne 0$, so the formula applies away from the lines where a partial derivative vanishes.
-
-The right side vanishes for a constant, equal rescaling, which is plain gradient descent. When it is not zero, Proposition 1 says the arrows are not the normals of any surface. This is the generic case once the coordinates get different scales and the loss couples them ($\partial_{xy}L \ne 0$). The solver still returns the closest surface and tells us how much is left over:
+This is zero for a constant, equal rescaling, which is gradient descent. It is generically nonzero once the coordinates get different scales and the loss couples them, and a field with curl is not a gradient. The solver still returns the closest surface and the swirl (Fig. 8).
 
 <AdamFig />
 
-Rescaling twists the field and does not blur it. Adam's own momentum does, but Adam's step is about $\eta$ per coordinate however steep the slope, so its blur length is about $\eta/(1-\beta_1) \approx 0.2$ here, while Fig. 6 needed $\ell \approx 0.4$. This length is set by the learning rate alone, so it stays the same near a minimum, and only learning-rate decay reduces it. Backward error analysis points the same way: Adam's modified loss is
+Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however steep the slope, so its blur length is about $\eta/(1-\beta_1)$, which is 0.2 here against the 0.4 of Fig. 6. This length does not shrink near a minimum, so only learning-rate decay makes Adam's surface finer. Backward error analysis agrees: Adam's modified loss does not smooth when $\beta_1 < \beta_2$.[^cs]
 
-$$
-\tilde L_{\mathrm{Adam}} = L + h\left(\frac{\beta_1}{1-\beta_1} - \frac{\beta_2}{1-\beta_2}\right)\lVert\nabla L\rVert_1 ,
-$$
-
-whose coefficient is negative whenever $\beta_1 < \beta_2$, so it sharpens rather than smooths.[^cs]
-
-## The surfaces side by side
+## Exact statements in low dimensions
 
 <Gist>
-- Each optimizer is summarized by the surface whose normals it follows.
-- Memory and noise blur that surface, and per-coordinate rescaling breaks it.
-- So gradient descent keeps $L$, heavy ball and SGD descend a blurred $L$, and Adam has no exact surface.
+- The blur is a low-pass filter, and in 1D and 2D its transfer function is explicit.
+- In 1D this gives the exact $\ell$ at which the ripple wells vanish.
+- In 2D the filter is weaker, because most balls cross a ripple at an angle.
 </Gist>
 
-| Optimizer | Surface it descends |
-|---|---|
-| Gradient descent | $L$, with slightly steeper walls |
-| Heavy ball | $k_\ell * L$: the loss blurred over $\ell \approx$ step$/(1-\beta)$, without the wells narrower than about $\ell$ |
-| SGD | $L$ blurred by a Gaussian whose width is set by the noise[^kly] |
-| Adam, RMSProp | no exact surface: the closest one plus a swirl |
+### 1D: ripples vanish above a threshold
+
+<Gist>
+- A ripple $\cos\omega x$ shrinks by $1/(1+\omega^2\ell^2)$. A bowl and a slope keep their shape.
+- So on a bowl with ripples the wells vanish once $\ell$ passes a threshold.
+- In Fig. 1 the last ripple well is gone at $\ell = 0.32$.
+</Gist>
+
+<Theorem kind="Proposition" n="5" title="Ripples and their threshold">
+
+Let $d = 1$ and $\ell > 0$.
+
+1. For all real $\omega$, $a$, $b$:
+
+$$
+k_\ell * \cos(\omega x) = \frac{\cos(\omega x)}{1+\omega^2\ell^2}, \qquad
+k_\ell * x^2 = x^2 + 2\ell^2, \qquad
+k_\ell * (a + bx) = a + bx .
+$$
+
+2. Let $L = \tfrac c2 x^2 + A(1-\cos\omega x)$ with $c, A, \omega > 0$, and $B = A\omega^2/(1+\omega^2\ell^2)$. Then $L_\ell$ is convex if and only if $B \le c$, and $x = 0$ is its only critical point if and only if $B < c/\mu$, where
+
+$$
+\mu = \max_{t > 0}\Big(-\frac{\sin t}{t}\Big) = 0.2172\ldots,
+\qquad \frac1\mu = 4.60\ldots
+$$
+
+</Theorem>
+<Proof>
+1. The kernel is even with total mass 1, so $\int k_\ell\,r\,dr = 0$, and $\int k_\ell\,r^2\,dr = \int_0^\infty r^2 e^{-r/\ell}\,dr/\ell = 2\ell^2$. Expanding $a + b(x - r)$ and $(x-r)^2$ under the integral gives the last two identities. For the ripple, $k_\ell * e^{i\omega x} = e^{i\omega x}\int k_\ell(r)\,e^{-i\omega r}\,dr$, and
+
+$$
+\int_{-\infty}^{\infty} \frac{e^{-\lvert r\rvert/\ell}}{2\ell}\,e^{-i\omega r}\,dr
+= \frac12\Big(\frac{1}{1 + i\omega\ell} + \frac{1}{1 - i\omega\ell}\Big)
+= \frac{1}{1 + \omega^2\ell^2}.
+$$
+
+The factor is real, so the real part gives the first identity.
+
+2. By part 1, $L_\ell = \tfrac c2 x^2 - (B/\omega^2)\cos\omega x$ plus a constant. Its second derivative $c + B\cos\omega x$ has minimum $c - B$. Its first derivative $c\,x + (B/\omega)\sin\omega x$ is odd, and with $t = \omega x > 0$ it vanishes when $c/B = -\sin t/t$. The right side is continuous, tends to 0 at infinity and has maximum $\mu$, at the first positive root of $\tan t = t$. So it takes exactly the values in $(0, \mu]$, and a second critical point exists exactly when $c/B \le \mu$.
+</Proof>
+
+The loss of Fig. 1 has $c = 1$, $A = 0.5$ and $\omega = 10$. Its blurred copy is convex for $\ell \ge 0.7$, and the last ripple well is gone already at $\ell = 0.32$, where $B = 4.45 < 4.60$.
+
+For a single well we have only a scaling heuristic. A well of depth $d$ and width $w$ on a background slope $p$ is spread over a width $\ell \gg w$, and its walls flatten to about $dw/\ell^2$. It disappears when they are no steeper than the background, at $\ell^\star \sim \sqrt{dw/p}$. So narrow wells go first, and depth helps only through a square root. In Fig. 4 the two medium wells are equal, and the one on the steeper part of the bowl goes first.
+
+### 2D: the blur averages over all directions
+
+<Gist>
+- In the plane the kernel is radial with a mild singularity at the centre.
+- It damps a plane ripple by $1/\sqrt{1+\lVert\xi\rVert^2\ell^2}$.
+- That is less than in 1D, because most balls cross the ripple at an angle and see a longer wave.
+</Gist>
+
+<Theorem kind="Proposition" n="6" title="Isotropic kernel in the plane">
+
+For $d = 2$ the kernel of Proposition 4 is the probability density
+
+$$
+K_\ell(x) = \frac{e^{-\lVert x\rVert/\ell}}{2\pi\,\ell\,\lVert x\rVert},
+\qquad
+\int_{\mathbb R^2} K_\ell(x)\,e^{-i\xi\cdot x}\,dx = \frac{1}{\sqrt{1 + \lVert\xi\rVert^2\ell^2}} .
+$$
+
+So $K_\ell * \cos(\xi\cdot x) = \cos(\xi\cdot x)/\sqrt{1 + \lVert\xi\rVert^2\ell^2}$ for every $\xi \in \mathbb{R}^2$.
+
+</Theorem>
+<Proof>
+$K_\ell \ge 0$, and in polar coordinates $\int K_\ell = \int_0^\infty e^{-r/\ell}\,dr/\ell = 1$. The integral of $e^{-i\xi\cdot x}$ over the circle of radius $r$ is $2\pi r J_0(\lVert\xi\rVert r)$, with $J_0$ the Bessel function, so the transform is
+
+$$
+\frac1\ell\int_0^\infty e^{-r/\ell} J_0(\lVert\xi\rVert r)\,dr
+= \frac1\ell\cdot\frac{1}{\sqrt{1/\ell^2 + \lVert\xi\rVert^2}},
+$$
+
+by the Laplace transform $\int_0^\infty e^{-ar}J_0(br)\,dr = (a^2+b^2)^{-1/2}$. The transform is real and even, which gives the last claim.
+</Proof>
+
+The egg crate of Fig. 5 has $\lVert\xi\rVert = 6$. At $\ell = 0.4$ its amplitude falls by the factor $1/\sqrt{1 + 2.4^2} = 0.38$ in 2D, against $0.15$ for the 1D kernel.
 
 ## Limitations and next steps
 
 <Gist>
-- The fixed surface rests on two assumptions: balanced directions and one typical speed.
-- Both weaken at the end of a run and in high dimensions, where the one-sided kernel matters more.
-- Next: SGD with momentum on a small network, and Adam's swirl in practice.
+- The fixed surface rests on two assumptions: balanced directions and one blur length.
+- The coarse-to-fine picture has no theorem yet for how slowly $\ell$ must shrink.
+- Next: SGD with momentum on a small network, tracking $\ell$ along the run.
 </Gist>
 
-Everything here is deterministic and low-dimensional. The fixed surface assumes the balls cross each point from all directions equally and at one typical speed; a real run slows down, so its last steps see $L$ itself. In high dimensions a ball crosses each point from very few directions, and the one-sided kernel of Proposition 7 matters more than the symmetric one. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to measure how much of the swirl Adam's surface has in practice.
-
-## What is new here
-
-<Gist>
-- The ingredients are known: modified losses, SGD as smoothing, Gaussian homotopy, normal integration.
-- New: momentum as descent on one fixed blurred surface, with the thresholds of Corollary 11.
-- New: solving for an optimizer's surface from its steps, with swirl as the test of whether it exists.
-</Gist>
-
-Most ingredients are known: gradient descent as Euler steps of gradient flow, modified losses from backward error analysis,[^igr][^ghosh][^cs] SGD as descent on a smoothed loss,[^kly] Gaussian homotopy,[^gh] and even an optimizer that rolls a ball of fixed radius over the loss to iron out small wrinkles.[^rbo] What we did not find written down is momentum as descent on one fixed surface, the loss blurred over a length of speed times memory, the thresholds of Corollary 11, and solving for each optimizer's surface from its steps, with swirl as the test of whether such a surface exists.
+Everything here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run.
 
 [^poincare]: The Poincaré lemma: on a star-shaped open set every closed form is exact (M. Spivak, *Calculus on Manifolds*, 1965, Theorem 4-11). For 1-forms, which is our case, a simply connected domain is enough.
 [^hhd]: H. Bhatia, G. Norgard, V. Pascucci, P.-T. Bremer, [The Helmholtz-Hodge Decomposition: A Survey](https://doi.org/10.1109/TVCG.2012.316), IEEE TVCG, 2013.
-[^fc]: R. T. Frankot, R. Chellappa, [A Method for Enforcing Integrability in Shape from Shading Algorithms](https://doi.org/10.1109/34.3909), IEEE TPAMI, 1988.
 [^ni]: Y. Quéau, J.-D. Durou, J.-F. Aujol, [Normal Integration: A Survey](https://arxiv.org/abs/1709.05940), J. Math. Imaging Vision, 2018.
 [^igr]: D. Barrett, B. Dherin, [Implicit Gradient Regularization](https://arxiv.org/abs/2009.11162), ICLR 2021.
 [^ghosh]: A. Ghosh, H. Lyu, X. Zhang, R. Wang, [Implicit regularization in heavy-ball momentum accelerated stochastic gradient descent](https://arxiv.org/abs/2302.00849), ICLR 2023.

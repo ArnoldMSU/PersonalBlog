@@ -15,6 +15,8 @@ const ells = [
   { v: 0.2, t: '0.2' },
   { v: 0.4, t: '0.4' },
   { v: 1.5, t: '1.5' },
+  { v: 'slow', t: '1.5 → 0, slow' },
+  { v: 'fast', t: '1.5 → 0, fast' },
 ];
 ---
 
@@ -62,7 +64,8 @@ const ells = [
     the ball stops in the first ripple. ℓ = 0.08 removes the ripples on its way, so it
     stops in a medium well; ℓ = 0.2 removes the first medium well; ℓ = 0.4 leaves only the
     wide, deep well. ℓ = 1.5 blurs that well too, and the minimum drifts away from the
-    true one.
+    true one. The last two chips shrink ℓ from 1.5 to 0 during the run: slowly, the ball
+    follows the sharpening surface into the global minimum; fast, it is caught on the way.
   </figcaption>
 </figure>
 <script>
@@ -111,9 +114,9 @@ const ells = [
     return f[b] * (1 - u) + f[b + 1] * u;
   };
   // gradient descent on the fixed surface f, from X0, until the slope vanishes
-  function descend(f: Float64Array) {
-    const xs = [X0];
-    let x = X0;
+  function descend(f: Float64Array, x0 = X0) {
+    const xs = [x0];
+    let x = x0;
     for (let it = 0; it < 40000; it++) {
       const g = (at(f, x + dx) - at(f, x - dx)) / (2 * dx);
       x -= 0.01 * g;
@@ -123,15 +126,42 @@ const ells = [
     xs.push(x);
     return xs;
   }
+  // blurred copies at 151 levels between 0 and ELL0, computed when first needed
+  const ELL0 = 1.5,
+    LEVELS = 150;
+  const cache = new Map<number, Float64Array>();
+  const level = (e: number) => {
+    const j = Math.round((Math.max(0, e) / ELL0) * LEVELS);
+    if (!cache.has(j)) cache.set(j, blurred((j / LEVELS) * ELL0));
+    return cache.get(j)!;
+  };
+  // coarse to fine: ℓ shrinks linearly from ELL0 to 0 over n steps, then plain descent
+  function descendSchedule(n: number) {
+    const xs = [X0],
+      es = [ELL0];
+    let x = X0;
+    for (let it = 0; it < n; it++) {
+      const e = ELL0 * (1 - it / n),
+        f = level(e);
+      x -= (0.01 * (at(f, x + dx) - at(f, x - dx))) / (2 * dx);
+      if (it % 4 === 0) {
+        xs.push(x);
+        es.push(e);
+      }
+    }
+    const rest = descend(Lgrid, x);
+    return { xs: [...xs, ...rest], es: [...es, ...rest.map(() => 0)] };
+  }
+  const SCHED: Record<string, number> = { slow: 3000, fast: 400 };
   const kind = (x: number) =>
     x > 3.6
       ? 'in a small ripple'
       : Math.abs(x - 3) < 0.3 || Math.abs(x - 1.6) < 0.3
         ? 'in a medium well'
         : Math.abs(x + 1.5) < 0.45
-          ? 'in the wide, deep well (the global minimum of L is at x = −1.51)'
+          ? 'in the wide, deep well (the global minimum of L is at x = −1.53)'
           : 'between wells: so much blur that the wide well has smeared out, ' +
-            'and the minimum drifted from the true one at x = −1.51';
+            'and the minimum drifted from the true one at x = −1.53';
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag: string, a: Record<string, string | number>, text?: string) => {
     const e = document.createElementNS(NS, tag);
@@ -145,6 +175,8 @@ const ells = [
     const out = fig.querySelector('.out')!,
       go = fig.querySelector<HTMLButtonElement>('.go')!;
     let ell = 0.08,
+      mode = '',
+      es: number[] = [],
       f = blurred(ell),
       xs = descend(f),
       k = 0,
@@ -249,17 +281,32 @@ const ells = [
           );
       };
       key(20, 'loss', 'loss L', 'ripples + 2 medium + 1 wide well');
-      key(
-        small ? 58 : 42,
-        'surf',
-        `fixed surface, blur ℓ = ${ell}`,
-        ell > 0 ? 'L averaged with weight e^(−|r|/ℓ)/2ℓ' : 'no blur: the loss itself',
-      );
+      if (mode)
+        key(
+          small ? 58 : 42,
+          'surf',
+          `surface now, blur ℓ = ${ell.toFixed(2)}`,
+          `ℓ shrinks from ${ELL0} to 0 during the run`,
+        );
+      else
+        key(
+          small ? 58 : 42,
+          'surf',
+          `fixed surface, blur ℓ = ${ell}`,
+          ell > 0 ? 'L averaged with weight e^(−|r|/ℓ)/2ℓ' : 'no blur: the loss itself',
+        );
     };
     const status = (done: boolean) => {
       const n = minima(f).length;
       const wells = `${n} well${n === 1 ? '' : 's'}`;
       const xe = xs[xs.length - 1];
+      if (mode) {
+        out.textContent = done
+          ? `ℓ shrank from ${ELL0} to 0 over ${SCHED[mode]} steps: stopped at ` +
+            `x = ${xe.toFixed(2)}, ${kind(xe)}.`
+          : `ℓ shrinks from ${ELL0} to 0 over ${SCHED[mode]} steps. Rolling…`;
+        return;
+      }
       out.textContent = done
         ? `ℓ = ${ell}: stopped at x = ${xe.toFixed(2)}, ${kind(xe)}. ` +
           `The black curve has ${wells}.`
@@ -267,7 +314,11 @@ const ells = [
           `(the loss has ${minima(Lgrid).length}). Rolling…`;
     };
     const frame = () => {
-      k += 18;
+      k += mode ? 6 : 18;
+      if (mode) {
+        ell = es[Math.min(k, es.length - 1)];
+        f = level(ell);
+      }
       draw();
       if (k >= xs.length - 1) {
         running = false;
@@ -278,8 +329,14 @@ const ells = [
     };
     const start = () => {
       cancelAnimationFrame(raf);
-      f = blurred(ell);
-      xs = descend(f);
+      if (mode) {
+        ({ xs, es } = descendSchedule(SCHED[mode]));
+        ell = ELL0;
+        f = level(ell);
+      } else {
+        f = blurred(ell);
+        xs = descend(f);
+      }
       k = 0;
       started = true;
       running = true;
@@ -293,7 +350,9 @@ const ells = [
         fig
           .querySelectorAll('[data-ell]')
           .forEach((o) => o.classList.toggle('on', o === b));
-        ell = Number(b.dataset.ell);
+        const v = b.dataset.ell!;
+        mode = v in SCHED ? v : '';
+        if (!mode) ell = Number(v);
         start();
       }),
     );
