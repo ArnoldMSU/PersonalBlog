@@ -11,7 +11,8 @@
 
 typedef struct Post Post;
 
-enum { POST_FILTER = 1, POST_MASTER = 2 };
+/* POST_BINS: the post-filter's learned part trained on the bins coder (16 kHz). */
+enum { POST_FILTER = 1, POST_MASTER = 2, POST_BINS = 4 };
 
 struct Post {
     int rate, flags, delay;

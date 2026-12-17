@@ -6,9 +6,10 @@
 extern const float LSF_WB_0[3072], LSF_WB_1[3072], LSF_WB_2[4096];
 extern const float LSF_NB_0[3072], LSF_NB_1[3072], LSF_NB_2[4096];
 
-/* Learned post-filter correction: 32 x 32 mix matrix (row major) and a 32-band EQ. */
+/* Learned post-filter correction (trained on pulses.c unless named): 32 x 32 mix matrix (row major) and a 32-band EQ. */
 extern const float POST_WB_MIX[1024], POST_WB_EQ[32];
 extern const float POST_NB_MIX[1024], POST_NB_EQ[32];
+extern const float POST_WB_BINS_MIX[1024], POST_WB_BINS_EQ[32]; /* trained on bins.c */
 
 /* The post-filter's fixed dispersion FIR (32 taps), drawn once by codecflow. */
 extern const float POST_WB_DISPERSION[32], POST_NB_DISPERSION[32];

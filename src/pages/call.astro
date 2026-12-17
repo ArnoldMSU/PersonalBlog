@@ -34,6 +34,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
       <div class="actions">
         <button id="start" class="pill dark" type="button">Start</button>
         <button id="hangup" class="pill" type="button">Hang up</button>
+        <button id="new-call" class="pill" type="button">New call</button>
         <label class="check"><input id="loopback" type="checkbox" /> Hear yourself (test alone)</label>
       </div>
     </section>
@@ -67,9 +68,29 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
       <p class="sub dim">Route: <span id="route">—</span></p>
       <div class="toggles">
         <label class="check"><input id="post" type="checkbox" checked /> Post-filter and mastering on MDCT-LPC</label>
-        <label class="check"><input id="echo" type="checkbox" checked /> Echo cancellation (turn off with headphones)</label>
       </div>
     </section>
+
+    <section class="card in d3" aria-label="Cleanup before the codec">
+      <h2>Before the codec</h2>
+      <p class="sub dim">Your microphone is cleaned before it is encoded: first the echo of the other side’s voice
+        from your speakers is cancelled, then steady background noise is removed.</p>
+      <div class="toggles" role="radiogroup" aria-label="Microphone cleanup">
+        <label class="check"><input type="radio" name="clean" value="ours" checked /> Echo canceller and noise suppression (speakers)</label>
+        <label class="check"><input type="radio" name="clean" value="headphones" /> Noise suppression only (headphones)</label>
+        <label class="check"><input type="radio" name="clean" value="browser" /> The browser’s built-in processing</label>
+      </div>
+    </section>
+
+    <details class="card in d3 diag">
+      <summary><h2>Diagnostics</h2><span class="dim sub">per direction, both sides</span></summary>
+      <div class="table-wrap">
+        <table class="mono">
+          <thead><tr><th></th><th>You → them</th><th>Them → you</th></tr></thead>
+          <tbody id="diag"></tbody>
+        </table>
+      </div>
+    </details>
 
     <section class="notes in d3">
       <p>
@@ -119,6 +140,14 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
   .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0; font-size: 13px; }
   .facts dt { color: var(--ink-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
   .facts dd { margin: 4px 0 0; font-size: 16px; }
+  .diag summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none; }
+  .diag summary::-webkit-details-marker { display: none; }
+  .table-wrap { overflow-x: auto; }
+  .diag table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .diag th, .diag :global(td) { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .diag th { color: var(--ink-2); font-weight: 400; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .diag :global(td:first-child) { color: var(--ink-2); width: 36%; }
+  .diag :global(td.bad) { color: #c0392b; }
   .notes p { font-size: 14px; line-height: 1.6; color: var(--ink-2); margin: 0 0 16px; }
   @media (max-width: 560px) {
     .card { padding: 20px; border-radius: 20px; }
