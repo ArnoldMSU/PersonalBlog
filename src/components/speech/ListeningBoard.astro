@@ -1,0 +1,85 @@
+---
+/**
+ * Listening board: one clip through many codecs, one playing at a time, with the bitrate,
+ * the size against 16-bit PCM and the quality scores of every row.
+ *   <ListeningBoard rows={[{ label, note, src, kbps|null, pesq?, stoi?, ref? }]} />
+ * kbps null = the original. Sizes come from the WAV header (src/lib/bitrate.ts).
+ */
+import { rate } from '../../lib/bitrate';
+interface Row { label: string; note?: string; src: string; kbps: number | null; pesq?: number; stoi?: number; ref?: boolean }
+interface Props { rows: Row[]; title?: string }
+const { rows, title } = Astro.props;
+const num = (v: number) => (v >= 10 ? String(Math.round(v)) : v.toFixed(1));
+const items = rows.map((r) => {
+  const f = rate(r.src, r.kbps);
+  return { ...r, kb: `${num(f.kbps)}`, ratio: f.original ? '1×' : `${num(f.ratio)}×`, size: `${Math.round(f.kb)} KB` };
+});
+---
+<div class="rv ladder board">
+  {title && <p class="mono lt">{title}</p>}
+  <div class="head mono" aria-hidden="true">
+    <span></span><span>Codec</span><span>kbps</span><span>Smaller</span><span>Size</span><span>PESQ-WB ↑</span><span>STOI ↑</span>
+  </div>
+  <ul>
+    {items.map((it) => (
+      <li class={it.ref ? 'ref' : ''}>
+        <button type="button" class="play" data-src={it.src} aria-label={`Play: ${it.label}`}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg>
+        </button>
+        <span class="txt"><span class="lab">{it.label}{it.ref && <span class="tag mono">reference</span>}</span>{it.note && <span class="note">{it.note}</span>}</span>
+        <span class="m kbps"><i class="mono">kbps</i>{it.kb}</span>
+        <span class="m"><i class="mono">smaller</i>{it.ratio}</span>
+        <span class="m"><i class="mono">size</i>{it.size}</span>
+        <span class="m q"><i class="mono">PESQ-WB</i>{it.pesq != null ? it.pesq.toFixed(2) : '–'}</span>
+        <span class="m q"><i class="mono">STOI</i>{it.stoi != null ? it.stoi.toFixed(2) : '–'}</span>
+        <span class="bar"><span class="fill" /></span>
+      </li>
+    ))}
+  </ul>
+  <p class="key">
+    <span><b>PESQ-WB</b> predicts a listener's score from 1 to 4.64: higher is better.</span>
+    <span><b>STOI</b> is intelligibility from 0 to 1: higher is better.</span>
+    <span><b>kbps</b> and <b>size</b>: lower is better. <b>Smaller</b> is the size against 16-bit PCM (256 kbps).</span>
+  </p>
+</div>
+<script>
+  import { initPlayer } from './player';
+  initPlayer();
+</script>
+<style>
+  .board { margin: 32px 0; padding: 12px; border-radius: 24px; background: var(--card); }
+  .lt { margin: 8px 12px 4px; font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+  .head, li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 52px 52px 64px 44px; align-items: center; column-gap: 10px; }
+  .head { padding: 6px 12px; font-size: 11px; color: var(--ink-2); }
+  .head span:nth-child(n + 3) { text-align: right; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { position: relative; padding: 10px 12px; border-radius: 16px; margin: 0 !important; }
+  li + li { border-top: 1px solid var(--line); }
+  li.on { background: var(--bg); }
+  .play { all: unset; cursor: pointer; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  li.ref .play { background: #8e8e93; }
+  .play:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .play svg { width: 20px; height: 20px; fill: #fff; }
+  .i-pause, li.on .i-play { display: none; }
+  li.on .i-pause { display: inline; }
+  .txt { display: flex; flex-direction: column; min-width: 0; }
+  .lab { font-size: 16px; line-height: 1.35; color: var(--ink); }
+  .tag { margin-left: 8px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--chip); color: var(--ink-2); vertical-align: 2px; }
+  .note { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+  .m { font-size: 14px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .m i { display: none; font-style: normal; }
+  .q { font-weight: 600; }
+  .bar { position: absolute; left: 68px; right: 12px; bottom: 4px; height: 2px; }
+  .fill { display: block; height: 100%; width: 0; background: var(--ink); border-radius: 2px; }
+  .key { display: flex; flex-direction: column; gap: 2px; margin: 10px 12px 6px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+  .key b { font-weight: 600; color: var(--ink); }
+  @media (max-width: 600px) {
+    .board { margin: 24px calc(-1 * var(--pad) + 8px); }
+    .head { display: none; }
+    li { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 8px; column-gap: 6px; }
+    .txt { grid-column: 2 / -1; }
+    .m { grid-row: 2; text-align: left; font-size: 13px; }
+    .m i { display: block; font-size: 10px; color: var(--ink-2); text-transform: none; }
+    .lab { font-size: 15px; }
+  }
+</style>

@@ -1,0 +1,99 @@
+[
+ {
+  "slug": "orig",
+  "label": "Original",
+  "note": "16-bit PCM, 16 kHz",
+  "kbps": null,
+  "src": "/audio/speech-compression/board-orig.wav"
+ },
+ {
+  "slug": "mulaw",
+  "label": "μ-law PCM",
+  "note": "waveform, ours",
+  "kbps": 128,
+  "pesq": 3.7,
+  "stoi": 0.997,
+  "src": "/audio/speech-compression/board-mulaw.wav",
+  "ref": false
+ },
+ {
+  "slug": "g722",
+  "label": "G.722",
+  "note": "ITU-T standard: ADPCM in two bands",
+  "kbps": 64,
+  "pesq": 4.28,
+  "stoi": 0.994,
+  "src": "/audio/speech-compression/board-g722.wav",
+  "ref": true
+ },
+ {
+  "slug": "wax",
+  "label": "WAX",
+  "note": "wavelet + adaptive bits, ours",
+  "kbps": 48,
+  "pesq": 3.5,
+  "stoi": 0.989,
+  "src": "/audio/speech-compression/board-wax.wav",
+  "ref": false
+ },
+ {
+  "slug": "mdct",
+  "label": "MDCT transform coder",
+  "note": "transform, ours",
+  "kbps": 32,
+  "pesq": 3.6,
+  "stoi": 0.986,
+  "src": "/audio/speech-compression/board-mdct.wav",
+  "ref": false
+ },
+ {
+  "slug": "mdctlpc-32",
+  "label": "MDCT-domain LPC",
+  "note": "transform + vocal tract, ours",
+  "kbps": 32,
+  "pesq": 3.76,
+  "stoi": 0.983,
+  "src": "/audio/speech-compression/board-mdctlpc-32.wav",
+  "ref": false
+ },
+ {
+  "slug": "opus-24",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 24,
+  "pesq": 4.43,
+  "stoi": 0.995,
+  "src": "/audio/speech-compression/board-opus-24.wav",
+  "ref": true
+ },
+ {
+  "slug": "mdctlpc-24",
+  "label": "MDCT-domain LPC",
+  "note": "transform + vocal tract, ours",
+  "kbps": 24,
+  "pesq": 3.48,
+  "stoi": 0.972,
+  "src": "/audio/speech-compression/board-mdctlpc-24.wav",
+  "ref": false
+ },
+ {
+  "slug": "opus-16",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 16,
+  "pesq": 4.23,
+  "stoi": 0.988,
+  "src": "/audio/speech-compression/board-opus-16.wav",
+  "ref": true
+ },
+ {
+  "slug": "opus-12",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 12,
+  "pesq": 3.92,
+  "stoi": 0.976,
+  "src": "/audio/speech-compression/board-opus-12.wav",
+  "ref": true
+ }
+]

@@ -10,7 +10,7 @@ coverCaption: Fig. 1 — Speech spectra over time. Harmonics ride on the vocal-t
 tags: [Speech compression, Signal processing, Codecs]
 ---
 
-import { CodecPipeline, SourceSwap, FrameViews, Spectrogram, SourceFilter, VowelSynth, Glance, GistSketch, LSFView, WaveletSplit } from '../../../components/speech';
+import { ListeningBoard, CodecPipeline, SourceSwap, FrameViews, Spectrogram, SourceFilter, VowelSynth, Glance, GistSketch, LSFView, WaveletSplit } from '../../../components/speech';
 import TSourceFilter from '../../../components/write-up-template/SourceFilter.astro';
 import visuals from './data/visuals.json';
 import wb from './data/wideband.json';
@@ -25,6 +25,7 @@ import ladder from './data/ladder.json';
 import low from './data/lowrate.json';
 import idea from './data/idea.json';
 import blur from './data/blur.json';
+import board from './data/board.json';
 import { rate, kbpsText, sizeText } from '../../../lib/bitrate';
 
 export const kb = (src, k) => kbpsText(rate(src, k));
@@ -74,6 +75,10 @@ export const up = (v) => v.map((d) => Math.max(0, d + 60));
     'The envelope quantizer searched by analysis by synthesis: the codebook entry is chosen by the coded frame it produces, at no extra bits',
   ]}
 />
+
+**Listen first.** One 16 kHz clip through the coders built in this write-up and through two standards, sorted from the most bits to the fewest. Scores are the mean over four speakers.
+
+<ListeningBoard title="One clip, every codec · 16 kHz" rows={board} />
 
 ## Where speech codecs are used
 

@@ -15,3 +15,4 @@ export { default as TransformFrame } from './TransformFrame.astro';
 export { default as GistSketch } from './GistSketch.astro';
 export { default as Glance } from './Glance.astro';
 export { default as LSFView } from './LSFView.astro';
+export { default as ListeningBoard } from './ListeningBoard.astro';
