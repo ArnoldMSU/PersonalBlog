@@ -1,128 +1,154 @@
-"""Cover image: one loss, two balls. The rippled curve is the loss; gradient descent
-(hollow ball) stops in its first well. The smooth curve is the surface rebuilt from
-heavy-ball steps; the momentum ball (black) rolls along it to the bottom.
+"""Cover image: the loss morphs into the surface momentum descends.
+
+A wireframe surface in the style of the site's 3D meshes. One axis is the parameter x,
+the other is the blur length ell. Each slice is the 1D loss
+L(x) = x^2/2 + (1 - cos 10x)/2 blurred with the kernel e^{-|r|/ell}/(2 ell), which
+scales cos(10x) by 1/(1 + 100 ell^2) and adds ell^2/2 to the bowl. The rippled loss is
+in front (ink), the smooth bowl at the back (orange). The orange path is the
+coarse-to-fine schedule: it starts on the smooth bowl and follows the minimum while the
+blur shrinks, ending in the global minimum of the rippled loss. The hollow ball is
+plain gradient descent from the same start, stuck in a small well of the raw loss.
 
     python make_cover.py   # writes src/content/writing/optimizer-geometry/cover.svg
 """
 
-import json
+import math
 from pathlib import Path
-import numpy as np
-import matplotlib
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+import torch
 
-INK, BG, DOT = "#1d1d1f", "#f5f5f7", "#d2d2d7"
-ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "src/content/writing/optimizer-geometry/cover.svg"
-hero = json.loads(
-    (ROOT / "src/content/writing/optimizer-geometry/data/hero.json").read_text()
+OUT = (
+    Path(__file__).resolve().parents[2]
+    / "src/content/writing/optimizer-geometry/cover.svg"
 )
-W, H, DPI = 1600, 1000, 100
+W, H, MARGIN_X, MARGIN_Y = 1600, 1200, 60, 150
+INK, ACCENT = "#1d1d1f", "#E8682A"
+ELL_MAX, X_MAX = 0.5, 2.7
+YAW, PITCH, DIST = 0.3, 0.75, 3.4
+SLICES, RIBS, X_START = 30, 28, 2.5
 
-x = np.array(hero["x"])
-L = 0.5 * x**2 + 0.5 * (1 - np.cos(10 * x))
-phi = np.array(hero["hb"]["phi"], float)
-xf = np.linspace(-5, 5, 2000)
-Lf = 0.5 * xf**2 + 0.5 * (1 - np.cos(10 * xf))
-k = np.exp(-(np.arange(-6, 7) ** 2) / 8.0)
-k /= k.sum()  # light smoothing of the binned surface, cover only
-phi = np.convolve(np.pad(phi, 6, mode="edge"), k, "valid")
-phif = np.interp(xf, x, phi)
 
-plt.rcParams["mathtext.fontset"] = "cm"
-plt.rcParams["svg.fonttype"] = "path"  # text as outlines: the SVG needs no fonts
-SANS = "Inter"
-fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI)
-bg = fig.add_axes([0, 0, 1, 1])
-bg.set_axis_off()
-bg.set_xlim(0, W)
-bg.set_ylim(0, H)
-BG = "#ffffff"  # plain white: the post header shows the image whole inside a white card
-fig.patch.set_facecolor(BG)
-# Shown whole in the post header (coverFit: contain). Cards crop to 4:3,
-# so keep x within 9-91 %.
-ax = fig.add_axes([0.14, 0.07, 0.72, 0.68])
-ax.set_axis_off()
-ax.patch.set_alpha(0)
-ax.set_xlim(-4.6, 4.6)
-ax.set_ylim(-0.9, 11.0)
+# ----------------------------------------------------------------------------------------
+# Surface and paths
+# ----------------------------------------------------------------------------------------
 
-ax.plot(xf, Lf, color=INK, lw=2.4, alpha=0.4, solid_capstyle="round")  # the loss
-ax.plot(xf, phif, color=INK, lw=7, solid_capstyle="round")  # what momentum descends
-trail = np.linspace(4.2, 0.45, 8)
-for k, t in enumerate(trail):
-    ax.scatter(
-        [t],
-        [np.interp(t, x, phi) + 0.5],
-        s=260,
-        color=INK,
-        alpha=0.08 + 0.06 * k,
-        linewidths=0,
-        zorder=4,
+
+def blurred_loss(x, ell):
+    return (
+        0.5 * x * x + 0.5 * (1 - torch.cos(10 * x) / (1 + 100 * ell * ell)) + 0.5 * ell**2
     )
-ax.scatter(
-    [0],
-    [np.interp(0, x, phi) + 0.62],
-    s=900,
-    color=INK,
-    edgecolors=BG,
-    linewidths=2.5,
-    zorder=6,
-)
-xs = hero["gd"]["end"]
-ys = 0.5 * xs**2 + 0.5 * (1 - np.cos(10 * xs)) + 0.62
-ax.scatter([xs], [ys], s=900, color=BG, edgecolors=INK, linewidths=2.5, zorder=6)
-ax.annotate(
-    "gradient descent: stuck",
-    (xs, ys),
-    xytext=(-26, 4),
-    textcoords="offset points",
-    ha="right",
-    va="center",
-    fontsize=21,
-    family="DejaVu Sans Mono",
-    color="#6e6e73",
-)
-ax.annotate(
-    "momentum: bottom",
-    (0, 0.3),
-    xytext=(0, -34),
-    textcoords="offset points",
-    ha="center",
-    va="top",
-    fontsize=21,
-    family="DejaVu Sans Mono",
-    color="#6e6e73",
-)
 
 
-# legend: each curve with its equation
-def entry(x0, y, lw, alpha, name, eq):
-    bg.plot([x0, x0 + 70], [y, y], color=INK, lw=lw, alpha=alpha, solid_capstyle="round")
-    bg.text(
-        x0 + 96,
-        y + 22,
-        name,
-        fontsize=20,
-        family="DejaVu Sans Mono",
-        color="#6e6e73",
-        va="bottom",
+def blurred_grad(x, ell):
+    return x + 5 * torch.sin(10 * x) / (1 + 100 * ell * ell)
+
+
+def ell_of(t):
+    return ELL_MAX * t**1.4
+
+
+def project(x, t):
+    """Screen points of surface points (x, blur level t in [0, 1]); t = 0 is in front."""
+    t = torch.as_tensor(t, dtype=torch.float64).expand_as(x)
+    p = (x / X_MAX, 0.2 * blurred_loss(x, ell_of(t)) - 0.45, (0.5 - t) * 2.2)
+    xr = p[0] * math.cos(YAW) - p[2] * math.sin(YAW)
+    zr = p[0] * math.sin(YAW) + p[2] * math.cos(YAW)
+    yr = p[1] * math.cos(PITCH) - zr * math.sin(PITCH)
+    zr = p[1] * math.sin(PITCH) + zr * math.cos(PITCH)
+    f = DIST / (DIST + zr)
+    return torch.stack([xr * f, -yr * f], dim=-1)
+
+
+def schedule_path(steps=700, lr=0.012, hold=0.3):
+    """Coarse-to-fine descent: full blur for the first `hold` of the run, then the blur
+    shrinks to 0."""
+    x, xs, ts = torch.tensor(X_START, dtype=torch.float64), [], []
+    for k in range(steps):
+        t = min(1.0, (1 - k / (steps - 1)) / (1 - hold))
+        x = x - lr * blurred_grad(x, torch.tensor(ell_of(t)))
+        xs.append(x.clone())
+        ts.append(t)
+    return torch.stack(xs), torch.tensor(ts, dtype=torch.float64)
+
+
+def plain_gd(steps=700, lr=0.012):
+    x = torch.tensor(X_START, dtype=torch.float64)
+    for _ in range(steps):
+        x = x - lr * blurred_grad(x, torch.tensor(0.0))
+    return x
+
+
+# ----------------------------------------------------------------------------------------
+# SVG
+# ----------------------------------------------------------------------------------------
+
+
+def path_d(points, fit):
+    q = fit(points).tolist()
+    return "M" + " L".join(f"{a:.2f},{b:.2f}" for a, b in q)
+
+
+def main():
+    xs = torch.linspace(-X_MAX, X_MAX, 240, dtype=torch.float64)
+    ts = torch.linspace(0, 1, 80, dtype=torch.float64)
+    slices = [project(xs, i / (SLICES - 1)) for i in range(SLICES)]
+    rib_x = torch.linspace(-X_MAX, X_MAX, RIBS, dtype=torch.float64)
+    ribs = [project(torch.full_like(ts, float(x)), ts) for x in rib_x]
+    px, pt = schedule_path()
+    path = project(px, pt)
+    stuck = project(plain_gd().reshape(1), 0.0)[0]
+
+    allp = torch.cat(slices + ribs)
+    lo, hi = allp.min(0).values, allp.max(0).values
+    sc = min((W - 2 * MARGIN_X) / (hi[0] - lo[0]), (H - 2 * MARGIN_Y) / (hi[1] - lo[1]))
+    off = torch.tensor([W, H], dtype=torch.float64) / 2 - sc * (lo + hi) / 2
+
+    def fit(p):
+        return p * sc + off
+
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
+        f'width="{W}" height="{H}"><rect width="{W}" height="{H}" fill="#ffffff"/>',
+        '<g fill="none" stroke-linecap="round" stroke-linejoin="round">',
+    ]
+    for r in ribs:
+        out.append(
+            f'<path d="{path_d(r, fit)}" stroke="{INK}" stroke-opacity="0.14" '
+            'stroke-width="1.4"/>'
+        )
+    for i, s in enumerate(slices):
+        col, op, w = INK, 0.28, 1.4
+        if i == 0:
+            op, w = 0.85, 2.4
+        elif i == SLICES - 1:
+            col, op, w = ACCENT, 0.6, 2.2
+        out.append(
+            f'<path d="{path_d(s, fit)}" stroke="{col}" stroke-opacity="{op}" '
+            f'stroke-width="{w}"/>'
+        )
+    # The path fades in from the smooth start to the sharp end.
+    s0, s1, g = fit(path[0]).tolist(), fit(path[-1]).tolist(), fit(stuck).tolist()
+    out.append(
+        f'<linearGradient id="run" gradientUnits="userSpaceOnUse" x1="{s0[0]:.2f}" '
+        f'y1="{s0[1]:.2f}" x2="{s1[0]:.2f}" y2="{s1[1]:.2f}">'
+        f'<stop offset="0" stop-color="{ACCENT}" stop-opacity="0.25"/>'
+        f'<stop offset="1" stop-color="{ACCENT}"/></linearGradient>'
     )
-    bg.text(x0 + 96, y - 8, eq, fontsize=34, color=INK, va="center")
+    out.append(f'<path d="{path_d(path, fit)}" stroke="url(#run)" stroke-width="5.5"/>')
+    out.append("</g>")
+    out.append(
+        f'<circle cx="{s0[0]:.2f}" cy="{s0[1]:.2f}" r="9" fill="#ffffff" '
+        f'stroke="{ACCENT}" stroke-width="3" stroke-opacity="0.6"/>'
+    )
+    out.append(
+        f'<circle cx="{g[0]:.2f}" cy="{g[1] - 14:.2f}" r="13" fill="#ffffff" '
+        f'stroke="{INK}" stroke-width="3.2"/>'
+    )
+    out.append(f'<circle cx="{s1[0]:.2f}" cy="{s1[1] - 15:.2f}" r="15" fill="{ACCENT}"/>')
+    out.append("</svg>")
+    OUT.write_text("\n".join(out) + "\n")
+    print(f"wrote {OUT}")
 
 
-entry(170, 880, 2.4, 0.4, "THE LOSS", r"$L(x)=\frac{x^2}{2}+\frac{1-\cos 10x}{2}$")
-entry(
-    850,
-    880,
-    7,
-    1.0,
-    "WHAT MOMENTUM DESCENDS",
-    r"$\tilde L = K_\ell * L,\ \ \ell\approx\frac{s}{1-\beta}$",
-)
-fig.savefig(
-    OUT, facecolor=BG
-)  # vector: used by the post header, cards and the link-preview card
-print("wrote", OUT)
+if __name__ == "__main__":
+    main()
