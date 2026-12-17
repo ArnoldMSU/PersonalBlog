@@ -297,10 +297,9 @@ def set_rate(opt, value, frac, power=1, hold=0.0):
     """Cosine decay; power 2 front-loads the step (stable step ~ blur^2 on a blurred
     ripple); hold > 0 keeps the peak for that fraction of the run, then a cosine tail.
     Each shape is the same for every method that uses it."""
-    if hold:
-        frac = max(0.0, (frac - hold) / (1 - hold))
-    c = (0.5 * (1 + math.cos(math.pi * frac))) ** power
-    if WARMUP > 0 and frac < WARMUP:
+    f = max(0.0, (frac - hold) / (1 - hold)) if hold else frac
+    c = (0.5 * (1 + math.cos(math.pi * f))) ** power
+    if WARMUP > 0 and frac < WARMUP:  # warmup on the real run fraction
         c *= frac / WARMUP  # linear warmup, the same for every method
     for g in opt.param_groups:
         g["ell" if "ell" in g else "lr"] = value * c
