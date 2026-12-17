@@ -79,7 +79,7 @@ class Validator:
         net.eval()
         means = {}
         for k, (f, x) in self.val.items():
-            y = net(f)[1].float()
+            y = torch.nan_to_num(net(f)[1].float(), 0.0, 0.0, 0.0)
             m = self.metrics(x, y)
             # how far the network moved away from the DSP decode (pass-through check), dB
             d = dsp_decode(f, net.win, net.C).float()[:, : y.shape[1]]
@@ -129,6 +129,8 @@ def main():
     ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, transformer, transformer-M, transformer-L")
     ap.add_argument("--no-mastering", action="store_true")
     ap.add_argument("--postnet", action="store_true")
+    ap.add_argument("--fb-handover", type=int, default=3000,
+                    help="steps after pretraining over which the feedback gradient ramps 0 -> 1")
     ap.add_argument("--feedback", action="store_true",
                     help="previous frame's predicted excitation goes back in (frame-by-frame "
                          "training; detached during pretraining, full backprop after)")
@@ -217,7 +219,7 @@ def main():
             for k, (f, _) in ex.items():
                 tb.add_audio(f"clip{i}/{k}kbps_dsp_only", dsp_decode(f[i : i + 1], net.win, net.C)[0, :, None].cpu(), 0, fs)
 
-    t0, t_code = time.time(), 0.0
+    t0, t_code, skipped = time.time(), 0.0, 0
     while step < a.steps:
         if coder is None:
             feats, audio = (v.to(dev, non_blocking=True) for v in next(it))
@@ -235,8 +237,12 @@ def main():
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
         with torch.autocast(**amp):
-            U, y = (gen_fwd(feats, detach_feedback=step < a.pretrain_steps) if a.feedback
-                    else gen_fwd(feats))
+            if a.feedback:   # detached in pretraining, then the gradient ramps in
+                ramp = (step - a.pretrain_steps) / max(1, a.fb_handover)
+                U, y = gen_fwd(feats, detach_feedback=True if ramp <= 0 else
+                               (False if ramp >= 1 else 1.0 - ramp))
+            else:
+                U, y = gen_fwd(feats)
         U, y = U.float(), y.float()
         logs = {}
         if step < a.pretrain_steps:      # 1. supervised: true whitened excitation of each frame
@@ -258,8 +264,15 @@ def main():
                     d_real, d_fake = disc_fwd(target), disc_fwd(y)
                 loss = loss_rec + 0.1 * (lsgan_g_loss(d_fake) + feature_matching(d_real, d_fake))
         opt_g.zero_grad(set_to_none=True); loss.backward()
-        torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
-        opt_g.step(); sch_g.step(); sch_d.step(); step += 1
+        gnorm = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+        if torch.isfinite(loss) and torch.isfinite(gnorm):
+            opt_g.step()
+        else:                            # skip a bad batch instead of poisoning the weights
+            skipped += 1
+            print(f"step {step}: non-finite loss/grad, skipped ({skipped} so far)", flush=True)
+            if skipped > 200:
+                raise RuntimeError("too many non-finite steps")
+        sch_g.step(); sch_d.step(); step += 1
 
         if step % a.log_every == 0:
             sps = a.log_every / (time.time() - t0); t0 = time.time()
@@ -275,6 +288,8 @@ def main():
                 tb.add_scalar("speed/coding_ms_per_batch", 1000 * t_code / a.log_every, step)
                 t_code = 0.0
             tb.add_scalar("lr", opt_g.param_groups[0]["lr"], step)
+            tb.add_scalar("train/grad_norm", gnorm.item(), step)
+            tb.add_scalar("train/skipped_steps", skipped, step)
             print(f"step {step} T {T} " + " ".join(f"{k.split('/')[-1]} {v.item():.4f}" for k, v in logs.items())
                   + f" (dsp {base.item():.4f}) {sps:.2f} steps/s", flush=True)
             tb.flush()

@@ -276,9 +276,11 @@ class ExcitationNet(nn.Module):
         # features: log E (n) | pulses p (2n) | log g (1) | kbps/8 (1)
         self.inp = nn.Sequential(nn.Linear(3 * n + 2, d), nn.GELU(), nn.Linear(d, d))
         self.body = GRUBackbone(**cfg) if arch.startswith("gru") else TransformerBackbone(**cfg)
-        self.fb = nn.Linear(n, d) if feedback else None       # zero init: starts as no feedback
+        # feedback input is log-compressed and normalized, so a loud frame can't drive the
+        # loop to blow up; zero-init output: starts as no feedback
+        self.fb = nn.Sequential(nn.LayerNorm(n), nn.Linear(n, d)) if feedback else None
         if feedback:
-            nn.init.zeros_(self.fb.weight); nn.init.zeros_(self.fb.bias)
+            nn.init.zeros_(self.fb[1].weight); nn.init.zeros_(self.fb[1].bias)
         self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 2 * n))
         nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
         self.master = Mastering(d, n) if mastering else None
@@ -317,11 +319,13 @@ class ExcitationNet(nn.Module):
 
     def frame(self, e, feat, v_prev, st, t):
         """One frame with feedback: embedded features e (B,1,d), previous V_hat (B,1,n)."""
-        h, st = self.body.cell(e + self.fb(v_prev), st, t)
+        h, st = self.body.cell(e + self.fb(_compress(v_prev)), st, t)
         V, X = self.excitation(feat, h)
         return V, X, st
 
     def rollout(self, feats, detach_feedback=False):
+        """detach_feedback: True cuts the gradient through the fed-back excitation; a float
+        in [0, 1] scales it (a gradual handover from detached to full backprop)."""
         B, T, _ = feats.shape
         e = self.inp(feats)                               # all frames at once
         st = self.body.cell_state(B, feats.device)
@@ -331,7 +335,12 @@ class ExcitationNet(nn.Module):
             V, X, st = self.frame_fn(e[:, t : t + 1], feats[:, t : t + 1], v, st,
                                      torch.tensor(t, device=feats.device))
             Vs.append(V); Xs.append(X)
-            v = V.detach() if detach_feedback else V
+            if detach_feedback is True:
+                v = V.detach()
+            elif detach_feedback is False:
+                v = V
+            else:   # value of V, gradient scaled by (1 - detach_feedback)
+                v = V.detach() + (1.0 - detach_feedback) * (V - V.detach())
         return torch.cat(Vs, 1), torch.cat(Xs, 1)
 
     @property
@@ -350,12 +359,17 @@ class ExcitationNet(nn.Module):
     def step(self, feat, state):
         e = self.inp(feat)
         if self.fb is not None:
-            e = e + self.fb(state["v_prev"])
+            e = e + self.fb(_compress(state["v_prev"]))
         h = self.body.step(e, state)
         V, X = self.excitation(feat, h)
         if self.fb is not None:
             state["v_prev"].copy_(V)
         return X
+
+
+def _compress(v):
+    """sign(v) log(1 + |v|): bounded growth for the fed-back excitation."""
+    return torch.sign(v) * torch.log1p(v.abs())
 
 
 def dsp_decode(feats, win, C):
