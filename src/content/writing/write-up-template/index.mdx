@@ -77,7 +77,7 @@ Results are stated in a card and numbered automatically. The proof follows right
 
 In the continuum limit $L_\kappa$ is $L$ convolved with a one-sided exponential kernel whose length is the distance travelled during the memory time, $\ell = s/(-\ln\beta) \approx s/(1-\beta)$. Ripples shorter than $\ell$ are smoothed away, and a bowl's minimum appears $\ell$ ahead of the ball, which is overshoot seen as geometry.
 
-<Figure caption="Fig. 2 — Wide figure: spans the text and the notes column, for plots that need room." size="wide">
+<Figure caption="Fig. 2 — Figures, plots, formulas and code are cards across the whole column. Margin notes never sit beside a card." plain>
   <Visual kind="hopf" height={420} />
 </Figure>
 
@@ -85,21 +85,21 @@ Plots are vector figures drawn in the page. Text stays at its real size on every
 
 <Plot
   caption="Fig. 3 — Blur keeps what is wide, not what is deep. With enough blur only the wide well is left, although the narrow hole is the global minimum."
-  legend={[{ label: 'loss', style: 'solid' }, { label: 'blurred, ℓ = 0.15, 0.5, 1.2', style: 'dashed' }, { label: 'minima', style: 'point' }]}
+  legend={[{ label: 'loss', style: 'solid' }, { label: 'blurred, ℓ = 0.15, 0.5', style: 'dashed' }, { label: 'blurred, ℓ = 1.2', accent: true }]}
   spec={{
-    x: [-5, 3], y: [-0.75, 1.0], aspect: 2.1, aspectPhone: 1.05, dots: true,
+    x: [-5, 3], y: [-0.25, 1.0], aspect: 2.1, aspectPhone: 0.8, ref: { y: 0 },
+    xAxis: { ends: ['x = −5', '3'] },
     series: [
       { x: xs, y: loss },
       { x: xs, y: b1, style: 'dashed', opacity: 0.8 },
       { x: xs, y: b2, style: 'dashed', opacity: 0.55 },
-      { x: xs, y: b3, style: 'dashed', opacity: 0.35 },
+      { x: xs, y: b3, accent: true },
     ],
-    points: [...argmin(loss), ...argmin(b1), ...argmin(b2), ...argmin(b3)].map((p) => ({ ...p, r: 3.5 })),
+    points: [...[...argmin(loss), ...argmin(b1), ...argmin(b2)].map((p) => ({ ...p, r: 3.5 })), ...argmin(b3).map((p) => ({ ...p, r: 4, accent: true }))],
     labels: [
       { x: -2, y: 0, text: 'wide, shallow well', sub: 'survives every blur', prefer: 'below' },
-      { x: 2, y: Math.min(...loss), text: 'narrow, deep hole', sub: 'global min, blurred away', prefer: 'left' },
-      { x: 2, y: argmin(b1).at(-1).y, text: 'ℓ = 0.15', kind: 'tag', prefer: 'right' },
-      { x: 2.4, y: b3[xs.findIndex((x) => x >= 2.4)], text: 'ℓ = 1.2: hole gone', kind: 'tag', prefer: 'above', phone: false },
+      { x: 2, y: Math.min(...loss), text: 'narrow, deep hole', sub: 'global min, blurred away', prefer: 'below' },
+      { x: 2, y: argmin(b1).at(-1).y, text: 'ℓ = 0.15', kind: 'tag', prefer: 'right', phone: false },
     ],
     ariaLabel: 'A loss with a wide shallow well and a narrow deep hole; as the blur grows the hole disappears and the wide well stays.',
   }}
@@ -117,10 +117,12 @@ Plots are vector figures drawn in the page. Text stays at its real size on every
 <SourceFilter slot="visual" />
 </Gist>
 
-Audio comparisons use one row per clip. The original comes first, then each codec at the lowest bitrate where it still sounds good, and only one clip plays at a time.
+Audio comparisons go in one card, one row per clip. The original comes first, then each codec at the lowest bitrate where it still sounds good; the row this post is about is orange. Only one clip plays at a time.
 
-<Audio src={original} label="Original" meta="8 kHz · 64 kbps" />
-<Audio src={abs} label="Analysis-by-synthesis DCT" meta="4.9 kbps" note="Our codec, quantizer trained on LibriTTS-R" />
+<Clips label="One sentence, 64 kbps down to 4.9 kbps">
+  <Audio src={original} label="Original, 8 kHz" note="the recording" meta="64 kbps" />
+  <Audio src={abs} label="Analysis-by-synthesis DCT" note="our codec, quantizer trained on LibriTTS-R" meta="4.9 kbps" accent />
+</Clips>
 
 ## Code
 

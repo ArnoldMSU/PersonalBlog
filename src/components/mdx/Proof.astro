@@ -12,20 +12,20 @@ const { open = false, label = 'Proof' } = Astro.props;
   <div class="pb"><slot /><span class="qed" aria-label="end of proof">∎</span></div>
 </details>
 <style>
-  .proof { margin: 12px 0 40px; }
+  .proof { margin: 12px 0 40px; clear: both; }
   summary { list-style: none; cursor: pointer; display: inline-block; border-radius: 999px; }
   summary::-webkit-details-marker { display: none; }
-  .btn { display: inline-flex; align-items: center; gap: 0; padding: 8px 16px 8px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font: 500 14px var(--sans); color: var(--ink); transition: background .25s, border-color .25s, transform .3s var(--ease); }
+  .btn { display: inline-flex; align-items: center; gap: 0; padding: 8px 16px 8px 10px; border-radius: 999px; background: #fff; border: 1px solid transparent; font: 500 14px var(--sans); color: var(--ink); transition: background .25s, border-color .25s, transform .3s var(--ease); }
   summary:hover .btn { border-color: var(--ink); transform: translateY(-1px); }
-  .ic { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); position: relative; flex: 0 0 18px; margin-right: 10px; }
+  .ic { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); position: relative; flex: 0 0 18px; margin-right: 10px; }
   .ic::before, .ic::after { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 1.5px; background: #fff; transform: translate(-50%, -50%); transition: transform .25s; }
   .ic::after { transform: translate(-50%, -50%) rotate(90deg); }
   .proof[open] .ic::after { transform: translate(-50%, -50%) rotate(0deg); }
   .act::before { content: 'Show'; }
   .proof[open] .act::before { content: 'Hide'; }
   .pb { margin-top: 16px; padding: 4px 0 4px 24px; border-left: 2px solid var(--line); }
-  .pb :global(p), .pb :global(li) { font-size: 18px; line-height: 1.6; color: var(--ink-2); }
+  .pb :global(p), .pb :global(li) { font-size: 17px; line-height: 27px; color: var(--ink-2); }
   .pb :global(p:last-of-type) { display: inline; }
   .qed { margin-left: 8px; color: var(--ink); }
-  @media (max-width: 900px) { .pb { padding-left: 16px; } .pb :global(p), .pb :global(li) { font-size: 16px; } }
+  @media (max-width: 900px) { .pb { padding-left: 16px; } .pb :global(p), .pb :global(li) { font-size: 16px; line-height: 25px; } }
 </style>

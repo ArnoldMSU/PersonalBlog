@@ -8,11 +8,11 @@
  */
 
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
-export interface Series { x: number[]; y: (number | null)[]; style?: LineStyle; width?: number; opacity?: number; legend?: string; fill?: boolean }
-export interface Pt { x: number; y: number; r?: number; opacity?: number; hollow?: boolean }
+export interface Series { x: number[]; y: (number | null)[]; style?: LineStyle; width?: number; opacity?: number; legend?: string; fill?: boolean; /** the point of the chart: orange, 3.5 px. Use on one series at most. */ accent?: boolean; /** light grey context line (spectrum, reference curves) */ soft?: boolean }
+export interface Pt { x: number; y: number; r?: number; opacity?: number; hollow?: boolean; /** orange dot with a white ring */ accent?: boolean }
 export interface Label { x: number; y: number; text: string; sub?: string; kind?: 'note' | 'tag'; prefer?: 'right' | 'left' | 'above' | 'below'; /** drop on narrow screens when the plot is too crowded */ phone?: boolean }
 export interface Arrow { x: number; y: number; dx: number; dy: number; opacity?: number }
-export interface Axis { label?: string; ticks?: number[]; tickFormat?: (v: number) => string; line?: boolean }
+export interface Axis { label?: string; ticks?: number[]; tickFormat?: (v: number) => string; line?: boolean; /** labels at the two ends of the axis only (the site style), e.g. ['0 ms', '32 ms'] */ ends?: [string, string] }
 export interface PlotSpec {
   x: [number, number];
   y: [number, number];
@@ -25,13 +25,16 @@ export interface PlotSpec {
   labels?: Label[];
   xAxis?: Axis;
   yAxis?: Axis;
-  /** Draw the site's dot grid behind the plot. */
+  /** Draw a dot grid behind the plot. Off by default: the site's charts have no grid. */
   dots?: boolean;
+  /** One dashed reference line, e.g. { y: 0 }. */
+  ref?: { x?: number; y?: number };
   ariaLabel?: string;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
-const INK = '#1d1d1f', INK2 = '#6e6e73', LINE = '#d2d2d7';
+const INK = '#1d1d1f', INK2 = '#6e6e73', LINE = '#d2d2d7', AXIS = '#a1a1a6', SOFT = '#b8b8bd';
+export const ACCENT = '#E8682A';
 const dash: Record<LineStyle, string> = { solid: '', dashed: '6 5', dotted: '1.5 4' };
 
 function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element) {
@@ -54,10 +57,11 @@ function segHit(x1: number, y1: number, x2: number, y2: number, o: Box) {
 }
 
 export function render(host: HTMLElement, spec: PlotSpec) {
-  const W = Math.max(240, host.clientWidth);
+  const W = Math.max(1, host.clientWidth); // never wider than the box: a minimum width pushes figures into the notes column
   const phone = W < 520;
   const H = Math.round(host.clientHeight || W / ((phone ? spec.aspectPhone : spec.aspect) ?? (phone ? 1.1 : 2)));
-  const pad = { l: spec.yAxis ? 44 : 12, r: 12, t: 14, b: spec.xAxis ? 40 : 12 };
+  const yEnds = !!spec.yAxis?.ends && !spec.yAxis?.ticks;
+  const pad = { l: spec.yAxis ? (yEnds ? 40 : 44) : 12, r: 12, t: 14, b: spec.xAxis ? (spec.xAxis.ends && !spec.xAxis.label ? 26 : 40) : 12 };
   const X = (v: number) => pad.l + ((v - spec.x[0]) / (spec.x[1] - spec.x[0])) * (W - pad.l - pad.r);
   const Y = (v: number) => H - pad.b - ((v - spec.y[0]) / (spec.y[1] - spec.y[0])) * (H - pad.t - pad.b);
   const inY = (v: number) => v >= spec.y[0] && v <= spec.y[1];
@@ -78,12 +82,13 @@ export function render(host: HTMLElement, spec: PlotSpec) {
 
   // axes
   const axisText = (x: number, y: number, t: string, anchor: string) => {
-    const e = el('text', { x, y, 'text-anchor': anchor, fill: INK2, 'font-family': 'JetBrains Mono, ui-monospace, monospace', 'font-size': 11 }, svg);
+    const e = el('text', { x, y, 'text-anchor': anchor, fill: AXIS, 'font-family': 'JetBrains Mono, ui-monospace, monospace', 'font-size': 11 }, svg);
     e.textContent = t;
   };
   if (spec.xAxis) {
     const y0 = H - pad.b;
-    if (spec.xAxis.line !== false) el('line', { x1: pad.l, x2: W - pad.r, y1: y0, y2: y0, stroke: LINE }, svg);
+    if (spec.xAxis.line === true) el('line', { x1: pad.l, x2: W - pad.r, y1: y0, y2: y0, stroke: LINE }, svg);
+    if (spec.xAxis.ends) { axisText(pad.l, y0 + 18, spec.xAxis.ends[0], 'start'); axisText(W - pad.r, y0 + 18, spec.xAxis.ends[1], 'end'); }
     for (const t of spec.xAxis.ticks ?? []) {
       el('line', { x1: X(t), x2: X(t), y1: y0, y2: y0 + 4, stroke: LINE }, svg);
       axisText(X(t), y0 + 17, spec.xAxis.tickFormat?.(t) ?? String(t), 'middle');
@@ -91,12 +96,19 @@ export function render(host: HTMLElement, spec: PlotSpec) {
     if (spec.xAxis.label) axisText(W - pad.r, y0 + 34, spec.xAxis.label, 'end');
   }
   if (spec.yAxis) {
-    if (spec.yAxis.line !== false) el('line', { x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b, stroke: LINE }, svg);
+    if (spec.yAxis.line === true) el('line', { x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b, stroke: LINE }, svg);
+    if (spec.yAxis.ends) { axisText(pad.l - 8, H - pad.b + 4, spec.yAxis.ends[0], 'end'); axisText(pad.l - 8, pad.t + 8, spec.yAxis.ends[1], 'end'); }
     for (const t of spec.yAxis.ticks ?? []) {
       el('line', { x1: pad.l - 4, x2: pad.l, y1: Y(t), y2: Y(t), stroke: LINE }, svg);
       axisText(pad.l - 8, Y(t) + 4, spec.yAxis.tickFormat?.(t) ?? String(t), 'end');
     }
     if (spec.yAxis.label) axisText(pad.l + 6, pad.t + 4, spec.yAxis.label, 'start');
+  }
+
+  if (spec.ref) {
+    const r = spec.ref, a = { stroke: LINE, 'stroke-dasharray': '3 4', 'stroke-width': 1 };
+    if (r.y != null) el('line', { x1: pad.l, x2: W - pad.r, y1: Y(r.y), y2: Y(r.y), ...a }, svg);
+    if (r.x != null) el('line', { x1: X(r.x), x2: X(r.x), y1: pad.t, y2: H - pad.b, ...a }, svg);
   }
 
   // curves
@@ -120,8 +132,8 @@ export function render(host: HTMLElement, spec: PlotSpec) {
       pen = true; lx = px; ly = py;
     });
     el('path', {
-      d, fill: s.fill ? INK : 'none', 'fill-opacity': s.fill ? 0.06 : 0, stroke: INK, 'stroke-opacity': s.opacity ?? 1,
-      'stroke-width': s.width ?? (s.style && s.style !== 'solid' ? 1.6 : 2.2), 'stroke-dasharray': dash[s.style ?? 'solid'],
+      d, fill: s.fill ? INK : 'none', 'fill-opacity': s.fill ? 0.06 : 0, stroke: s.accent ? ACCENT : s.soft ? SOFT : INK, 'stroke-opacity': s.opacity ?? 1,
+      'stroke-width': s.width ?? (s.accent ? 3.5 : s.soft ? 1.25 : s.style && s.style !== 'solid' ? 1.5 : 2), 'stroke-dasharray': dash[s.style ?? 'solid'],
       'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
     }, curves);
   }
@@ -136,7 +148,8 @@ export function render(host: HTMLElement, spec: PlotSpec) {
 
   for (const p of spec.points ?? []) {
     const cx = X(p.x), cy = Y(p.y), r = p.r ?? 4;
-    el('circle', { cx, cy, r, fill: p.hollow ? '#fff' : INK, 'fill-opacity': p.hollow ? 1 : p.opacity ?? 1, stroke: INK, 'stroke-width': p.hollow ? 1.6 : 0 }, svg);
+    if (p.accent) el('circle', { cx, cy, r: r + 0.5, fill: ACCENT, stroke: '#fff', 'stroke-width': 2 }, svg);
+    else el('circle', { cx, cy, r, fill: p.hollow ? '#fff' : INK, 'fill-opacity': p.hollow ? 1 : p.opacity ?? 1, stroke: INK, 'stroke-width': p.hollow ? 1.6 : 0 }, svg);
     obstacles.push({ x: cx - r - 2, y: cy - r - 2, w: 2 * r + 4, h: 2 * r + 4 });
   }
 
@@ -162,16 +175,21 @@ export function render(host: HTMLElement, spec: PlotSpec) {
         { x: ax + r, y: ay - h / 2, w, h }, { x: ax - r - w, y: ay - h / 2, w, h },
         { x: ax - w / 2, y: ay - r - h, w, h }, { x: ax - w / 2, y: ay + r, w, h },
       ];
+      // above/below but flush with the point instead of centred, for points near the plot edges
+      const flush: Box[] = [
+        { x: ax - w + 6, y: ay + r, w, h }, { x: ax - 6, y: ay + r, w, h },
+        { x: ax - w + 6, y: ay - r - h, w, h }, { x: ax - 6, y: ay - r - h, w, h },
+      ];
       const diag: Box[] = [
         { x: ax + r * 0.7, y: ay - r * 0.7 - h, w, h }, { x: ax + r * 0.7, y: ay + r * 0.7, w, h },
         { x: ax - r * 0.7 - w, y: ay - r * 0.7 - h, w, h }, { x: ax - r * 0.7 - w, y: ay + r * 0.7, w, h },
       ];
-      for (const [k, b] of [...order.map((i) => cands[i]), ...diag].entries()) {
+      for (const [k, b] of [...order.map((i) => cands[i]), ...flush, ...diag].entries()) {
         if (!inside(b)) continue;
         // overlaps with labels are forbidden in practice, curve hits are bad, and a far label
         // (long leader that may cross curves) costs more on small screens
         const lx = Math.max(b.x, Math.min(ax, b.x + b.w)), ly = Math.max(b.y, Math.min(ay, b.y + b.h));
-        const cross = r > 16 ? obstacles.filter((o) => segHit(ax, ay, lx, ly, o)).length * 0.5 : 0;
+        const cross = r > 16 ? obstacles.filter((o) => segHit(ax, ay, lx, ly, o)).length * 3 : 0;
         const cost = placed.filter((p) => hit(b, p)).length * 100 + obstacles.filter((o) => hit(b, o, 2)).length + cross + k * 0.01 + r * (phone ? 0.06 : 0.03);
         if (cost < bestCost) { bestCost = cost; best = b; }
       }

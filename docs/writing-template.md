@@ -5,19 +5,30 @@ Every long post on the site uses one layout and one structure. The live example 
 kept out of lists, feeds and search). Start a new post by copying [`post-template.mdx`](post-template.mdx)
 to `src/content/writing/<slug>/index.mdx`.
 
-## Page layout
+## Page layout and style
 
-Three columns on wide screens, taken from Thinking Machines' Connectionism and Tufte's handouts:
+The look follows Kirill's approved design (Figma, handoff kit "Article v4", Dec 17): Inter Medium for
+everything, JetBrains Mono only for code, chart labels and small uppercase labels; ink `#1d1d1f`, greys
+`#86868b` / `#a1a1a6`, page `#f5f5f7`, white cards; one accent, orange `#E8682A`, used only for the point of
+each chart, the row "this post" is about, and the current item. No serif text, no full stops at the end
+of headlines.
 
 | Column | Width | What goes there |
 |---|---|---|
-| Contents | 200 px | Sticky list of `##` sections, current one highlighted |
-| Text | 680 px max | Prose, formulas, figures, results and proofs |
-| Notes | 260 px | Numbered references, notation cards, short asides, small figures |
+| Contents | 200 px, then a 64 px gap | Sticky list of `##` sections |
+| Post column | 880 px | Everything below |
+| · Text | 640 px | Paragraphs, headings, lists, inline display math |
+| · Notes | 208 px, right of the text | Numbered references, `<Aside>`, `<Where>`, margin figures |
+| · Cards | full 880 px | Figures, plots, formula cards, code, results, key message, overview, audio |
 
-Below 1320 px the contents column becomes a folding "Contents" bar above the text. Below 1000 px everything
-is one column: numbered notes open under the line when you tap their number, and notation cards and asides
-show inline as small white cards.
+Cards always clear the notes: nothing ever sits beside a card, and no figure runs into the notes column.
+Type: body 18/28, lead 22/32, H2 30, captions 12 mono; on phones body 17/26, lead 20/28, H2 26/32.
+Spacing: paragraphs 24 apart, H2 64 above and 20 below, cards 40 above and below (phones: 20, 48/16, 32,
+and 16 between two cards).
+
+Below 1200 px the contents column becomes a folding "Contents" bar above the text. Below 1000 px everything
+is one column: numbered notes open under the line when you tap their number, notation cards and asides
+show inline as small white cards, and cards bleed 12 px past the text on each side.
 
 ## Structure of a write-up
 
@@ -58,7 +69,7 @@ All of these work in any post without an import.
 | `[^key]` footnote | References and short side remarks. Numbered note in the margin next to the line. |
 | `<Aside label="…">…</Aside>` | Unnumbered margin note: context, a definition, "why this matters". Put it on its own line before the paragraph it belongs to. |
 | `<Where items={{ '\\beta': 'momentum, 0.9' }} />` | Notation card for the formula that follows. `$…$` works inside the descriptions. Put it before the paragraph that leads into the formula. |
-| `<Formula tex="…" caption="…" where={{…}} />` | The few formulas a reader should remember, on a white card, with an optional notation card. Everything else is plain `$$…$$`. |
+| `<Formula tex="…" caption="…" where={{…}} />` | The few formulas a reader should remember: grey panel in a white card, with the notation inside the card to its right, always level with the formula. Everything else is plain `$$…$$`. |
 | `<Theorem kind="Proposition" title="…">…</Theorem>` | A stated result. Numbered automatically (Proposition 1, Lemma 2, …), or pass `n`. Kinds: Proposition, Lemma, Theorem, Corollary, Definition, Claim. |
 | `<Proof>…</Proof>` | Proof of the result above it, folded by default, ends with ∎. `<Proof open>` for short ones. |
 | `<Gist>…</Gist>` | The key message under **every section and subsection heading**: 2–4 bullets that form one chain of reasoning ("Voice = excitation + filter" → what the excitation is → what the filter is → what follows). Optional small vector sketch: `<MySketch slot="visual" />` (≤ 220 px wide, no text inside). `label="…"` replaces "Key message". |
@@ -66,7 +77,8 @@ All of these work in any post without an import.
 | `<InShort>` | The findings card under the lead. |
 | `<Plot spec caption legend size>` | Every data plot: vector SVG drawn in the page, labels placed without overlaps. See "Figures" below. |
 | `<Figure src caption size>` | Photos, screenshots and spectrograms only (things that are raster by nature). `size="body"` (default), `"wide"` (text + notes column), `"margin"` (small picture in the notes column). Captions start with "Fig. N —". |
-| `<Audio src label meta note />` | One clip per row; original first, then each codec at its lowest good-sounding bitrate. One clip plays at a time. |
+| `<Clips label="…">…</Clips>` | One card holding several `<Audio>` rows. Mark the row the post is about with `<Audio … accent />` (orange). |
+| `<Audio src label meta note accent />` | One clip per row; original first, then each codec at its lowest good-sounding bitrate. One clip plays at a time. |
 | `<KeyIdea>` | At most one or two per post: the sentence you'd want quoted. |
 | `<RepoCode path lines title />` | Code from `code/<slug>/`, always in sync with the repo. |
 
@@ -94,16 +106,21 @@ import { xs, loss, blurred } from './data';   // plain TS next to the post
   caption="Fig. 3 — What to look at."
   legend={[{ label: 'loss' }, { label: 'blurred', style: 'dashed' }, { label: 'minima', style: 'point' }]}
   spec={{
-    x: [-5, 3], y: [-1, 2], aspect: 2, aspectPhone: 1.1,
-    series: [{ x: xs, y: loss }, { x: xs, y: blurred(0.5), style: 'dashed', opacity: 0.45 }],
+    x: [-5, 3], y: [-1, 2], aspect: 2, aspectPhone: 1.1, ref: { y: 0 }, xAxis: { ends: ['−5', '3'] },
+    series: [{ x: xs, y: loss }, { x: xs, y: blurred(0.5), accent: true }],
     points: [{ x: -2, y: 0 }],
     labels: [{ x: -2, y: 0, text: 'wide well', sub: 'survives every blur', prefer: 'below' },
              { x: 2.4, y: 1.1, text: 'ℓ = 1.2', kind: 'tag', phone: false }],
-    xAxis: { label: 'x' }, yAxis: { label: 'L' },
   }}
 />
 ```
 
+- Chart style (from the design): no grid; axis labels only at the two ends (`xAxis: { ends: ['0 ms', '32 ms'] }`),
+  11 px grey; at most one dashed reference line (`ref: { y: 0 }`); ink 2 px for the main curve, `soft: true`
+  for grey context lines (a spectrum), and `accent: true` on the one series that is the point of the chart
+  (orange, 3.5 px). Points take `accent: true` too (orange with a white ring). Legend entries take `accent`.
+- Never give a figure a minimum width: grids of small panels use `minmax(0, 1fr)` columns, so they shrink
+  instead of pushing into the notes column.
 - `kind: 'tag'` is a short mono label (values, parameters); the default is a sentence-case note.
 - `prefer` gives the first side to try; the placer moves it if that spot is taken.
 - `phone: false` drops a label on narrow screens. Use it when the phone plot is crowded, and make sure the
@@ -115,8 +132,8 @@ components that build SVG in a script at the real box size, and reuse `src/lib/p
 put text in an SVG that is scaled with `viewBox` to fit the column: the text shrinks on phones and
 hand-placed labels collide.
 
-Palette: white or `#f5f5f7` backgrounds, ink `#1d1d1f`, grey `#6e6e73`. No colours unless the post needs
-to tell series apart that dashes can't.
+Palette: white or `#f5f5f7` backgrounds, ink `#1d1d1f`, greys `#86868b` / `#a1a1a6` / `#b8b8bd`, and the one
+orange accent `#E8682A` for the point of the chart. No other colours.
 
 ## Audio
 

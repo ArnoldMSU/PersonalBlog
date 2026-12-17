@@ -20,7 +20,7 @@ const rows = [
   { k: "What's new", items: fresh },
 ].filter((r) => r.items.length);
 ---
-<aside class="rv overview">
+<aside class="rv overview acard">
   <span class="eyebrow">{label}</span>
   <dl>
     {rows.map((r) => (
@@ -32,7 +32,7 @@ const rows = [
   </dl>
 </aside>
 <style>
-  .overview { margin: 0 0 56px; padding: 28px 32px; border-radius: 28px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+  .overview { padding: 28px 32px; display: flex; flex-direction: column; gap: 6px; }
   dl { margin: 0; }
   .row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid rgba(29, 29, 31, .1); }
   .row:first-child { border-top: 0; padding-top: 10px; }
@@ -43,7 +43,7 @@ const rows = [
   .overview li { font-size: 17px; line-height: 1.5; margin: 0 0 6px; color: var(--ink); }
   .overview li:last-child { margin-bottom: 0; }
   @media (max-width: 600px) {
-    .overview { padding: 22px 20px; border-radius: 24px; }
+    .overview { padding: 22px 20px; }
     .row { grid-template-columns: 1fr; gap: 6px; padding: 14px 0; }
     .overview li { font-size: 16px; }
   }

@@ -1,18 +1,23 @@
-/* Article typography (posts, paper and patent pages). */
-.prose { min-width: 0; }
+/* Article typography (posts, paper and patent pages). Design: handoff kit "Article v4" (Dec 17).
+   The post column is 880 px. Text is at most 640 px; margin notes sit in the 208 px to its right
+   (--note-w, after a 32 px --gap). Cards (figures, formulas, code, results) use the full 880 px and
+   clear the notes, so nothing ever sits beside a card. */
+.prose { min-width: 0; --text: min(640px, calc(100% - var(--note-w, 0px) - var(--gap, 0px))); }
 .prose > :first-child { margin-top: 0; }
-.prose p, .prose li { font-size: 20px; line-height: 1.65; font-weight: 400; color: #2b2b2e; }
-.prose p { margin: 0 0 28px; }
-.prose ul, .prose ol { margin: 0 0 28px; padding-left: 1.3em; }
-.prose li { margin: 0 0 10px; }
+.prose > p, .prose > h2, .prose > h3, .prose > h4, .prose > ul, .prose > ol, .prose > blockquote, .prose > .katex-display,
+.prose > .footnotes, .prose > hr, .prose > .proof { max-width: var(--text); }
+.prose p, .prose li { font-size: 18px; line-height: 28px; font-weight: 400; color: #2b2b2e; }
+.prose p { margin: 0 0 24px; }
+.prose ul, .prose ol { margin: 0 0 24px; padding-left: 1.3em; }
+.prose li { margin: 0 0 8px; }
 .prose li::marker { color: var(--muted); }
 .prose strong { font-weight: 500; color: var(--ink); }
 .prose a:not(.row, .tile, .pill, .chip) { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(29, 29, 31, .3); text-underline-offset: 3px; transition: text-decoration-color .3s; }
 .prose a:not(.row, .tile, .pill, .chip):hover { text-decoration-color: var(--ink); }
-.prose h2 { margin: 72px 0 24px; font-size: 36px; line-height: 1.08; letter-spacing: -0.035em; font-weight: 500; scroll-margin-top: 120px; }
-.prose h3 { margin: 48px 0 16px; font-size: 26px; line-height: 1.15; letter-spacing: -0.025em; font-weight: 500; scroll-margin-top: 120px; }
+.prose h2 { clear: both; margin: 64px 0 20px; font-size: 30px; line-height: 1.2; letter-spacing: -0.03em; font-weight: 500; color: var(--ink); scroll-margin-top: 120px; }
+.prose h3 { margin: 40px 0 12px; font-size: 22px; line-height: 1.3; letter-spacing: -0.02em; font-weight: 500; color: var(--ink); scroll-margin-top: 120px; }
 .prose h2 a, .prose h3 a { text-decoration: none; }
-.prose .lead, .prose > p.lead { font-size: 26px; line-height: 1.45; letter-spacing: -0.015em; color: var(--ink); font-weight: 500; }
+.prose .lead, .prose > p.lead { font-size: 22px; line-height: 32px; letter-spacing: -0.01em; color: var(--ink); font-weight: 500; }
 .prose :not(pre) > code { font-family: var(--mono); font-size: .85em; padding: 2px 6px; border-radius: 6px; background: var(--chip); }
 .prose hr { border: 0; height: 1px; background: var(--line); margin: 56px 0; }
 .prose img { display: block; border-radius: 28px; }
@@ -25,9 +30,10 @@
 
 /* Code blocks (Shiki, theme in src/styles/code-theme.json). */
 .prose pre, pre.astro-code {
-  margin: 40px 0; padding: 28px 32px; border-radius: 24px; background: #fff !important; overflow-x: auto;
-  font-family: var(--mono); font-size: 14px; line-height: 1.7; color: var(--ink);
+  margin: 40px 0; padding: 24px 28px; border-radius: 32px; background: #fff !important; overflow-x: auto;
+  font-family: var(--mono); font-size: 13px; line-height: 1.75; color: var(--ink);
 }
+.prose > pre, .prose > .code-wrap { clear: both; }
 .prose pre code { font-family: inherit; font-size: inherit; background: none; padding: 0; }
 .code-wrap { position: relative; margin: 40px 0; }
 .code-wrap > pre { margin: 0 !important; }
@@ -49,7 +55,7 @@
 /* Inline formulas never break across lines (KaTeX would break inside brackets, e.g. "(1 −" / "β)").
    An inline formula longer than about 300 px belongs in display math ($$…$$) so it fits on phones. */
 .prose .katex:not(.katex-display > .katex) { white-space: nowrap; }
-.prose .katex-display { font-size: 20px; margin: 32px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.prose .katex-display { font-size: 19px; margin: 28px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
 /* Margin column.
    .sn = numbered sidenote, made from a Markdown footnote by src/lib/rehype-sidenotes.mjs.
@@ -59,9 +65,12 @@
 .prose .sn, .prose .mn {
   float: right; clear: right; position: relative; display: block;
   width: var(--note-w); margin: .35em calc(-1 * (var(--note-w) + var(--gap))) 20px 0;
-  font: 400 14px/1.5 var(--sans); letter-spacing: 0; color: var(--ink-2); transition: color .3s;
+  font: 400 13px/1.5 var(--sans); letter-spacing: 0; color: var(--ink-2); transition: color .3s;
 }
-.prose .mn p, .prose .mn li { font-size: 14px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
+/* Notes placed between blocks (<Aside>, <Where>) float from the column edge itself. */
+.prose > .mn { margin-right: 0; }
+@media (min-width: 1000px) { .prose > .mn.where { margin-top: 8px; } }
+.prose .mn p, .prose .mn li { font-size: 13px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
 .prose .mn > :last-child { margin-bottom: 0; }
 .prose .mn-label { display: block; margin-bottom: 6px; font: 400 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
 .prose .sn-n { font: 400 11px var(--mono); color: var(--ink); margin-right: 6px; }
@@ -70,7 +79,7 @@
 .prose .sn.hl { color: var(--ink); }
 .prose .sn .katex, .prose .mn .katex { font-size: 1em; }
 .prose .where dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: baseline; }
-.prose .where dt { color: var(--ink); font-size: 15px; text-align: right; }
+.prose .where dt { color: var(--ink); font-size: 14px; text-align: right; }
 .prose .where dd { margin: 0; }
 @media (max-width: 999px) {
   .prose .sn, .prose .mn { float: none; width: auto; margin: 20px 0; padding: 16px 20px; border-radius: 20px; background: #fff; font-size: 15px; }
@@ -88,11 +97,25 @@
 .prose .footnotes li, .prose .footnotes p { font-size: 15px; line-height: 1.5; color: var(--ink-2); margin: 0 0 8px; }
 .prose sup a, .prose a[data-footnote-ref] { font-family: var(--mono); font-size: 12px; color: var(--ink); text-decoration: none; padding: 0 1px; }
 .prose a[data-footnote-backref] { text-decoration: none; }
+/* Note numbers must not open up the line they sit in. */
+.prose sup { font-size: 11px; line-height: 0; position: relative; top: -0.45em; vertical-align: baseline; }
+
+/* Cards: every component with .acard (figure, plot, formula, code, theorem, key message, overview, audio).
+   Full column width, white, radius 32, and clear of the margin notes. */
+.prose .acard { clear: both; margin: 40px 0; border-radius: 32px; background: #fff; }
+.prose > h2 + .acard, .prose > h3 + .acard { margin-top: 0; }
+.prose .cap { margin: 16px 0 0; font-family: var(--mono); font-weight: 400; font-size: 12px; line-height: 1.6; color: var(--ink-2); letter-spacing: 0; }
+.prose > :last-child { margin-bottom: 0; }
 
 @media (max-width: 900px) {
-  .prose p, .prose li { font-size: 18px; }
-  .prose .lead, .prose > p.lead { font-size: 22px; }
-  .prose h2 { font-size: 30px; margin-top: 56px; }
+  .prose p, .prose li { font-size: 17px; line-height: 26px; }
+  .prose p { margin-bottom: 20px; }
+  .prose .lead, .prose > p.lead { font-size: 20px; line-height: 28px; }
+  .prose h2 { font-size: 26px; line-height: 32px; margin: 48px 0 16px; }
+  .prose h3 { font-size: 20px; line-height: 26px; margin: 32px 0 12px; }
   .prose .katex-display { font-size: 17px; }
-  .prose pre, pre.astro-code { padding: 22px 20px; font-size: 13px; }
+  .prose pre, pre.astro-code { margin-left: -12px; margin-right: -12px; padding: 16px 12px; font-size: 12px; line-height: 1.7; border-radius: 24px; }
+  .prose .acard { margin: 32px -12px; border-radius: 24px; }
+  .prose .acard + .acard { margin-top: -16px; }
+  .prose > h2 + .acard, .prose > h3 + .acard { margin-top: 0; }
 }

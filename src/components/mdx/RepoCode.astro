@@ -33,19 +33,39 @@ const language = (lang ?? langMap[ext] ?? ext) as any;
 const href = `${site.repo}/blob/${site.repoBranch}/${path.replace(/^\/+/, '')}${lines ? `#L${from}-L${to}` : ''}`;
 const name = title ?? path.split('/').pop();
 ---
-<div class="rv repo">
-  <div class="bar mono">
-    <span class="nm">{name}{lines && <span class="dim"> · lines {from}–{to}</span>}</span>
-    <a href={href} target="_blank" rel="noopener">View on GitHub ↗</a>
+<div class="rv repo acard">
+  <div class="bar">
+    <span class="nm mono">{name}{lines && <span> · lines {from}–{to}</span>}</span>
+    <span class="act">
+      <button type="button" class="b" data-copy-code>Copy</button>
+      <a class="b" href={href} target="_blank" rel="noopener">GitHub ↗</a>
+    </span>
   </div>
-  <Code code={code} lang={language} theme={theme as any} />
+  <div class="panel"><Code code={code} lang={language} theme={theme as any} /></div>
 </div>
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-code]').forEach((b) => b.addEventListener('click', async () => {
+    const pre = b.closest('.repo')?.querySelector('pre');
+    if (!pre) return;
+    await navigator.clipboard.writeText(pre.innerText);
+    b.textContent = 'Copied';
+    setTimeout(() => (b.textContent = 'Copy'), 1400);
+  }));
+</script>
 <style>
-  .repo { margin: 40px 0; border-radius: 24px; background: #fff; overflow: hidden; }
-  .bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 20px 14px 32px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink); }
-  .bar a { padding: 6px 12px; border-radius: 999px; background: var(--bg); text-decoration: none !important; white-space: nowrap; }
-  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .repo :global(pre) { margin: 0 !important; border-radius: 0 !important; }
+  .repo { overflow: hidden; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 16px 16px 24px; }
+  .nm { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .act { display: flex; gap: 8px; flex: 0 0 auto; }
+  .b { padding: 8px 16px; border: 0; border-radius: 999px; background: #f2f2f4; font: 500 14px var(--sans); color: var(--ink); cursor: pointer; text-decoration: none !important; white-space: nowrap; }
+  .b:hover { background: var(--chip); }
+  .panel { margin: 0 8px 8px; border-radius: 20px; background: #f7f7f9; overflow: hidden; }
+  .repo :global(pre) { margin: 0 !important; border-radius: 0 !important; background: transparent !important; padding: 20px 24px !important; font-size: 13px !important; line-height: 1.75 !important; }
   .repo :global(.code-wrap) { margin: 0; }
-  @media (max-width: 900px) { .bar { padding: 12px 12px 12px 20px; } }
+  .repo :global(.code-copy) { display: none; }
+  @media (max-width: 900px) {
+    .bar { padding: 12px 12px 12px 16px; }
+    .b { padding: 8px 12px; font-size: 12px; }
+    .repo :global(pre) { padding: 16px 12px !important; font-size: 12px !important; line-height: 1.7 !important; }
+  }
 </style>
