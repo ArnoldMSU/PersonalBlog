@@ -42,10 +42,7 @@ const p1: PlotSpec = {
   series: [frame, ...lines(D.loss, 0.3), path(D.gd.path, false)],
   arrows: arrows(D.gd.field),
   points: [{ x: start[0], y: start[1], r: 3.5 }],
-  labels: [
-    { x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' },
-    { x: -1.9, y: 2.5, text: 'arrows ⟂ contours', kind: 'tag', prefer: 'right' },
-  ],
+  labels: [{ x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' }],
 };
 const p2: PlotSpec = {
   ...base,
@@ -53,25 +50,13 @@ const p2: PlotSpec = {
   series: [frame, ...lines(D.loss, 0.3), path(D.adam.path, true)],
   arrows: arrows(D.adam.field),
   points: [{ x: start[0], y: start[1], r: 3.5 }],
-  labels: [
-    { x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' },
-    { x: -1.9, y: 2.5, text: 'arrows on diagonals', kind: 'tag', prefer: 'right' },
-  ],
+  labels: [{ x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' }],
 };
 const p3: PlotSpec = {
   ...base,
   ariaLabel: "Adam's arrows split: the closest surface and the swirl left over",
   series: [frame, ...lines(D.adam.surface, 0.55, 1)],
   arrows: arrows(D.adam.swirl_arrows, 0.9),
-  labels: [
-    {
-      x: -1.9,
-      y: 2.5,
-      text: `swirl ‖r‖/‖g‖ = ${D.adam.swirl.toFixed(2)}`,
-      kind: 'tag',
-      prefer: 'right',
-    },
-  ],
 };
 ---
 
@@ -79,13 +64,17 @@ const p3: PlotSpec = {
   panels={[
     {
       title: '1. Gradient descent',
-      sub: `a surface explains the arrows (swirl ${D.gd.swirl.toFixed(3)})`,
+      sub: `arrows ⟂ contours: swirl ${D.gd.swirl.toFixed(3)}`,
       spec: p1,
     },
-    { title: '2. Adam, same loss', sub: 'same start, a different route', spec: p2 },
+    {
+      title: '2. Adam, same loss',
+      sub: 'arrows on diagonals, a different route',
+      spec: p2,
+    },
     {
       title: '3. Adam, split',
-      sub: 'contours: closest surface · arrows: the rest',
+      sub: `contours: closest surface · arrows: swirl ${D.adam.swirl.toFixed(2)}`,
       spec: p3,
     },
   ]}
