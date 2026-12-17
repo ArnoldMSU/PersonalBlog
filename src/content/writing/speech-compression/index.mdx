@@ -175,10 +175,9 @@ The first is prediction. The next sample is close to the last one, so the coder 
 
 <Gist>
 - A filter bank splits speech into octave bands; a band half as wide needs half the samples, so the total count stays the same.
-- Each band gets its own step from its RMS and its own bits, most of them where the voice is.
+- Each band gets its own step from its RMS and its own bits, most of them where the voice is: 26 kbps at PESQ 3.42.
 - Coding differences in an open loop sums every quantization error, and the output drifts; a closed loop quantizes against its own decoded value, so the error stays below half a step (Proposition 1).
 - The gain over plain quantization is the factor $L/N$, which is small only for slowly varying bands.
-- Result: 26 kbps at PESQ 3.42.
 <GistSketch kind="bands" slot="visual" />
 </Gist>
 
