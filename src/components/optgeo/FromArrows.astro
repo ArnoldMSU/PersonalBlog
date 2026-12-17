@@ -70,8 +70,8 @@ const p2: PlotSpec = {
   arrows: floorArrows(0.35),
   points: [{ x: xs[0], y: phi[0], r: 3.5 }, ...floorDots(0.35)],
   labels: [
-    { x: xs[0], y: phi[0], text: 'start: any height', kind: 'tag', prefer: 'right' },
-    { x: xs[built], y: phi[built], text: '→ next piece', kind: 'tag', prefer: 'right' },
+    { x: xs[0], y: phi[0], text: 'start: any height', kind: 'tag', prefer: 'above' },
+    { x: xs[built], y: phi[built], text: 'next piece', kind: 'tag', prefer: 'above' },
   ],
 };
 const p3: PlotSpec = {
@@ -99,16 +99,16 @@ const p3: PlotSpec = {
 <Panels
   panels={[
     {
-      title: '1. Given: only the arrows',
+      title: '1. Given: arrows',
       sub: 'one slope per point, no heights',
       spec: p1,
     },
     {
-      title: '2. Integrate: Φ′ = g',
+      title: '2. Integrate Φ′ = g',
       sub: 'each arrow fixes the tilt of one piece',
       spec: p2,
     },
-    { title: '3. Result: the surface', sub: 'unique up to a vertical shift', spec: p3 },
+    { title: '3. Result: surface', sub: 'unique up to a vertical shift', spec: p3 },
   ]}
   caption={[
     'Fig. 3 — The arrows on the floor are all we keep. Stacking short pieces with',

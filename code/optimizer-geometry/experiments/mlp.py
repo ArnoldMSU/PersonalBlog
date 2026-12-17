@@ -1,9 +1,12 @@
 """Direct blur schedule vs SGD with momentum on a Fashion-MNIST MLP (Fig. 9, right).
 
-Run `python mlp.py <sgdm|ell> <hp,...> <epochs> <seed,...>`, e.g.
-`python mlp.py ell 1,1.5 8 1,2,3,4,5 >> mlp_results.jsonl`. Data: the Fashion-MNIST
+Run `python mlp.py <sgdm|ell> <hp,...> <epochs> <seed,...> <val|test>`.
+`val` trains on 50k training images and scores the 10k held out from them (used to
+pick the step size); `test` trains on all 60k and scores the official test set, e.g.
+`python mlp.py ell 1 8 1,2,3 test >> mlp_results.jsonl`. Data: the Fashion-MNIST
 idx files in ./data (from storage.googleapis.com/tensorflow/tf-keras-datasets/).
 """
+
 import numpy as np, gzip, sys, json, time
 
 
@@ -17,6 +20,12 @@ Xtr = (
 ytr = load("data/train-labels-idx1-ubyte.gz", 8)
 Xte = load("data/t10k-images-idx3-ubyte.gz", 16).reshape(-1, 784).astype(np.float32) / 255
 yte = load("data/t10k-labels-idx1-ubyte.gz", 8)
+SPLIT = sys.argv[5] if len(sys.argv) > 5 else "test"
+if SPLIT == "val":
+    perm = np.random.default_rng(12345).permutation(60000)
+    Xte, yte = Xtr[perm[50000:]], ytr[perm[50000:]]
+    Xtr, ytr = Xtr[perm[:50000]], ytr[perm[:50000]]
+N = len(ytr)
 mu = Xtr.mean(0)
 sd = Xtr.std() + 1e-6
 Xtr = (Xtr - mu) / sd
@@ -68,10 +77,7 @@ def loss_grad(P, X, y):
 def evaluate(P):
     acc = np.mean(fwd(P, Xte)[2].argmax(1) == yte)
     l = np.mean(
-        [
-            loss_grad(P, Xtr[i : i + 5000], ytr[i : i + 5000])[0]
-            for i in range(0, 60000, 5000)
-        ]
+        [loss_grad(P, Xtr[i : i + 5000], ytr[i : i + 5000])[0] for i in range(0, N, 5000)]
     )
     return float(acc), float(l)
 
@@ -80,11 +86,11 @@ def run(kind, hp, seed):
     P = init(seed)
     V = [np.zeros_like(p) for p in P]
     r = np.random.default_rng(100 + seed)
-    T = EPOCHS * (60000 // B)
+    T = EPOCHS * (N // B)
     t = 0
     for ep in range(EPOCHS):
-        idx = r.permutation(60000)
-        for i in range(0, 60000 - B + 1, B):
+        idx = r.permutation(N)
+        for i in range(0, N - B + 1, B):
             b = idx[i : i + B]
             _, G = loss_grad(P, Xtr[b], ytr[b])
             c = 0.5 * (1 + np.cos(np.pi * t / T))
@@ -114,6 +120,7 @@ for hp in hps:
             json.dumps(
                 {
                     "kind": kind,
+                    "split": SPLIT,
                     "hp": hp,
                     "seed": s,
                     "acc": acc,

@@ -7,3 +7,4 @@ export { default as Golf } from './Golf.astro';
 export { default as AdamFig } from './AdamFig.astro';
 export { default as FromArrows } from './FromArrows.astro';
 export { default as ScheduleFig } from './ScheduleFig.astro';
+export { default as Glance } from './Glance.astro';

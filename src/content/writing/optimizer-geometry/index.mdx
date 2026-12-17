@@ -11,7 +11,7 @@ coverAlt: A rippled loss curve with a ball stuck in its first well, and a smooth
 tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 ---
 
-import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig } from '../../../components/optgeo';
+import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig, Glance } from '../../../components/optgeo';
 
 <p class="lead">Drop two balls on the same bumpy loss. The one without momentum stops in the first small dent. The one with momentum rolls to the bottom. The usual explanation is inertia. There is a more geometric one: the balls roll on two different surfaces, and the surface of the second ball is the loss seen through a blur that sharpens as the ball slows down.</p>
 
@@ -124,6 +124,8 @@ $$
 The left side is zero. Test functions that vanish near the boundary give $\nabla\!\cdot r = 0$, and then all $\psi$ give $r\cdot\nu = 0$.
 </Proof>
 
+<Glance of="split" />
+
 For gradient descent the step depends on the position only, so $g = \nabla L$, the surface is $L$ and the swirl is zero. In 1D every continuous field is a gradient, and the surface comes from integrating the arrows (Fig. 3). In 2D, on a domain without holes, a $C^1$ field is a gradient exactly when its curl $\partial_x g_2 - \partial_y g_1$ vanishes.[^poincare] The split $g = \nabla\Phi^\star + r$ is the Helmholtz–Hodge decomposition.[^hhd]
 
 <FromArrows />
@@ -156,6 +158,8 @@ $$
 \tilde L(x) \ \ge\ L(x) \ \ge\ L(x^\star) = \tilde L(x^\star).
 $$
 </Proof>
+
+<Glance of="small-step" />
 
 The correction makes the walls steeper and never fills a well.
 
@@ -216,6 +220,8 @@ $$
 
 The gradient passes under the integrals because $\nabla L$ grows at most polynomially.
 </Proof>
+
+<Glance of="blur" />
 
 Part 1 is exact. It leads to the first assumption of part 2 with $\ell = s/(-\ln\beta) \approx s/(1-\beta)$: the weight $(1-\beta)\beta^j$ is then the mass that the density $e^{-r/\ell}/\ell$ gives to $[js, (j+1)s)$, so $\bar L_k$ is a Riemann sum of $\kappa_\ell *_u L$, cut off at the start of the run. If $\nabla L$ is $M$-Lipschitz, a bent path changes the velocity by at most $M\sum_j (1-\beta)\beta^j\delta_j$, where $\delta_j$ is the distance of $x_{k-j}$ from the straight line. Mid-flight on the loss of Fig. 1, $(1-\beta)v = 2.419$ against a predicted $2.434$, while the raw gradient there is $1.653$.
 
@@ -334,11 +340,11 @@ $$
 \end{aligned}
 $$
 
-This is zero for a constant, equal rescaling, which is gradient descent. It is generically nonzero once the coordinates get different scales and the loss couples them, and a field with curl is not a gradient. The solver still returns the closest surface and the swirl (Fig. 8).
+This is zero for a constant, equal rescaling, which is gradient descent. It is generically nonzero once the coordinates get different scales and the loss couples them, and a field with curl is not a gradient. The solver still returns the closest surface and the swirl. Fig. 8 shows both on a tilted valley, where the coupling term $\partial_{xy}L$ is nonzero. Gradient descent leaves no swirl, while for Adam about a third of the step field is swirl and its closest surface is a different valley. On the egg crate of Fig. 5 the swirl is 11% for Adam and 13% for RMSProp, and both keep all the wells of $L$.
 
 <AdamFig />
 
-Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however steep the slope, so its blur length is about $\eta/(1-\beta_1)$, which is 0.2 here against the 0.4 of Fig. 6. This length does not shrink near a minimum, so only learning-rate decay makes Adam's surface finer. Backward error analysis agrees: Adam's modified loss does not smooth when $\beta_1 < \beta_2$.[^cs]
+Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however steep the slope, so its blur length is about $\eta/(1-\beta_1)$, which is 0.2 on the egg crate against the 0.4 of Fig. 6. This length does not shrink near a minimum, so only learning-rate decay makes Adam's surface finer. Backward error analysis agrees: Adam's modified loss does not smooth when $\beta_1 < \beta_2$.[^cs]
 
 ## A blur schedule you can set directly
 
@@ -346,7 +352,7 @@ Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however
 - Standard training sets $\ell$ only indirectly, through learning rate, momentum and gradient size.
 - A step of fixed length makes $\ell$ a schedule we choose.
 - On the loss of Fig. 4, shrinking $\ell$ from 2 to 0 takes 91% of starts to the global minimum, against 27% for heavy ball.
-- On a small network the gain is 0.3 points of test accuracy.
+- On a small network, with steps picked on held-out data, the gain is 0.3 points of test accuracy over 10 seeds.
 </Gist>
 
 Heavy ball's blur length $\ell \approx s/(1-\beta)$ follows the step length $s$, and $s$ follows the gradients. A learning-rate schedule therefore controls the blur only loosely. To control it exactly, we fix the step length.
@@ -364,11 +370,11 @@ Every step has length $\ell_k(1-\beta)$, so the blur length is $\ell_k$. In 1D t
 
 The first test uses the loss of Fig. 4 with 401 starts evenly spaced on $[-4.5, 4.5]$, $\beta = 0.9$ and 3,000 steps, followed by plain gradient descent until the ball stops. A start succeeds if it ends within 0.15 of the global minimum at $x = -1.53$. Each method gets its best setting from a small grid (Fig. 9, left). Heavy ball succeeds from 27% of starts, with a constant learning rate and with cosine decay alike. Normalized steps with a constant $\ell$ reach 55%. With $\ell$ shrinking linearly from 2 to 0 the rate is 91% (90.5% from 3, 81% from 1.5). So normalization alone takes the rate from 27% to 55%, and the schedule takes it from 55% to 91%.
 
-The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 epochs, $\beta = 0.9$, five seeds, with the norm taken over all weights together. SGD with momentum and cosine decay, at its best step $h = 0.05$, reaches 89.51 ± 0.05% test accuracy and a train loss of 0.122. The direct schedule, $\ell_0$ times the same cosine, reaches 89.82 ± 0.19% and 0.120 with $\ell_0 = 1$, and 89.79 ± 0.15% and 0.114 with $\ell_0 = 1.5$ (Fig. 9, right).
+The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 epochs, $\beta = 0.9$, cosine decay, with the norm taken over all weights together. Each method picks its step from six values by accuracy on 10,000 images held out from the training set, averaged over three seeds: $h = 0.1$ for SGD with momentum ($h = 0.2$ diverges) and $\ell_0 = 1.5$ for the schedule, $\ell_0$ times the same cosine. On the validation images the two are close, 90.30% against 90.40%. Retrained on all 60,000 images with ten new seeds, SGD with momentum reaches 89.48 ± 0.10% test accuracy and a train loss of 0.132, and the schedule 89.82 ± 0.16% and 0.114 (Fig. 9, right). The gap of 0.34 points is larger than the seed spread (Welch's $t = 5.8$).
 
 <ScheduleFig />
 
-The gain on the network is small, 0.3 points, and both methods were tuned on the test set over a small grid. We read it as a hint that needs a larger test. The code is in `experiments/ball.py` and `experiments/mlp.py`.
+The gain on the network is small and comes from one architecture, one dataset and 8 epochs, so it is a hint that needs a larger test. The code is in `experiments/ball.py` and `experiments/mlp.py`.
 
 ## Exact statements in low dimensions
 
@@ -422,6 +428,8 @@ The factor is real, so the real part gives the first identity.
 2. By part 1, $L_\ell = \tfrac c2 x^2 - (B/\omega^2)\cos\omega x$ plus a constant. Its second derivative $c + B\cos\omega x$ has minimum $c - B$. Its first derivative $c\,x + (B/\omega)\sin\omega x$ is odd, and with $t = \omega x > 0$ it vanishes when $c/B = -\sin t/t$. The right side is continuous, tends to 0 at infinity and has maximum $\mu$, at the first positive root of $\tan t = t$. So it takes exactly the values in $(0, \mu]$, and a second critical point exists exactly when $c/B \le \mu$.
 </Proof>
 
+<Glance of="ripples" />
+
 The loss of Fig. 1 has $c = 1$, $A = 0.5$ and $\omega = 10$. Its blurred copy is convex for $\ell \ge 0.7$, and the last ripple well is gone already at $\ell = 0.32$, where $B = 4.45 < 4.60$.
 
 For a single well we have only a scaling heuristic. A well of depth $d$ and width $w$ on a background slope $p$ is spread over a width $\ell \gg w$, and its walls flatten to about $dw/\ell^2$. It disappears when they are no steeper than the background, at $\ell^\star \sim \sqrt{dw/p}$. So narrow wells go first, and depth helps only through a square root. In Fig. 4 the two medium wells are equal, and the one on the steeper part of the bowl goes first.
@@ -458,6 +466,8 @@ $$
 by the Laplace transform $\int_0^\infty e^{-ar}J_0(br)\,dr = (a^2+b^2)^{-1/2}$. The transform is real and even, which gives the last claim.
 </Proof>
 
+<Glance of="plane" />
+
 The egg crate of Fig. 5 has $\lVert\xi\rVert = 6$. At $\ell = 0.4$ its amplitude falls by the factor $1/\sqrt{1 + 2.4^2} = 0.38$ in 2D, against $0.15$ for the 1D kernel.
 
 ## Limitations and next steps
@@ -468,7 +478,7 @@ The egg crate of Fig. 5 has $\lVert\xi\rVert = 6$. At $\ell = 0.4$ its amplitude
 - The direct schedule has one small test on a network. Next: ResNet-18 on CIFAR-10.
 </Gist>
 
-The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on one small network for 8 epochs, with hyperparameters picked on the test set. The next experiment is ResNet-18 on CIFAR-10, which needs a GPU.
+The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on one small network for 8 epochs. The next experiment is ResNet-18 on CIFAR-10, which needs a GPU.
 
 [^poincare]: The Poincaré lemma: on a star-shaped open set every closed form is exact (M. Spivak, *Calculus on Manifolds*, 1965, Theorem 4-11). For 1-forms, which is our case, a simply connected domain is enough.
 [^hhd]: H. Bhatia, G. Norgard, V. Pascucci, P.-T. Bremer, [The Helmholtz-Hodge Decomposition: A Survey](https://doi.org/10.1109/TVCG.2012.316), IEEE TVCG, 2013.

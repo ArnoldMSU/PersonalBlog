@@ -1,202 +1,99 @@
 ---
 /**
- * Adam's arrows: the closest surface plus the leftover swirl, and a comparison of all
- * four optimizers.
+ * Fig. 8: one tilted valley, gradient descent vs Adam. Both step fields are measured
+ * from runs and split by the Poisson solver into the closest surface plus the swirl.
+ * Data: code/optimizer-geometry/make_adam2d.py.
  */
-import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
-import { contourSpec } from './plot';
-const D = (data as any).panels;
-const ad = D.adam;
-const big = ad.arrows.filter(([, , u, v]: number[]) => Math.hypot(u, v) > 0.35);
-const rows = [
-  { k: 'gd', n: 'Gradient descent' },
-  { k: 'hb', n: 'Heavy ball, β = 0.9' },
-  { k: 'rmsprop', n: 'RMSProp' },
-  { k: 'adam', n: 'Adam' },
-];
-const nL = D.L.minima.length;
-const spec = contourSpec([-3, 3], ad.lines, {
-  opacity: 0.3,
-  width: 0.8,
-  minima: ad.minima,
-  arrowScale: 0.28,
-  arrowMax: 0.28,
-  arrowMin: 0,
-  arrows: big.map(([x, y, u, v]: number[]) => {
-    const k = 1 / Math.max(1, Math.hypot(u, v));
-    return [x, y, u * k, v * k];
-  }),
-  ariaLabel: [
-    "Contours of the surface closest to Adam's arrows, with arrows showing the",
-    'part no surface explains',
-  ].join(' '),
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
+import data from '../../content/writing/optimizer-geometry/data/adam2d.json';
+
+const D = data as any;
+const [a, b] = D.extent as [number, number];
+const frame = { x: [a, b, b, a, a], y: [a, a, b, b, a], width: 1, opacity: 0.15 };
+const lines = (ls: number[][][], opacity: number, width = 0.9) =>
+  ls.map((ln) => ({
+    x: ln.map((p) => p[0]),
+    y: ln.map((p) => p[1]),
+    width,
+    opacity,
+  }));
+// draw each arrow along the step (-g), scaled so the longest is LEN
+const LEN = 0.42;
+const arrows = (f: number[][], opacity = 0.75) => {
+  const m = Math.max(...f.map(([, , u, v]) => Math.hypot(u, v)));
+  return f.flatMap(([x, y, u, v]) => {
+    const k = LEN / m;
+    return Math.hypot(u, v) * k < 0.06 ? [] : [{ x, y, dx: -u * k, dy: -v * k, opacity }];
+  });
+};
+const path = (p: number[][], accent: boolean) => ({
+  x: p.map((q) => q[0]),
+  y: p.map((q) => q[1]),
+  width: 2.2,
+  ...(accent ? { accent: true } : {}),
 });
+const start = D.gd.path[0];
+const base = { x: [a, b] as [number, number], y: [a, b] as [number, number], aspect: 1 };
+
+const p1: PlotSpec = {
+  ...base,
+  ariaLabel: 'Gradient descent: arrows cross the contours at right angles',
+  series: [frame, ...lines(D.loss, 0.3), path(D.gd.path, false)],
+  arrows: arrows(D.gd.field),
+  points: [{ x: start[0], y: start[1], r: 3.5 }],
+  labels: [
+    { x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' },
+    { x: -1.9, y: 2.5, text: 'arrows ⟂ contours', kind: 'tag', prefer: 'right' },
+  ],
+};
+const p2: PlotSpec = {
+  ...base,
+  ariaLabel: 'Adam: arrows point along the diagonals, not across the contours',
+  series: [frame, ...lines(D.loss, 0.3), path(D.adam.path, true)],
+  arrows: arrows(D.adam.field),
+  points: [{ x: start[0], y: start[1], r: 3.5 }],
+  labels: [
+    { x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' },
+    { x: -1.9, y: 2.5, text: 'arrows on diagonals', kind: 'tag', prefer: 'right' },
+  ],
+};
+const p3: PlotSpec = {
+  ...base,
+  ariaLabel: "Adam's arrows split: the closest surface and the swirl left over",
+  series: [frame, ...lines(D.adam.surface, 0.55, 1)],
+  arrows: arrows(D.adam.swirl_arrows, 0.9),
+  labels: [
+    {
+      x: -1.9,
+      y: 2.5,
+      text: `swirl ‖r‖/‖g‖ = ${D.adam.swirl.toFixed(2)}`,
+      kind: 'tag',
+      prefer: 'right',
+    },
+  ],
+};
 ---
 
-<figure class="rv og">
-  <div class="row">
-    <div class="card dots white">
-      <p class="mono h">Adam: closest surface + leftover swirl</p>
-      <div class="host" data-plot={JSON.stringify(spec)}></div>
-      <p class="mono s">contours: the closest surface · arrows: the swirl</p>
-    </div>
-    <div class="card dots white bars">
-      <p class="mono h">Same loss ({nL} wells), four optimizers</p>
-      <div class="tbl">
-        <span class="mono c">wells left</span>
-        <span class="mono c">swirl</span>
-        {rows.map((r) => {
-          const n = D[r.k].minima.length,
-            s = D[r.k].swirl;
-          return (
-            <>
-              <span class="nm">{r.n}</span>
-              <span class="bar">
-                <span class="tr">
-                  <i style={`width:${(n / 16) * 100}%`} />
-                </span>
-                <b class="mono">{n}</b>
-              </span>
-              <span class="bar">
-                <span class="tr">
-                  <i style={`width:${(s / 0.15) * 100}%`} />
-                </span>
-                <b class="mono">{Math.round(s * 100)}%</b>
-              </span>
-            </>
-          );
-        })}
-      </div>
-      <p class="mono s">
-        Momentum removes wells. Rescaling (RMSProp, Adam) keeps them and adds swirl.
-      </p>
-    </div>
-  </div>
-  <figcaption class="mono">
-    Fig. 8 — Swirl is the share of the arrows that no surface explains (1.5% for GD is
-    grid noise). Same 30,000 runs as Fig. 5, learning rate 0.02.
-  </figcaption>
-</figure>
-<script>
-  import { mountAll } from '../../lib/plot';
-  mountAll();
-</script>
-<style>
-  .og {
-    margin: 48px 0;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .row {
-    display: grid;
-    grid-template-columns: 1fr 1.2fr;
-    gap: 12px;
-  }
-  .card {
-    border-radius: 20px;
-    padding: 12px 8px 10px;
-    min-width: 0;
-  }
-  .h {
-    margin: 0 6px 6px;
-    font-size: 12px;
-    color: var(--ink);
-  }
-  .s {
-    margin: 8px 6px 0;
-    font-size: 11px;
-    color: var(--ink-2);
-  }
-  .host {
-    width: 100%;
-    aspect-ratio: 1;
-  }
-  .host :global(svg) {
-    width: 100%;
-    height: 100%;
-  }
-  .card {
-    background: #fff;
-  }
-  .frame {
-    fill: none;
-    stroke: rgba(29, 29, 31, 0.15);
-  }
-  .ct {
-    fill: none;
-    stroke: rgba(29, 29, 31, 0.3);
-    stroke-width: 0.8;
-  }
-  .pt {
-    fill: #1d1d1f;
-  }
-  .sw {
-    stroke: #1d1d1f;
-    stroke-width: 1.4;
-  }
-  .bars {
-    display: flex;
-    flex-direction: column;
-  }
-  .tbl {
-    display: grid;
-    grid-template-columns: auto 1fr 1fr;
-    gap: 10px 12px;
-    align-items: center;
-    padding: 8px 6px;
-    flex: 1;
-    align-content: center;
-  }
-  .c {
-    font-size: 11px;
-    color: var(--ink-2);
-  }
-  .tbl > .c:first-child {
-    grid-column: 2;
-  }
-  .nm {
-    font-size: 14px;
-    color: var(--ink);
-    white-space: nowrap;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .tr {
-    position: relative;
-    flex: 1;
-    height: 22px;
-    background: var(--chip);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .tr i {
-    position: absolute;
-    inset: 0 auto 0 0;
-    background: #1d1d1f;
-    border-radius: 6px;
-  }
-  .bar b {
-    flex: 0 0 3.2em;
-    text-align: right;
-    font-size: 11px;
-    font-weight: 400;
-    color: var(--ink);
-  }
-  figcaption {
-    font-size: 12px;
-    color: var(--ink-2);
-  }
-  @media (max-width: 900px) {
-    .row {
-      grid-template-columns: 1fr;
-    }
-    .nm {
-      font-size: 13px;
-      white-space: normal;
-    }
-  }
-</style>
+<Panels
+  panels={[
+    {
+      title: '1. Gradient descent',
+      sub: `a surface explains the arrows (swirl ${D.gd.swirl.toFixed(3)})`,
+      spec: p1,
+    },
+    { title: '2. Adam, same loss', sub: 'same start, a different route', spec: p2 },
+    {
+      title: '3. Adam, split',
+      sub: 'contours: closest surface · arrows: the rest',
+      spec: p3,
+    },
+  ]}
+  caption={[
+    'Fig. 8 — A valley tilted by 20° and 8 times steeper across than along.',
+    'Arrows are the average steps measured from 30,000 runs (learning rate 0.02);',
+    'paths show 400 steps from one start. Adam rescales each coordinate, so its arrows',
+    'leave the contours at an angle. The closest surface has its valley turned toward',
+    'the diagonal, and the rest circulates around it.',
+  ].join(' ')}
+/>
