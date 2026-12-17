@@ -1,19 +1,26 @@
 ---
 import type { Post } from '../lib/content';
-import { postUrl, categoryLabel, fullTitle } from '../lib/content';
+import { postUrl, categoryLabel, fullTitle, readingTime, fmtDate } from '../lib/content';
 import Cover from './Cover.astro';
 
-interface Props { post: Post; variant?: 'featured' | 'tile' | 'small' }
+/** lead: the only post, shown wide (cover left, text right on desktop). */
+interface Props { post: Post; variant?: 'lead' | 'featured' | 'tile' | 'small' }
 const { post, variant = 'tile' } = Astro.props;
 const cat = categoryLabel(post.data.category);
 const excerpt = post.data.excerpt ?? post.data.subtitle;
 ---
 <a class:list={['tile', 'rv', 'card', `v-${variant}`]} href={postUrl(post)}>
-  <Cover post={post} ratio={variant === 'featured' ? '16 / 9' : '4 / 3'} class="c" sizes={variant === 'featured' ? '(max-width: 900px) 100vw, 66vw' : '(max-width: 900px) 104px, 33vw'} />
+  <Cover post={post} ratio={variant === 'featured' || variant === 'lead' ? '16 / 10' : '4 / 3'} class="c" sizes={variant === 'lead' ? '(max-width: 900px) 100vw, 55vw' : variant === 'featured' ? '(max-width: 900px) 100vw, 66vw' : '(max-width: 900px) 104px, 33vw'} />
   <span class="body">
-    <span class="eyebrow">{variant === 'featured' ? `Featured · ${cat}` : cat}{post.data.draft && ' · Draft'}</span>
-    <span class="title">{fullTitle(post)}</span>
-    {variant === 'featured' && excerpt && <span class="ex">{excerpt}</span>}
+    <span class="eyebrow">{variant === 'featured' ? `Featured · ${cat}` : variant === 'lead' ? `Latest · ${cat}` : cat}{post.data.draft && ' · Draft'}</span>
+    <span class="title">{post.data.title}{post.data.titleMuted && <> <span class="muted">{post.data.titleMuted}</span></>}</span>
+    {(variant === 'featured' || variant === 'lead') && excerpt && <span class="ex">{excerpt}</span>}
+    {variant === 'lead' && (
+      <span class="meta">
+        <span class="mono">{fmtDate(post.data.date)} · {readingTime(post)} min read</span>
+        <span class="pill dark go">Read <span aria-hidden="true">→</span></span>
+      </span>
+    )}
     {variant === 'tile' && <span class="ar" aria-hidden="true">→</span>}
   </span>
 </a>
@@ -21,6 +28,13 @@ const excerpt = post.data.excerpt ?? post.data.subtitle;
 <style>
   .card { min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 16px 16px 32px; border-radius: 32px; background: #fff; }
   .v-featured { flex: 2 1 720px; }
+  .v-lead { flex: 1 1 100%; flex-direction: row; align-items: stretch; gap: 0; padding: 16px; }
+  .v-lead :global(.c) { flex: 0 0 58%; width: 58%; }
+  .v-lead .body { flex: 1; min-width: 0; justify-content: center; gap: 20px; padding: 32px 40px; }
+  .v-lead .title { font-size: clamp(32px, 3.2vw, 48px); line-height: 1.05; letter-spacing: -0.04em; }
+  .v-lead .meta { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
+  .v-lead .meta .mono { font-size: 12px; color: var(--muted); text-transform: uppercase; }
+  .go { font-size: 14px; }
   .v-tile { flex: 1 1 340px; }
   .v-small { flex: 1 1 300px; gap: 20px; padding: 12px 12px 28px; border-radius: 28px; }
   .v-small :global(.c) { border-radius: 20px; }
@@ -34,7 +48,12 @@ const excerpt = post.data.excerpt ?? post.data.subtitle;
   @media (max-width: 900px) {
     .card { flex: 1 1 100%; padding: 12px 12px 24px; border-radius: 28px; }
     .body { padding: 0 8px; gap: 12px; }
-    .v-featured .title { font-size: 28px; line-height: 1.08; }
+    .v-featured .title, .v-lead .title { font-size: 28px; line-height: 1.08; }
+    .v-lead { flex-direction: column; gap: 24px; padding: 12px 12px 24px; }
+    .v-lead :global(.c) { flex: none; width: 100%; }
+    .v-lead .body { padding: 0 8px; gap: 12px; }
+    .v-lead .ex { font-size: 16px; }
+    .v-lead .meta { margin-top: 4px; }
     .v-tile { flex-direction: row; align-items: center; gap: 16px; padding: 10px; }
     .v-tile :global(.c) { flex: 0 0 104px; width: 104px; aspect-ratio: 1 / 1 !important; border-radius: 18px; }
     .v-tile .title { font-size: 18px; line-height: 1.2; letter-spacing: -0.02em; }
