@@ -129,6 +129,8 @@ def main():
     ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, transformer, transformer-M, transformer-L")
     ap.add_argument("--no-mastering", action="store_true")
     ap.add_argument("--postnet", action="store_true")
+    ap.add_argument("--switch-warmup", type=int, default=1000,
+                    help="LR warmup steps after the pretraining -> waveform loss switch")
     ap.add_argument("--fb-handover", type=int, default=3000,
                     help="steps after pretraining over which the feedback gradient ramps 0 -> 1")
     ap.add_argument("--feedback", action="store_true",
@@ -233,6 +235,14 @@ def main():
                 torch.cuda.synchronize()
             t_code += time.time() - tc
         T = next(t for t, until in sched_T if step < until)
+        if step == a.pretrain_steps and step > 0 and not a.resume:
+            # pretraining gradients are ~1000x smaller than the waveform loss's: Adam's
+            # second moments would make the first post-switch steps far too big. Reset them.
+            opt_g.state.clear()
+            print(f"step {step}: optimizer state reset at the loss switch", flush=True)
+        warm = min(1.0, (step - a.pretrain_steps + 1) / a.switch_warmup) if step >= a.pretrain_steps else 1.0
+        for g in opt_g.param_groups:
+            g["lr"] = sch_g.get_last_lr()[0] * warm
         feats, audio = chunks(feats, audio, T, N)
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
