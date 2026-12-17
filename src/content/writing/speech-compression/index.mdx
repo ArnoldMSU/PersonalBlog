@@ -429,14 +429,16 @@ Telephone speech stops at 4 kHz. Calls and voice messages today use 16 kHz, whic
 | ADPCM (IMA) | 64 | 3.29 | 0.986 |
 | Wavelet + adaptive quantizer | 52.2 | 3.60 | 0.990 |
 | MDCT transform coder | 32.1 | 3.60 | 0.986 |
+| DCT-domain LPC, 16 band gains | 28.1 | 3.35 | 0.974 |
 
 <Audio src={wb.audio[0].src} label={wb.audio[0].label} meta={kb(wb.audio[0].src)} note={sz(wb.audio[0].src)} />
 <Audio src={wb.audio[1].src} label="Same clip at 8 kHz, telephone band" meta={kb(wb.audio[1].src, 128)} note={sz(wb.audio[1].src, 128)} />
+<Audio src={wb.audio[6].src} label={wb.audio[6].label} meta={kb(wb.audio[6].src, 28.1)} note={sz(wb.audio[6].src, 28.1)} />
 <Audio src={wb.audio[5].src} label={wb.audio[5].label} meta={kb(wb.audio[5].src, 32.1)} note={sz(wb.audio[5].src, 32.1)} />
 <Audio src={wb.audio[4].src} label={wb.audio[4].label} meta={kb(wb.audio[4].src, 52.2)} note={sz(wb.audio[4].src, 52.2)} />
 <Audio src={wb.audio[3].src} label={wb.audio[3].label} meta={kb(wb.audio[3].src, 64)} note={sz(wb.audio[3].src, 64)} />
 
-The second clip is the original cut to the telephone band, so you can hear what the upper band adds. The DCT-domain LPC coder is missing from the table: at 16 kHz and 24–32 kbps it stays below 2.1, far behind the MDCT coder at the same rate. Even at 200 kbps, with 7 bits in every bin, it reaches only 3.4, so the limit is in how the coder uses the envelope and not in the bit budget. Finding it is part of the next part's work.
+The second clip is the original cut to the telephone band, so you can hear what the upper band adds. The DCT-domain LPC coder needs one change at 16 kHz. With a single gain per frame, the flattened bins $U_k/g$ reach 15 to 18 in a 40 ms window, far past the ±3.3 range of a 6-bit quantizer, and it stays at PESQ-WB 2.7 even at 200 kbps. Sixteen band gains of 5 bits each (80 bits a frame) keep $U$ flat. The coder then reaches 3.35 at 28 kbps and 3.53 at 36, still a little behind the MDCT coder, which sends its band energies anyway.
 
 ## Other languages
 

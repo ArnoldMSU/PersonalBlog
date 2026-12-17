@@ -15,6 +15,7 @@ from scipy.signal import resample_poly
 
 from codecflow import (
     ADPCM,
+    LAR,
     PCM,
     AdaptiveDelta,
     Codec,
@@ -24,6 +25,7 @@ from codecflow import (
     MuLaw,
     Wavelet,
 )
+from codecflow.stages import DCTLPC
 from make_assets import DATA, load, save
 
 WB = 16000
@@ -48,11 +50,28 @@ def wavelet_wb(bits=(6, 5, 4, 4, 2)) -> Codec:
     return (split >> coder).named("Wavelet + adaptive quantizer")
 
 
+def dct_lpc_wb(kbps: float) -> Codec:
+    # One gain per frame is not enough at 16 kHz: U/g peaks at 15-18 and the 6-bit
+    # quantizer overloads (PESQ-WB 2.7 even at 200 kbps). 16 band gains of 5 bits keep
+    # U flat for 80 bits a frame.
+    stage = DCTLPC(
+        hop=320,
+        kbps=kbps,
+        lpc_quant=LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2]),
+        gain_quant=LogUniform(5, 1e-5, 10.0),
+        shape=1.6,
+        noise_fill=0.5,
+        bands=16,
+    )
+    return Codec([stage], "DCT-domain LPC")
+
+
 CODECS = [  # (slug, codec, family)
     ("mulaw", (Frames(320) >> PCM(MuLaw(8))).named("μ-law PCM"), "waveform"),
     ("adpcm", (Frames(320) >> ADPCM(4)).named("ADPCM (IMA)"), "waveform"),
     ("wavelet", wavelet_wb(), "waveform"),
     ("mdct", mdct_wb(32), "transform"),
+    ("dctlpc", dct_lpc_wb(28), "transform"),
 ]
 
 

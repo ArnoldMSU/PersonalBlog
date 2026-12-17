@@ -657,6 +657,10 @@ class DCTLPC(Stage):
     bins under a loud formant get more, bins in a valley get none and are filled with
     noise at the envelope level. Sends: reflection coefficients `k`, a gain `g` and the
     bins `u`.
+
+    With `bands` > 1 the gain is sent per band (equal-width bands), which corrects the
+    envelope where the LPC fit is poor. At 16 kHz this keeps U flat: with one gain,
+    U/g peaks at 15–18 and a 6-bit quantizer overloads.
     """
 
     def __init__(
@@ -669,8 +673,10 @@ class DCTLPC(Stage):
         shape: float = 0.6,
         max_bits: int = 6,
         noise_fill: float = 0.5,
+        bands: int = 1,
         seed: int = 0,
     ):
+        self.bands = bands
         self.hop = hop
         self.kbps = kbps
         self.order = order
@@ -688,11 +694,11 @@ class DCTLPC(Stage):
         if name == "k":
             return self.lpc_quant.total_bits(self.order)
         if name == "g":
-            return self.gain_quant.bits
+            return self.gain_quant.bits * self.bands
         return self.budget(streams.rate)
 
     def budget(self, rate):
-        side = self.lpc_quant.total_bits(self.order) + self.gain_quant.bits
+        side = self.lpc_quant.total_bits(self.order) + self.gain_quant.bits * self.bands
         return int(self.kbps * 1000 * self.hop / rate) - side
 
     def mdct(self):
@@ -710,6 +716,10 @@ class DCTLPC(Stage):
         w = np.pi * (np.arange(self.hop) + 0.5) / self.hop
         A = 1 - np.exp(-1j * np.outer(w, np.arange(1, len(a) + 1))) @ a
         return 1 / np.abs(A)
+
+    def band_of(self):
+        """Band index of every bin."""
+        return np.minimum(np.arange(self.hop) * self.bands // self.hop, self.bands - 1)
 
     def alloc(self, E, budget):
         """Water-filling on shape·log2 E: bits_k = round(shape·log2 E_k − θ), θ fits the
@@ -743,13 +753,15 @@ class DCTLPC(Stage):
             E = self.envelope(k)
             X = C @ seg
             U = X / E
-            g = np.sqrt(np.mean(U**2)) + 1e-9
-            g = self.gain_quant.decode(self.gain_quant.encode(np.array([g])))[0]
-            bits = self.alloc(E, budget)
+            band = self.band_of()
+            g = np.array([np.sqrt(np.mean(U[band == j] ** 2)) for j in range(self.bands)])
+            g = self.gain_quant.decode(self.gain_quant.encode(g + 1e-9))
+            G = g[band]  # gain of each bin
+            bits = self.alloc(E * G / g.mean(), budget)
             q = np.zeros(N)
             for b in range(1, self.max_bits + 1):
                 m = bits == b
-                q[m] = _midrise(U[m] / g, b, GAUSS_STEP[b])
+                q[m] = _midrise(U[m] / G[m], b, GAUSS_STEP[b])
             ks.append(k), gs.append(g), us.append(q), envs.append(E)
         ctx["k"], ctx["g"], ctx["u"] = np.array(ks), np.array(gs), np.array(us)
         ctx["envelope"] = np.array(envs)
@@ -761,17 +773,18 @@ class DCTLPC(Stage):
         budget = self.budget(ctx.rate)
         count = len(ctx["g"])
         y = np.zeros((count + 1) * N)
-        gains = np.ravel(ctx["g"])
+        gains = np.reshape(ctx["g"], (count, self.bands))
         rows = zip(ctx["k"], gains, ctx["u"])
         for i, (k, g, q) in enumerate(rows):
             E = self.envelope(k)
-            bits = self.alloc(E, budget)
+            G = g[self.band_of()]
+            bits = self.alloc(E * G / g.mean(), budget)
             U = q.copy()
             hole = bits == 0
             m = int(hole.sum())
             noise = rng.standard_normal(m)
             U[hole] = self.noise_fill * noise
-            frame = win * (C.T @ (g * E * U))
+            frame = win * (C.T @ (G * E * U))
             y[i * N : i * N + 2 * N] += frame
         n = ctx["n_samples"]
         ctx["signal"] = y[N : N + n]
