@@ -50,7 +50,7 @@ export async function ogRoutes(): Promise<{ slug: string; input: OgInput }[]> {
     { slug: 'index', input: { eyebrow: 'CEO & co-founder — TheStage AI', title: 'Compression', titleMuted: '= Intelligence', shape: 'klein' } },
     { slug: 'writing', input: { eyebrow: 'Writing', title: 'Notes on research, companies', titleMuted: 'and fast AI.', shape: 'torus' } },
     { slug: 'papers', input: { eyebrow: 'Peer-reviewed · Patented', title: 'Papers', titleMuted: '& Patents', shape: 'klein' } },
-    ...(Object.keys(categories) as CategoryKey[]).map((k) => ({
+    ...(Object.keys(categories) as CategoryKey[]).filter((k) => posts.some((p) => p.data.category === k)).map((k) => ({
       slug: `writing/topic/${k}`,
       input: { eyebrow: 'Writing', title: categories[k], shape: 'torus' as OgShape },
     })),

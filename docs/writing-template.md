@@ -15,20 +15,19 @@ of headlines.
 
 | Column | Width | What goes there |
 |---|---|---|
-| Contents | 200 px, then a 64 px gap | Sticky list of `##` sections |
-| Post column | 880 px | Everything below |
-| · Text | 640 px | Paragraphs, headings, lists, inline display math |
-| · Notes | 208 px, right of the text | Numbered references, `<Aside>`, `<Where>`, margin figures |
-| · Cards | full 880 px | Figures, plots, formula cards, code, results, key message, overview, audio |
+| Contents | 200 px | Series list (if any) and sticky list of `##` sections |
+| Text column | 760 px | Text (max 640 px), and every card: figures, plots, formula cards, code, results, key message, overview, audio |
+| Notes column | 220 px, 48 px gap | Only numbered references, `<Aside>`, `<Where>` and `size="margin"` figures |
 
-Cards always clear the notes: nothing ever sits beside a card, and no figure runs into the notes column.
+The right column is kept for references. No card, figure, table or code block ever reaches into it, so
+never give a figure a fixed width above 760 px. Paragraphs stop at 640 px; cards use the whole 760.
 Type: body 18/28, lead 22/32, H2 30, captions 12 mono; on phones body 17/26, lead 20/28, H2 26/32.
 Spacing: paragraphs 24 apart, H2 64 above and 20 below, cards 40 above and below (phones: 20, 48/16, 32,
 and 16 between two cards).
 
-Below 1200 px the contents column becomes a folding "Contents" bar above the text. Below 1000 px everything
-is one column: numbered notes open under the line when you tap their number, notation cards and asides
-show inline as small white cards, and cards bleed 12 px past the text on each side.
+Below 1320 px the contents column becomes a folding "Contents" bar and text + notes are centred. Below
+1080 px everything is one column: numbered notes open under the line when you tap their number, notation
+cards and asides show inline as small white cards, and cards bleed 12 px past the text on each side.
 
 ## Structure of a write-up
 
@@ -81,10 +80,25 @@ All of these work in any post without an import.
 | `<Audio src label meta note accent />` | One clip per row; original first, then each codec at its lowest good-sounding bitrate. One clip plays at a time. |
 | `<KeyIdea>` | At most one or two per post: the sentence you'd want quoted. |
 | `<RepoCode path lines title />` | Code from `code/<slug>/`, always in sync with the repo. |
+| `<Scoreboard columns rows short highlight chip caption />` | Results table. `highlight` = index of the row this post is about (orange, with the `chip`, default "this post"); `short` = shorter headers for phones. Each part of a series repeats and extends it. |
+| `<Tiles><Tile title badge tone>…</Tile></Tiles>` | 2–4 parallel ideas side by side (stacked on phones). `tone="accent"` gives the orange badge to the one this post is about. |
+| `<Tabs tabs={[{label, meta}]}>…</Tabs>` | One figure for several inputs (male / female / fricative). One child per tab; `meta` is the mono line next to the tabs. |
+| `<Panel label accent op>` / `<Panels>` | Labelled parts of a figure card. In `<Panels>` they sit in a row with an operator (`op="×"`, `op="="`) between them; stacked on phones. |
+| `<Formula bare tex caption />` | Just the grey formula panel, for use inside a figure under its panels. |
+| `<Figure audio="…" legend={[{label, style, accent}]}>` | A figure with a play button and a legend in its header (e.g. a spectrogram). Children replace `src`. |
+| `<BitBudget title total items={[{label, bits, bps}]} />` | Where the bits go: capsule bars on a grey track, the largest in orange with its number inside. |
+| `<NextPart label title description href />` | Card at the end of a post that leads to the next part of a series. |
+| `series:` frontmatter | `{ name, part, parts: [{title, href}] }` adds "Name · Part n of N" to the header and the series list above Contents. |
 
 Post-specific interactive figures live in `src/components/<slug>/` and are imported in the post.
 
 ## Figures
+
+Chart style (from the design): no grid; only the end values on each axis, Inter 11 px `#a1a1a6`; main
+line 2 px ink; reference or "before" lines 1.25 px `#b8b8bd`; the point of the chart 3.5 px orange; key
+points orange with a white ring; reference levels dashed `#d2d2d7` 3/4. `<Plot>` spec extras: `bars`
+(stem bars, `accent` for orange), `spans` (orange measured bracket like "T₀ = 7.2 ms"), `readout` (hover
+line and value pill), `bare` (no card, for use in a `<Panel>`), `height`/`heightPhone`, label `accent`.
 
 **Every plot and diagram is vector, drawn in the page.** No PNG/JPG plots: they blur on retina screens and
 their text shrinks with the image on phones. Raster is only for things that are raster by nature (photos,

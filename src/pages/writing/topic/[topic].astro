@@ -7,8 +7,10 @@ import Newsletter from '../../../components/Newsletter.astro';
 import { getPosts } from '../../../lib/content';
 import { categories, type CategoryKey } from '../../../site.config';
 
-export function getStaticPaths() {
-  return (Object.keys(categories) as CategoryKey[]).map((topic) => ({ params: { topic } }));
+export async function getStaticPaths() {
+  // A page only for topics that have posts.
+  const used = new Set((await getPosts()).map((p) => p.data.category));
+  return (Object.keys(categories) as CategoryKey[]).filter((k) => used.has(k)).map((topic) => ({ params: { topic } }));
 }
 const topic = Astro.params.topic as CategoryKey;
 const topicDescriptions: Record<CategoryKey, string> = {
