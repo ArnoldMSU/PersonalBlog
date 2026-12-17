@@ -8,7 +8,7 @@
 interface Props { kind?: 'Proposition' | 'Lemma' | 'Theorem' | 'Corollary' | 'Definition' | 'Claim'; n?: string | number; title?: string; id?: string }
 const { kind = 'Proposition', n, title, id } = Astro.props;
 ---
-<section class="rv thm" id={id}>
+<section class="rv thm acard" id={id}>
   <header>
     <span class="mono k">{kind} {n !== undefined ? <span>{n}</span> : <span class="auto" />}</span>
     {title && <span class="tt">{title}</span>}
@@ -16,14 +16,16 @@ const { kind = 'Proposition', n, title, id } = Astro.props;
   <div class="st"><slot /></div>
 </section>
 <style>
-  .thm { counter-increment: thm; margin: 40px 0; padding: 28px 32px; border-radius: 24px; background: #fff; clear: none; }
+  .thm { counter-increment: thm; padding: 28px 32px; }
   .thm:has(+ :global(.proof)) { margin-bottom: 0; }
+  .st { max-width: 720px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
   .k { font-size: 12px; text-transform: uppercase; color: var(--ink); }
+  .k > span { color: var(--accent); }
   .auto::after { content: counter(thm); }
   .tt { font-size: 17px; color: var(--ink-2); }
-  .st :global(p), .st :global(li) { font-size: 19px; line-height: 1.6; }
+  .st :global(p), .st :global(li) { font-size: 18px; line-height: 28px; color: var(--ink); }
   .st :global(p:last-child) { margin-bottom: 0; }
   .st :global(.katex-display) { margin: 20px 0; }
-  @media (max-width: 900px) { .thm { padding: 22px 20px; } .st :global(p), .st :global(li) { font-size: 17px; } }
+  @media (max-width: 900px) { .thm { padding: 20px 16px; } .st :global(p), .st :global(li) { font-size: 17px; line-height: 26px; } }
 </style>

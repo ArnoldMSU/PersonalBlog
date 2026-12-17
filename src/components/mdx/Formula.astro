@@ -1,33 +1,42 @@
 ---
 /**
- * Display formula on a white card, rendered with KaTeX at build time.
- *   <Formula tex="y(x_{out}) = \int W(x_{in}, x_{out})\, x(x_{in})\, dx_{in}" caption="A layer as an integral operator" />
- * Add `where` to explain the symbols in the notes column (a list under the card on phones):
- *   <Formula tex="…" where={{ 'W': 'the layer as a function', 'x': 'input signal' }} />
- * For inline math just write $...$ in the text; for display math without a card use $$...$$.
+ * A formula worth remembering, on a grey panel inside a white card, with its notation beside it.
+ *   <Formula tex="S(z) = \\frac{G}{A(z)}\\,E(z)" caption="Speech = gain × excitation through an all-pole vocal tract"
+ *     where={{ 'G': 'gain', 'A(z)': 'the vocal tract, $1 - \\sum a_k z^{-k}$' }} />
+ * The notation sits to the right of the formula inside the card (under it on phones), so it always lines up.
+ * For inline math write $...$ in the text; for display math without a card use $$...$$.
  */
 import katex from 'katex';
-import Where from './Where.astro';
+import { tex as texInline, inlineTex } from '../../lib/tex';
 interface Props { tex: string; caption?: string; where?: Record<string, string> | [string, string][] }
 const { tex, caption, where } = Astro.props;
 const html = katex.renderToString(tex, { displayMode: true, throwOnError: false, strict: false });
+const entries = where ? (Array.isArray(where) ? where : Object.entries(where)) : [];
 ---
-<div class="fwrap">
-  {where && <Where items={where} />}
-  <figure class="rv formula">
+<figure class:list={['rv', 'formula', 'acard', { hw: entries.length > 0 }]}>
+  <div class="panel">
     <div class="f" set:html={html} />
     {caption && <figcaption class="mono">{caption}</figcaption>}
-  </figure>
-</div>
+  </div>
+  {entries.length > 0 && (
+    <aside class="wh" aria-label="Notation">
+      <span class="lab mono">Where</span>
+      <dl>{entries.map(([sym, text]) => <Fragment><dt set:html={texInline(sym)} /><dd set:html={inlineTex(text)} /></Fragment>)}</dl>
+    </aside>
+  )}
+</figure>
 <style>
-  .fwrap { margin: 40px 0; }
-  .formula { margin: 0; padding: 40px 32px; border-radius: 28px; background: #fff; text-align: center; display: flex; flex-direction: column; gap: 16px; }
-  .f { font-size: clamp(18px, 2vw, 24px); overflow-x: auto; overflow-y: hidden; }
-  .f :global(.katex-display) { margin: 0; }
+  .formula { padding: 24px; display: grid; gap: 24px; }
+  .formula.hw { grid-template-columns: minmax(0, 1fr) 208px; align-items: center; }
+  .panel { min-width: 0; padding: 32px 24px; border-radius: 24px; background: var(--bg); text-align: center; display: flex; flex-direction: column; gap: 12px; }
+  .f { font-size: 22px; overflow-x: auto; overflow-y: hidden; }
+  .f :global(.katex-display) { margin: 0; padding: 0; font-size: inherit; max-width: none; }
   figcaption { font-size: 12px; color: var(--ink-2); }
-  @media (max-width: 999px) {
-    .fwrap { display: flex; flex-direction: column; }
-    .fwrap :global(.where) { order: 2; margin: 8px 0 0; }
-  }
-  @media (max-width: 900px) { .formula { padding: 28px 16px; } .f { font-size: 16px; } }
+  .lab { display: block; margin-bottom: 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: baseline; }
+  dt { font-size: 14px; color: var(--ink); text-align: right; }
+  dd { margin: 0; font: 400 13px/1.5 var(--sans); color: var(--ink-2); }
+  dd :global(.katex) { font-size: 1em; }
+  @media (max-width: 999px) { .formula.hw { grid-template-columns: 1fr; } .wh { padding: 0 8px; } }
+  @media (max-width: 900px) { .formula { padding: 12px; gap: 16px; } .panel { padding: 24px 16px; border-radius: 20px; } .f { font-size: 16px; } .wh { padding: 0 8px 8px; } }
 </style>

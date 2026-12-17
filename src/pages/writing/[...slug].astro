@@ -4,7 +4,6 @@ import '../../styles/prose.css';
 import { render } from 'astro:content';
 import { getEntries } from 'astro:content';
 import Base from '../../layouts/Base.astro';
-import Cover from '../../components/Cover.astro';
 import PostCard from '../../components/PostCard.astro';
 import PaperRow from '../../components/PaperRow.astro';
 import PatentCard from '../../components/PatentCard.astro';
@@ -34,7 +33,7 @@ const share = {
   x: `https://x.com/intent/post?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
   li: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
 };
-const hasCover = true; // cover image, coverVisual, or the category's default figure
+const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 ---
 <Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.unlisted || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
   <Fragment slot="head">
@@ -44,36 +43,27 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   <article id="top">
     <div class="wrap head">
       <div class="in chips">
-        <a class="chip dark" href={topicUrl(d.category)}>{categoryLabel(d.category).toUpperCase()}</a>
-        <span class="chip">{readingTime(post)} MIN READ</span>
-        <span class="chip"><time datetime={d.date.toISOString()}>{fmtMonth(d.date)}</time></span>
-        {d.doi && <a class="chip" href={`https://doi.org/${d.doi}`} target="_blank" rel="noopener">DOI {d.doi}</a>}
-        {d.draft && <span class="chip">DRAFT</span>}
+        <a class="tg" href={topicUrl(d.category)}><i></i>{categoryLabel(d.category)}</a>
+        <span class="tg dim">{readingTime(post)} min read</span>
+        <span class="tg dim"><time datetime={d.date.toISOString()}>{fmtDay(d.date)}</time></span>
+        {d.doi && <a class="tg dim" href={`https://doi.org/${d.doi}`} target="_blank" rel="noopener">DOI {d.doi}</a>}
+        {d.draft && <span class="tg dim">Draft</span>}
       </div>
-      <h1 class="in d1 h1 t">{d.title}{d.titleMuted && <> <span class="muted">{d.titleMuted}</span></>}</h1>
+      <h1 class="in d1 t">{d.title}{d.titleMuted && <> <span class="muted">{d.titleMuted}</span></>}</h1>
       {d.subtitle && <p class="in d2 sub">{d.subtitle}</p>}
       <div class="in d3 by">
         <span class="au">
-          <img src="/images/portrait-240.jpg" alt="" width="44" height="44" decoding="async" />
-          <span><span class="n">{site.name}</span><span class="mono r">{site.role}</span></span>
+          <img src="/images/portrait-240.jpg" alt="" width="40" height="40" decoding="async" />
+          <span><span class="n">{site.name}</span><span class="r">{site.role}</span></span>
         </span>
         <span class="share">
-          <a class="pill sm" href={share.x} target="_blank" rel="noopener">Share on X</a>
-          <a class="pill sm" href={share.li} target="_blank" rel="noopener">LinkedIn</a>
-          <a class="pill sm" href={url} data-copy-text={url}>Copy link</a>
-          <a class="pill sm" href="#cite">Cite</a>
+          <a class="rb" href={share.x} target="_blank" rel="noopener" title="Share on X" aria-label="Share on X">X</a>
+          <a class="rb" href={share.li} target="_blank" rel="noopener" title="Share on LinkedIn" aria-label="Share on LinkedIn">in</a>
+          <a class="rb" href={url} data-copy-text={url} title="Copy link" aria-label="Copy link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" /><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" /></svg></a>
+          <a class="rb cite" href="#cite">Cite</a>
         </span>
       </div>
     </div>
-
-    {hasCover && (
-      <div class="wrap in dcv">
-        <figure class="cf">
-          <div class="cover-box" data-big><Cover post={post} ratio="auto" class="cover" sizes="100vw" /></div>
-          {d.coverCaption && <figcaption class="mono">{d.coverCaption}</figcaption>}
-        </figure>
-      </div>
-    )}
 
     <div class="wrap body">
       <div class="agrid">
@@ -106,20 +96,6 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
   </article>
 
   <div class="wrap after">
-    <section class="rv author">
-      <img src="/images/portrait-240.jpg" alt={site.name} width="120" height="120" loading="lazy" decoding="async" />
-      <div class="ai">
-        <span class="eyebrow">Written by</span>
-        <span class="an">{site.name}</span>
-        <span class="ad">Mathematician turned founder. CEO of TheStage AI.</span>
-      </div>
-      <div class="al">
-        <a class="pill dark" href={`mailto:${site.email}`}>{site.email}</a>
-        <a class="pill soft" href={site.links.linkedin}>LinkedIn ↗</a>
-        <a class="pill soft" href={site.links.x}>X ↗</a>
-      </div>
-    </section>
-
     {next.length > 0 && (
       <section class="sec">
         <div class="rv sec-head">
@@ -130,7 +106,7 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
       </section>
     )}
 
-    <Newsletter dark />
+    <Newsletter />
   </div>
 </Base>
 
@@ -169,51 +145,53 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
 </script>
 
 <style>
+  /* Header and layout follow the handoff kit "Article v4" (Dec 17). */
   .head { padding-top: 96px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 32px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .t { max-width: 1100px; }
-  .sub { margin: 0; max-width: 680px; font-size: 22px; line-height: 1.45; color: var(--ink-2); }
-  .by { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .tg { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: #fff; font-size: 13px; color: var(--ink); white-space: nowrap; }
+  .tg.dim { color: var(--ink-2); }
+  .tg i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .t { margin: 0; max-width: 1144px; font-weight: 500; font-size: clamp(48px, 6vw, 88px); line-height: .98; letter-spacing: -0.05em; }
+  .t .muted { color: var(--muted); }
+  .sub { margin: 0; max-width: 680px; font-size: 22px; line-height: 30px; color: var(--ink-2); }
+  .by { max-width: 1144px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
   .au { display: flex; align-items: center; gap: 12px; }
-  .au img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
+  .au img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
   .au > span { display: flex; flex-direction: column; gap: 2px; }
   .n { font-size: 15px; }
-  .r { font-size: 12px; color: var(--ink-2); }
-  .share { display: flex; gap: 8px; flex-wrap: wrap; }
-  .cf { margin: 0; display: flex; flex-direction: column; gap: 12px; }
-  .cf figcaption { font-size: 12px; color: var(--ink-2); }
-  .cover-box :global(.cover) { height: 620px; border-radius: 40px; aspect-ratio: auto !important; background-color: #fff; }
-  .body { padding-top: 96px; }
-  /* Three columns: contents | text | notes (sidenotes, notation, asides float into the notes column). */
-  .agrid { --gap: 48px; --note-w: 260px; display: grid; grid-template-columns: 200px minmax(0, 680px) var(--note-w); column-gap: var(--gap); justify-content: center; }
+  .r { font-size: 13px; color: var(--muted); }
+  .share { display: flex; gap: 8px; }
+  .rb { min-width: 40px; height: 40px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: #fff; color: var(--ink); font-size: 13px; transition: transform .3s var(--ease); }
+  .rb:not(.cite) { width: 40px; padding: 0; }
+  .rb.cite { padding: 0 16px; }
+  .rb:hover { transform: translateY(-2px); }
+  .body { padding-top: 48px; }
+  /* Contents (200) | 64 | post column (880). Inside the post column: text 640, notes 208 to its right. */
+  .agrid { --gap: 32px; --note-w: 208px; display: grid; grid-template-columns: 200px minmax(0, 880px); column-gap: 64px; }
+  .prose { grid-column: 2; }
   .toc-m { display: none; }
   .refs, .tags { clear: both; }
   .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; }
   .toc .eyebrow { margin-bottom: 12px; }
-  .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--muted); transition: color .3s; }
+  .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 13px; line-height: 1.35; color: var(--muted); transition: color .3s; }
   .toc a span { flex: 0 0 16px; width: 16px; height: 1px; background: currentColor; transition: width .3s, flex-basis .3s; }
   .toc a:hover, .toc a:global(.active) { color: var(--ink); }
-  .toc a:global(.active) span { flex-basis: 28px; width: 28px; }
-  .refs { margin-top: 64px; display: flex; flex-direction: column; gap: 8px; }
+  .toc a:global(.active) span { flex-basis: 28px; width: 28px; background: var(--accent); }
+  .refs { max-width: 880px; margin-top: 64px; display: flex; flex-direction: column; gap: 8px; }
   .refs .eyebrow { margin-bottom: 8px; }
   .refs :global(.pr) { padding: 24px; }
   .refs :global(.pr .tags) { flex-basis: 100%; justify-content: flex-start; }
   .pts { display: flex; flex-wrap: wrap; gap: 16px; }
   .tags { margin-top: 32px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .after { padding-top: 120px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 96px; }
-  .author { display: flex; flex-wrap: wrap; gap: 32px; align-items: center; padding: 32px; border-radius: 40px; background: #fff; }
-  .author img { width: 120px; height: 120px; border-radius: 28px; object-fit: cover; }
-  .ai { flex: 1 1 360px; display: flex; flex-direction: column; gap: 12px; }
-  .an { font-size: 28px; letter-spacing: -0.03em; }
-  .ad { font-size: 17px; line-height: 1.5; color: var(--ink-2); }
-  .al { display: flex; gap: 8px; flex-wrap: wrap; }
+  .after { padding-top: 96px; padding-bottom: 0; display: flex; flex-direction: column; gap: 96px; }
   .kr { margin: 0; font-size: clamp(40px, 5vw, 72px); line-height: 1; letter-spacing: -0.05em; font-weight: 500; }
   .sm14 { font-size: 14px; }
   .rel { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-  @media (max-width: 1319px) {
-    .agrid { --note-w: 240px; grid-template-columns: minmax(0, 680px) var(--note-w); }
+  @media (max-width: 1199px) {
+    .agrid { grid-template-columns: minmax(0, 880px); justify-content: center; }
+    .prose { grid-column: 1; }
     .toc { display: none; }
-    .toc-m { display: block; grid-column: 1 / -1; width: 100%; max-width: calc(680px + var(--gap) + var(--note-w)); justify-self: center; margin-bottom: 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .toc-m { display: block; grid-column: 1 / -1; width: 100%; justify-self: center; margin-bottom: 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
     .toc-m summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding: 16px 0; }
     .toc-m summary::-webkit-details-marker { display: none; }
     .toc-m .n { font-size: 12px; color: var(--muted); }
@@ -228,13 +206,12 @@ const hasCover = true; // cover image, coverVisual, or the category's default fi
     .side { display: none; }
   }
   @media (max-width: 900px) {
-    .head { padding-top: 56px; gap: 24px; }
-    .sub { font-size: 19px; }
-    .cover-box :global(.cover) { height: 340px; border-radius: 28px; }
-    .body { padding-top: 56px; }
-    .after { padding-top: 72px; gap: 72px; }
-    .author { padding: 24px; border-radius: 32px; gap: 20px; }
-    .author img { width: 88px; height: 88px; border-radius: 22px; }
+    .head { padding-top: 48px; padding-bottom: 32px; gap: 24px; }
+    .t { font-size: 40px; line-height: 1.1; letter-spacing: -0.04em; }
+    .sub { font-size: 18px; line-height: 26px; }
+    .by { flex-direction: column; align-items: flex-start; }
+    .body { padding-top: 0; }
+    .after { padding-top: 72px; gap: 80px; }
     .rel { flex-direction: column; gap: 8px; }
     .rel :global(.v-small) { flex-basis: auto; }
   }
