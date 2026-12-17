@@ -88,7 +88,7 @@ def analysis(y, rate, order=10, gn=0.55, gd=0.70, tilt=0.0, pitch=0.5, hop_ms=20
     return S, H, envelope_features(a, n_fft), shape
 
 
-def _pitch(frames, rate, fmin=60.0, fmax=400.0):
+def _pitch(frames, rate, fmin=60.0, fmax=400.0, fractional=False):
     """Autocorrelation pitch of every frame at once (centre-clipped, as in
     dsp.pitch_autocorr): lag in samples and voicing strength in [0, 1]."""
     x = frames - frames.mean(1, keepdim=True)
@@ -99,7 +99,13 @@ def _pitch(frames, rate, fmin=60.0, fmax=400.0):
     lo, hi = int(rate / fmax), int(rate / fmin)
     lag = lo + torch.argmax(r[:, lo : hi + 1], 1)
     v = r.gather(1, lag[:, None])[:, 0] / r[:, 0].clamp(min=1e-12)
-    return lag.to(frames.dtype), torch.where(r[:, 0] > 0, v, 0.0)
+    v = torch.where(r[:, 0] > 0, v, 0.0)
+    if not fractional:
+        return lag.to(frames.dtype), v
+    a, b, c = (r.gather(1, (lag + d)[:, None])[:, 0] for d in (-1, 0, 1))
+    den = a - 2 * b + c
+    shift = torch.where(den.abs() > 1e-12, 0.5 * (a - c) / den, 0.0).clamp(-0.5, 0.5)
+    return lag.to(frames.dtype) + shift, v
 
 
 def agc(S, P):
@@ -191,6 +197,30 @@ def dehiss(y, rate: int, cut: float = 2000.0, depth: float = 0.6) -> torch.Tenso
     return torch.istft(S * g, n_fft, hop, n_fft, w, length=len(y))
 
 
+def harmonize(
+    y, rate: int, cut: float = 2500.0, floor_db: float = -15.0, power: float = 2.0
+) -> torch.Tensor:
+    """Codec hiss in vowels: above `cut` the coder fills bins it had no bits for with
+    flat noise, which the ear hears as "sss" under a vowel. In voiced frames this shapes
+    that region into the frame's harmonics: a comb ((1 + cos 2πfT/fs) / 2)^power at
+    the pitch period T (fractional, from the autocorrelation peak), never below
+    `floor_db`, applied in proportion to the voicing. Fricatives are unvoiced and pass
+    unchanged. 64 ms frames, so neighbouring harmonics are several bins apart."""
+    n_fft = 2 ** round(math.log2(0.064 * rate))
+    hop = n_fft // 4
+    w = dsp.hann(n_fft).to(y.device)
+    S = torch.stft(y, n_fft, hop, n_fft, w, return_complex=True)  # (bins, frames)
+    frames = torch.nn.functional.pad(y, (n_fft // 2, n_fft // 2)).unfold(0, n_fft, hop)
+    lag, v = _pitch(frames[: S.shape[1]] * w, rate, fractional=True)
+    v = ((v - 0.4) / 0.4).clamp(0, 1)  # voicing 0..1
+    f = torch.fft.rfftfreq(n_fft, 1 / rate).to(y.device)
+    comb = ((1 + torch.cos(2 * math.pi * f[:, None] * lag[None, :] / rate)) / 2) ** power
+    comb = comb.clamp(min=10 ** (floor_db / 20))
+    above = torch.sigmoid((f - cut) / 200.0)[:, None]
+    g = 1 - above * v[None, :] * (1 - comb)
+    return torch.istft(S * g, n_fft, hop, n_fft, w, length=len(y))
+
+
 def limit(y, rate: int, ceiling_db: float = -1.0, look_ms: float = 5.0) -> torch.Tensor:
     """Look-ahead peak limiter: the gain that keeps every peak under the ceiling is
     taken as the minimum over the next `look_ms`, ramped in over that time (fully
@@ -219,6 +249,7 @@ def master(
     smooth: bool = False,
     ceiling_db: float | None = None,
     dehiss_depth: float = 0.0,
+    harmonic: bool = False,
 ) -> torch.Tensor:
     """Mastering for speech: a low cut, a gentle presence lift (a high shelf from
     2 kHz), a soft compressor (RMS over 10 ms, attack 5 ms, release 60 ms) and the
@@ -226,12 +257,15 @@ def master(
     `smooth` = edge-preserving spectrogram smoothing first, `lowpass` = a very light
     2nd-order roll-off with its -3 dB point at that fraction of Nyquist, `ceiling_db`
     = a look-ahead peak limiter at the end, so loud compressed speech never
-    overloads, `dehiss_depth` = deeper valleys between harmonics above 2 kHz."""
+    overloads, `dehiss_depth` = deeper valleys between harmonics above 2 kHz,
+    `harmonic` = the noise above 2.5 kHz in vowels shaped into harmonics."""
     y = tensor(y)
     if smooth:
         y = edge_smooth(y, rate)
     if dehiss_depth:
         y = dehiss(y, rate, depth=dehiss_depth)
+    if harmonic:
+        y = harmonize(y, rate)
     n_fft = 2 ** math.ceil(math.log2(len(y) + 1))
     f = torch.fft.rfftfreq(n_fft, 1 / rate).to(y.device)
     cut = 1 / torch.sqrt(1 + (low_cut / (f + 1e-9)) ** 4)  # 2nd-order high-pass

@@ -25,6 +25,7 @@ import ladder from './data/ladder.json';
 import idea from './data/idea.json';
 import blur from './data/blur.json';
 import board from './data/board.json';
+import boardNb from './data/board_nb.json';
 import { rate, kbpsText, sizeText } from '../../../lib/bitrate';
 
 export const kb = (src, k) => kbpsText(rate(src, k));
@@ -68,13 +69,13 @@ export const au = (f) => `/audio/speech-compression/${f}`;
     'Line spectral frequencies with a 30-bit vector quantizer',
   ]}
   fresh={[
-    'Every coder on one table at shared bitrates, next to AMR and Opus',
-    'Pulses after dividing the MDCT by the envelope: the flat spectrum is a comb, and a comb transforms into a few pulses',
-    'The envelope picked by the coded frame it gives, at no extra bits',
+    'Every coder on one table at shared bitrates, with a naturalness score, next to AMR, AMR-WB and Opus',
+    'Known pieces combined in one small coder: an MDCT-domain LPC envelope, time-domain pulses chosen by analysis by synthesis, and an AMR-style post-filter',
+    'Which piece buys how much, measured one step at a time',
   ]}
 />
 
-**Listen first.** One 16 kHz clip through the coders built here and through three standard codecs, from the most bits to the fewest. Each score is the mean over four speakers.
+**Listen first.** One 16 kHz clip through the coders built here and through four standard codecs, from the most bits to the fewest. Each score is the mean over four speakers. PESQ and STOI compare with the original; DNSMOS[^dnsmos] needs no original and rates how natural the clip sounds. Opus, AMR-WB and G.722 are standards with decades of engineering behind them; ours are a few hundred lines of PyTorch. At 16 kbps our pulse coder scores 3.13 in naturalness against 3.32 for AMR-WB; at 8 kbps the gap is wider, 2.75 against 3.28.
 
 <ListeningBoard title="One clip, every codec · 16 kHz" rows={board} />
 
@@ -102,11 +103,12 @@ A second of uncompressed telephone speech is 8000 samples of 16 bits, or 128 kbp
 
 The telephone sound has two causes. The first is the narrow band: sampling at 8 kHz with nothing kept above 3.4 kHz removes the hiss of /s/ and /f/ and much of a voice's presence. The second clip below lets you hear that cut on its own. The codec adds the rest. At 1 to 2 bits per sample it cannot send the waveform, so it sends a description, and whatever the description misses comes back as buzz, roughness or hiss.
 
-<Audio src={wb.audio[0].src} label="Original, 16 kHz" meta={kb(wb.audio[0].src)} note={sz(wb.audio[0].src)} />
-<Audio src={wb.audio[1].src} label="Same clip at 8 kHz, telephone band" meta={kb(wb.audio[1].src, 128)} note={sz(wb.audio[1].src, 128)} />
-<Audio src={au('amr-nb795.wav')} label="AMR, as in a 3G call" meta={kb(au('amr-nb795.wav'), 7.95)} note={sz(au('amr-nb795.wav'), 7.95)} />
+<Audio src={au('board-orig.wav')} label="Original, 16 kHz" meta={kb(au('board-orig.wav'))} note={sz(au('board-orig.wav'))} />
+<Audio src={au('board-nb-orig.wav')} label="Same clip at 8 kHz, telephone band" meta={kb(au('board-nb-orig.wav'), 128)} note={sz(au('board-nb-orig.wav'), 128)} />
+<Audio src={au('board-nb-amr-8.wav')} label="Same clip through AMR, as in a 3G call" meta={kb(au('board-nb-amr-8.wav'), 7.95)} note={sz(au('board-nb-amr-8.wav'), 7.95)} />
+<Audio src={au('board-amrwb-12.wav')} label="Same clip through AMR-WB, as in a 4G call" meta={kb(au('board-amrwb-12.wav'), 12.65)} note={sz(au('board-amrwb-12.wav'), 12.65)} />
 
-Quality throughout is PESQ[^pesq], a model of a listening test, measured on four English sentences from LibriTTS-R[^libritts]. Its scale runs from 1 (bad) to 4.5 (no audible difference). At 16 kHz we use wideband PESQ[^pesqwb], whose scale ends at 4.64. Every player shows its bitrate, how many times smaller it is than 16-bit PCM, and the size of the clip.
+Quality throughout is PESQ[^pesq], a model of a listening test that compares the decoded clip with the original, measured on four English sentences from LibriTTS-R[^libritts]. Its scale runs from 1 (bad) to 4.5 (no audible difference). At 16 kHz we use wideband PESQ[^pesqwb], whose scale ends at 4.64. PESQ punishes any change, even one that sounds better, so the boards also show DNSMOS, which scores naturalness from the decoded clip alone. Every player shows its bitrate, how many times smaller it is than 16-bit PCM, and the size of the clip.
 
 ## How a speech codec works
 
@@ -135,11 +137,11 @@ Fig. 2 puts the pieces in order.
 
 <CodecScheme caption="Fig. 2 — The codec built in this post. Orange: what is sent. The filter and the excitation are coded; the rebuild, post-filter and mastering use only what was sent." />
 
-**What is new here.** The stages themselves are classic: linear prediction[^fant], line spectral frequencies[^lsf], the MDCT[^mdct], coding in the MDCT domain as in TCX[^tcx], and AMR-style post-filters[^postfilter]. We add three things.
+**What is known and what we add.** Every stage is known: linear prediction[^fant], line spectral frequencies[^lsf], closed-loop differential coding[^dpcm], the MDCT[^mdct], LPC-shaped coding in the MDCT domain as in TCX[^tcx], pulses chosen by analysis by synthesis as in CELP[^celp] (Opus's CELT also sends its normalised MDCT bands as pulses[^celt]), and AMR-style post-filters[^postfilter]. The three propositions below are classic results, stated in the form we use. What we add is not a new theorem but a rebuild and a measurement:
 
-1. Every coder is measured at the same bitrates, at 8 and 16 kHz, next to AMR and Opus.
-2. Dividing the MDCT spectrum by the vocal-tract envelope leaves a comb of harmonics, and the cosine transform of a comb is a few pulses. So the remainder can be sent as sparse pulses. With a post-filter, this beats coding the bins one by one at every rate we tried.
-3. The envelope is chosen by the coded frame it produces, not by the nearest codebook entry, and this costs no extra bits.
+1. Every coder runs at the same bitrates, at 8 and 16 kHz, next to AMR, AMR-WB and Opus, scored for fidelity (PESQ, STOI) and naturalness (DNSMOS).
+2. One small coder joins the known pieces: the MDCT divided by the LPC envelope, with the remainder sent as time-domain pulses (a pitch train plus single pulses), then an AMR-style post-filter. With the post-filter, pulses beat coding the bins one by one at every rate we tried.
+3. Each piece is switched on one at a time, so the gain of each is measured on its own.
 
 Every coder is written in one small PyTorch framework, `codecflow`. A codec is a chain of stages joined with `>>`. Each stage has an encoder half and a decoder half, and declares what it sends as a quantized `Param`. The decoder sees only those params, so it cannot read the input, and every bitrate is counted from what was actually sent:
 
@@ -200,7 +202,7 @@ Proposition 1 makes this exact. It uses one property of the quantizer: $|y - Q(y
 
 <Where items={{ 'Q': '$b$-bit midrise quantizer: the nearest of the $2^b$ levels $(i + \\frac12)\\Delta$, $-2^{b-1} \\le i < 2^{b-1}$', '\\hat x_n': 'what the decoder has after step $n$', '\\varepsilon_n': 'reconstruction error $x_n - \\hat x_n$' }} />
 
-<Theorem kind="Proposition" title="Closed-loop delta coding does not accumulate error">
+<Theorem kind="Proposition" title="Closed-loop delta coding does not accumulate error (classic DPCM)">
 
 Let $q_n = Q(x_n - \hat x_{n-1})$ and $\hat x_n = \hat x_{n-1} + q_n$, with $|\varepsilon_0| \le \Delta/2$. If every step of the signal satisfies
 
@@ -521,7 +523,7 @@ So $\gamma = 0$ (equal bits) keeps the noise parallel to the speech, $\gamma = 1
 <Glance kind="slope" caption="At a glance: speech envelope (black) and coding noise (orange, dashed) for three slopes γ. The noise follows the speech at γ = 0, is flat at γ = 1, and is lowest under the formants at γ = 1.6, where the valleys are filled up to the envelope." />
 
 
-**Choosing the envelope by its effect.** The decoder uses the envelope three times: to divide the bins, to give them bits, and to set the noise level in bins that get none. So the codebook entry nearest in LSF distance is not always the best one. The encoder takes the 8 nearest entries of each sub-vector, codes the whole frame with each, and keeps the entry whose coded frame is closest to the input. This is analysis by synthesis applied to the envelope, as CELP applies it to the source. Only the indices are sent, so it costs no extra bits, and it gains 0.02 PESQ at 16 kbps and 0.07 at 6 kbps.
+**Choosing the envelope by its effect.** Closed-loop selection of LPC quantizers is known from CELP coders[^closedlsf]; here it is applied to the MDCT-domain envelope. The decoder uses the envelope three times: to divide the bins, to give them bits, and to set the noise level in bins that get none. So the codebook entry nearest in LSF distance is not always the best one. The encoder takes the 8 nearest entries of each sub-vector, codes the whole frame with each, and keeps the entry whose coded frame is closest to the input.  Only the indices are sent, so it costs no extra bits, and it gains 0.02 PESQ at 16 kbps and 0.07 at 6 kbps.
 
 <CodecPipeline family="Both · MDCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 13 — The LPC envelope applied in the MDCT domain, 16 kbps. Bits per bin follow the envelope and are not sent." />
 
@@ -557,7 +559,7 @@ The first factor is the envelope, flattened twice by different amounts. Its rati
   </tbody>
 </table>
 
-A last stage of mastering, the same treatment a voice recording gets, makes the output sound closer to a studio voice. It applies a low cut, a compressor, a very light low-pass and a peak limiter. It also pushes down the noise between harmonics above 2 kHz in voiced frames, which is the grainy part of coding noise. Mastering lowers PESQ by about 0.15, because PESQ penalises any change of timbre, so judge it by ear. We also tried learning a small correction inside the post-filter (a 32 × 32 matrix on each frame's envelope, shared by all speech): it gained at most 0.04 PESQ, so the classic filter stays.
+A last stage of mastering, the same treatment a voice recording gets, makes the output sound closer to a studio voice. It applies a low cut, a compressor, a very light low-pass and a peak limiter. It also pushes down the noise between harmonics above 2 kHz in voiced frames, the grainy part of coding noise. In vowels it shapes the flat noise fill above 2.5 kHz into the frame's harmonics with a comb at the pitch, which removes the "sss" hiss under vowels while leaving real fricatives, which are unvoiced, untouched. Mastering lowers PESQ by about 0.15, because PESQ penalises any change of timbre, so judge it by ear. We also tried learning a small correction inside the post-filter (a 32 × 32 matrix on each frame's envelope, shared by all speech): it gained at most 0.04 PESQ, so the classic filter stays.
 
 <Audio src={au('pulses-nb8-raw.wav')} label="Pulses, no post-processing" meta={kb(au('pulses-nb8-raw.wav'), 8)} note={sz(au('pulses-nb8-raw.wav'), 8)} />
 <Audio src={au('pulses-nb8-post.wav')} label="Pulses + post-filter" meta={kb(au('pulses-nb8-post.wav'), 8)} note={sz(au('pulses-nb8-post.wav'), 8)} />
@@ -596,10 +598,9 @@ The MDCT is worth more than the choice of envelope: it adds 0.7 to 1.3 PESQ. In 
 
 The second is how bits move between frames. So far every frame gets the same bits, though a pause needs fewer than an onset. If each frame picks its option $o_t$ to minimise $D_t(o) + \lambda R_t(o)$ for one shared price $\lambda$ per bit, no other split of the same total bits has a lower total distortion[^shoham]. With $\lambda$ found by bisection, this lifts 12 kbps from 3.33 to 3.43.
 
-<Audio src={coders.dct_lpc.audio[0].src} label="Original, 8 kHz" meta={kb(coders.dct_lpc.audio[0].src)} note={sz(coders.dct_lpc.audio[0].src)} />
-<Audio src={coders.dct_lpc.audio[1].src} label="MDCT-domain LPC" meta={kb(coders.dct_lpc.audio[1].src, 24)} note={sz(coders.dct_lpc.audio[1].src, 24)} />
-<Audio src={au('pulses-nb12-post.wav')} label="Pulses + post-filter" meta={kb(au('pulses-nb12-post.wav'), 12)} note={sz(au('pulses-nb12-post.wav'), 12)} />
-<Audio src={au('amr-nb122.wav')} label="AMR 12.2 kbps" meta={kb(au('amr-nb122.wav'), 12.2)} note={sz(au('amr-nb122.wav'), 12.2)} />
+Our low rates next to AMR and Opus on one 8 kHz clip, with the post-filter and mastering:
+
+<ListeningBoard narrow title="One clip, low bitrates · 8 kHz" rows={boardNb} />
 
 **16 kHz.** Calls and voice messages today keep the band up to 8 kHz. Frames are still 20 ms, now 320 samples. One gain per frame is not enough here, so the MDCT-LPC coder sends 16 band gains (80 bits) on top of the 30 filter bits. The listening board at the top has every codec; the summary in wideband PESQ:
 
@@ -615,8 +616,7 @@ The second is how bits move between frames. So far every frame gets the same bit
   </tbody>
 </table>
 
-<Audio src={au('pulses-wb16-master.wav')} label="Pulses + post-filter + mastering, 16 kHz" meta={kb(au('pulses-wb16-master.wav'), 16)} note={sz(au('pulses-wb16-master.wav'), 16)} />
-<Audio src={au('amr-wb1585.wav')} label="AMR-WB 15.85 kbps" meta={kb(au('amr-wb1585.wav'), 15.85)} note={sz(au('amr-wb1585.wav'), 15.85)} />
+The board at the top plays all of them on one clip, our 16, 12 and 8 kbps included.
 
 The classic chain stops here. At 8 kHz, MDCT-domain coding at 24 kbps reaches what AMR does at 12.2. Below that the standards win, because they code the source every 5 ms with a pitch predictor and an algebraic codebook, and a 20 ms transform frame has neither. All numbers are PESQ on a handful of clean sentences: it ranks coders well, but it is no substitute for a listening test.
 
@@ -652,6 +652,11 @@ Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree
 [^mlt]: H. S. Malvar, [Lapped transforms for efficient transform/subband coding](https://doi.org/10.1109/29.56057), IEEE TASSP 1990.
 [^tcx]: R. Lefebvre, R. Salami, C. Laflamme, J.-P. Adoul, High quality coding of wideband audio signals using transform coded excitation (TCX), ICASSP 1994; 3GPP TS 26.290 (AMR-WB+).
 [^shoham]: H. Everett, Generalized Lagrange multiplier method for solving problems of optimum allocation of resources, Operations Research 11(3), 1963; Y. Shoham, A. Gersho, Efficient bit allocation for an arbitrary set of quantizers, IEEE TASSP 36(9), 1988.
+[^dnsmos]: C. K. A. Reddy, V. Gopal, R. Cutler, [DNSMOS P.835: a non-intrusive perceptual objective speech quality metric to evaluate noise suppressors](https://arxiv.org/abs/2110.01763), ICASSP 2022. We report the overall score OVRL, 1 to 5.
+[^dpcm]: N. S. Jayant, P. Noll, *Digital Coding of Waveforms*, Prentice-Hall 1984, ch. 6 (DPCM: quantizing against the decoder's own prediction keeps the error at the quantizer's granular error, without accumulation).
+[^celp]: M. R. Schroeder, B. S. Atal, Code-excited linear prediction (CELP): high-quality speech at very low bit rates, ICASSP 1985; R. Salami et al., Design and description of CS-ACELP, IEEE Trans. Speech Audio Process. 6(2), 1998 (algebraic pulse codebooks).
+[^celt]: J.-M. Valin, K. Vos, T. Terriberry, [Definition of the Opus audio codec](https://www.rfc-editor.org/rfc/rfc6716), RFC 6716, 2012 (CELT: pyramid vector quantization of normalised MDCT bands).
+[^closedlsf]: For example, US patent 8,473,284: selecting the LPC quantizer by the characteristics of the synthesized voice.
 [^pesqwb]: ITU-T Recommendation P.862.2, *Wideband extension to Recommendation P.862 for the assessment of wideband telephone networks and speech codecs*, 2007.
 [^postfilter]: J.-H. Chen, A. Gersho, [Adaptive postfiltering for quality enhancement of coded speech](https://doi.org/10.1109/89.365380), IEEE Trans. Speech Audio Process. 3(1), 1995; 3GPP TS 26.090 (AMR).
 [^antisparse]: R. Hagen, E. Ekudden, B. Johansson, W. B. Kleijn, Removal of sparse-excitation artifacts in CELP, ICASSP 1998.

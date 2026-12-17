@@ -1,15 +1,16 @@
 ---
 /**
  * Listening board: one clip through many codecs, one playing at a time, with the bitrate,
- * the size against 16-bit PCM and the quality scores of every row.
+ * the size against 16-bit PCM and the quality scores of every row (PESQ, STOI, DNSMOS).
  *   <ListeningBoard rows={[{ label, note, src, kbps|null, pesq?, stoi?, ref? }]} />
  * kbps null = the original. Sizes come from the WAV header (src/lib/bitrate.ts).
  */
 import { rate } from '../../lib/bitrate';
-interface Row { label: string; note?: string; src: string; kbps: number | null; pesq?: number; stoi?: number; ref?: boolean }
-interface Props { rows: Row[]; title?: string }
-const { rows, title } = Astro.props;
-const num = (v: number) => (v >= 10 ? String(Math.round(v)) : v.toFixed(1));
+interface Row { label: string; note?: string; src: string; kbps: number | null; pesq?: number; stoi?: number; dnsmos?: number; ref?: boolean }
+interface Props { rows: Row[]; title?: string; narrow?: boolean }
+const { rows, title, narrow = false } = Astro.props;
+const num = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(v >= 10 ? 1 : 2).replace(/0$/, ''));
+const pesq = narrow ? 'PESQ' : 'PESQ-WB';
 const items = rows.map((r) => {
   const f = rate(r.src, r.kbps);
   return { ...r, kb: `${num(f.kbps)}`, ratio: f.original ? '1×' : `${num(f.ratio)}×`, size: `${Math.round(f.kb)} KB` };
@@ -18,7 +19,7 @@ const items = rows.map((r) => {
 <div class="rv ladder board">
   {title && <p class="mono lt">{title}</p>}
   <div class="head mono" aria-hidden="true">
-    <span></span><span>Codec</span><span>kbps</span><span>Smaller</span><span>Size</span><span>PESQ-WB ↑</span><span>STOI ↑</span>
+    <span></span><span>Codec</span><span>kbps</span><span>Smaller</span><span>Size</span><span>{pesq} ↑</span><span>STOI ↑</span><span>DNSMOS ↑</span>
   </div>
   <ul>
     {items.map((it) => (
@@ -30,16 +31,18 @@ const items = rows.map((r) => {
         <span class="m kbps"><i class="mono">kbps</i>{it.kb}</span>
         <span class="m"><i class="mono">smaller</i>{it.ratio}</span>
         <span class="m"><i class="mono">size</i>{it.size}</span>
-        <span class="m q"><i class="mono">PESQ-WB</i>{it.pesq != null ? it.pesq.toFixed(2) : '–'}</span>
+        <span class="m q"><i class="mono">{pesq}</i>{it.pesq != null ? it.pesq.toFixed(2) : '–'}</span>
         <span class="m q"><i class="mono">STOI</i>{it.stoi != null ? it.stoi.toFixed(2) : '–'}</span>
+        <span class="m q"><i class="mono">DNSMOS</i>{it.dnsmos != null ? it.dnsmos.toFixed(2) : '–'}</span>
         <span class="bar"><span class="fill" /></span>
       </li>
     ))}
   </ul>
   <p class="key">
-    <span><b>PESQ-WB</b> predicts a listener's score from 1 to 4.64: higher is better.</span>
+    <span><b>{pesq}</b> predicts a listener's score from 1 to {narrow ? '4.5' : '4.64'}: higher is better.</span>
     <span><b>STOI</b> is intelligibility from 0 to 1: higher is better.</span>
-    <span><b>kbps</b> and <b>size</b>: lower is better. <b>Smaller</b> is the size against 16-bit PCM (256 kbps).</span>
+    <span><b>DNSMOS</b> rates how natural the clip sounds, from 1 to 5, without looking at the original: higher is better.</span>
+    <span><b>kbps</b> and <b>size</b>: lower is better. <b>Smaller</b> is the size against 16-bit PCM ({narrow ? 128 : 256} kbps).</span>
   </p>
 </div>
 <script>
@@ -49,7 +52,7 @@ const items = rows.map((r) => {
 <style>
   .board { margin: 32px 0; padding: 12px; border-radius: 24px; background: var(--card); }
   .lt { margin: 8px 12px 4px; font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
-  .head, li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 52px 52px 64px 44px; align-items: center; column-gap: 10px; }
+  .head, li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 52px 52px 64px 44px 60px; align-items: center; column-gap: 10px; }
   .head { padding: 6px 12px; font-size: 11px; color: var(--ink-2); }
   .head span:nth-child(n + 3) { text-align: right; }
   ul { list-style: none; margin: 0; padding: 0; }
@@ -76,7 +79,7 @@ const items = rows.map((r) => {
   @media (max-width: 600px) {
     .board { margin: 24px calc(-1 * var(--pad) + 8px); }
     .head { display: none; }
-    li { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 8px; column-gap: 6px; }
+    li { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 8px; column-gap: 4px; }
     .txt { grid-column: 2 / -1; }
     .m { grid-row: 2; text-align: left; font-size: 13px; }
     .m i { display: block; font-size: 10px; color: var(--ink-2); text-transform: none; }

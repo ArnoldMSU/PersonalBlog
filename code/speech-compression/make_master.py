@@ -1,7 +1,8 @@
 """Mastering for the pulse coder after the learned AMR-style post. v1: low cut,
 presence lift, compressor, level. v2 adds edge-preserving spectrogram smoothing, a
 very light low-pass and a look-ahead peak limiter at -1 dBFS. v3 drops the presence
-lift and deepens the valleys between harmonics above 2 kHz (codec grain).
+lift and deepens the valleys between harmonics above 2 kHz (codec grain). v4 also
+shapes the noise fill above 2.5 kHz in vowels into harmonics (the "sss" hiss).
 
 Every clip is written at the same loudness (-23 dBFS RMS), so versions are compared
 by sound, not by level. Writes data/master.json and, with --clips DIR, the demo clip
@@ -30,6 +31,15 @@ VERSIONS = {
     # v3: no presence lift (it raised the noisy 2-5 kHz harmonics), deeper valleys
     "master-v3": dict(
         smooth=True, lowpass=0.9, ceiling_db=-1.0, presence_db=0.0, dehiss_depth=1.0
+    ),
+    # v4: v3, and the flat noise above 2.5 kHz in vowels shaped into harmonics (hiss)
+    "master-v4": dict(
+        smooth=True,
+        lowpass=0.9,
+        ceiling_db=-1.0,
+        presence_db=0.0,
+        dehiss_depth=1.0,
+        harmonic=True,
     ),
 }
 LEVEL_DB = -23.0
