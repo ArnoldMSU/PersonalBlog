@@ -2,14 +2,29 @@
 import type { Post } from '../lib/content';
 import { splitFeatured } from '../lib/content';
 import PostCard from './PostCard.astro';
+import { site } from '../site.config';
 interface Props { posts: Post[]; limit?: number; featured?: boolean }
 const { posts, limit, featured = true } = Astro.props;
 const [first, rest] = featured ? splitFeatured(posts) : [undefined, posts];
 const shown = limit ? rest.slice(0, limit) : rest;
 // One post: a single wide card. Two or more: featured card plus tiles.
 const solo = posts.length === 1;
+const up = site.upcoming;
 ---
-{posts.length === 0 ? (
+{posts.length === 0 && up ? (
+  <a class="rv card tease" href="#subscribe">
+    <span class="cv"><img src={up.cover} alt={up.coverAlt} loading="lazy" decoding="async" /></span>
+    <span class="body">
+      <span class="eyebrow">Coming soon · {up.category}</span>
+      <span class="title">{up.title}{up.titleMuted && <> <span class="muted">{up.titleMuted}</span></>}</span>
+      <span class="ex">{up.excerpt}</span>
+      <span class="meta">
+        <span class="mono">The first write-up</span>
+        <span class="pill dark go">Get it by email <span aria-hidden="true">→</span></span>
+      </span>
+    </span>
+  </a>
+) : posts.length === 0 ? (
   <a class="rv soon" href="#subscribe">
     <span class="eyebrow">Coming soon</span>
     <span class="t">The first write-up is on its way <span class="muted">— subscribe to get it</span></span>
@@ -23,6 +38,21 @@ const solo = posts.length === 1;
 )}
 <style>
   .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .tease { display: flex; gap: 0; padding: 16px; border-radius: 32px; background: #fff; }
+  .tease .cv { flex: 0 0 58%; aspect-ratio: 16 / 10; border-radius: 24px; overflow: hidden; background: #fff; display: flex; align-items: center; justify-content: center; }
+  .tease .cv img { width: 100%; height: 100%; object-fit: contain; }
+  .tease .body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 20px; padding: 32px 40px; }
+  .tease .title { font-size: clamp(32px, 3.2vw, 48px); line-height: 1.05; letter-spacing: -0.04em; }
+  .tease .ex { font-size: 17px; line-height: 1.5; color: var(--ink-2); }
+  .tease .meta { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
+  .tease .meta .mono { font-size: 12px; color: var(--muted); text-transform: uppercase; }
+  @media (max-width: 900px) {
+    .tease { flex-direction: column; gap: 24px; padding: 12px 12px 24px; border-radius: 28px; }
+    .tease .cv { flex: none; width: 100%; border-radius: 18px; }
+    .tease .body { padding: 0 8px; gap: 12px; }
+    .tease .title { font-size: 28px; line-height: 1.08; }
+    .tease .ex { font-size: 16px; }
+  }
   .soon { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; padding: 48px; border-radius: 40px; background: #fff; }
   .soon .t { font-size: clamp(28px, 3vw, 44px); line-height: 1.08; letter-spacing: -0.04em; max-width: 760px; }
   .soon .go { font-size: 14px; }
