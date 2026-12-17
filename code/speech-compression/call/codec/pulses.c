@@ -22,11 +22,12 @@
 
 #include "bits.h"
 #include "codec.h"
+#include "envelope.h"
 #include "fft.h"
 #include "lpc.h"
 #include "tables.h"
 
-#define ORDER 10
+#define ORDER ENV_ORDER
 #define GAIN_BITS 6
 #define AMP_BITS 3
 #define TOP_TRAINS 16
@@ -40,8 +41,7 @@ typedef struct {
     DCT4 *dct;                     /* the MDCT runs as a fold and a DCT-IV */
     FFT *fft_n;                    /* N points, for the norms of B's columns */
     double gain[1 << GAIN_BITS], log_gain[1 << GAIN_BITS];
-    double lag_window[ORDER + 1];
-    const float *books[3];
+    Envelope env;
     Binomials binom;
     /* streams */
     double *prev_in, *overlap, *last_X;
@@ -50,8 +50,6 @@ typedef struct {
     double *t_score;
     int *t_index;
 } Pulses;
-
-static const int BOOK_SIZES[3] = {3, 3, 4};
 
 /* -------------------------------------------------------------------------------------
  * Small helpers
@@ -149,59 +147,6 @@ static void least_squares_add(LeastSquares *ls, const double *atoms, int N, cons
         double v = amp[r];
         for (int t = r + 1; t < ls->m; t++) v -= ls->L[t * m + r] * amp[t];
         amp[r] = v / ls->L[r * m + r];
-    }
-}
-
-/* -------------------------------------------------------------------------------------
- * Envelope: LPC -> LSF split VQ -> E_k
- * ------------------------------------------------------------------------------------- */
-static void lsf_encode(const Pulses *s, const double *k, int *idx) {
-    double kc[ORDER], a[ORDER], w[ORDER];
-    for (int i = 0; i < ORDER; i++) kc[i] = k[i] < -0.9999 ? -0.9999 : (k[i] > 0.9999 ? 0.9999 : k[i]);
-    lpc_k_to_a(kc, ORDER, a);
-    lpc_a_to_lsf(a, ORDER, w);
-
-    for (int part = 0, off = 0; part < 3; off += BOOK_SIZES[part++]) {
-        int dim = BOOK_SIZES[part], best = 0;
-        double best_d = INFINITY;
-        for (int e = 0; e < 1024; e++) {
-            const float *c = s->books[part] + e * dim;
-            double d = 0;
-            for (int j = 0; j < dim; j++) d += (w[off + j] - c[j]) * (w[off + j] - c[j]);
-            if (d < best_d) best_d = d, best = e;
-        }
-        idx[part] = best;
-    }
-}
-
-static int cmp_double(const void *x, const void *y) {
-    double a = *(const double *)x, b = *(const double *)y;
-    return (a > b) - (a < b);
-}
-
-/* Decoded predictor: the chosen entries, sorted and kept 0.01 rad apart. */
-static void lsf_decode(const Pulses *s, const int *idx, double *a) {
-    const double gap = 0.01;
-    double w[ORDER], k[ORDER];
-    for (int part = 0, off = 0; part < 3; off += BOOK_SIZES[part++])
-        for (int j = 0; j < BOOK_SIZES[part]; j++)
-            w[off + j] = s->books[part][idx[part] * BOOK_SIZES[part] + j];
-    qsort(w, ORDER, sizeof *w, cmp_double);
-    if (w[0] < gap) w[0] = gap;
-    for (int i = 1; i < ORDER; i++)
-        if (w[i] < w[i - 1] + gap) w[i] = w[i - 1] + gap;
-    for (int i = 0; i < ORDER; i++)
-        if (w[i] > M_PI - gap) w[i] = M_PI - gap;
-    lpc_lsf_to_a(w, ORDER, a);
-    lpc_a_to_k(a, ORDER, k); /* as codecflow: the decoder sends k on to the envelope */
-    lpc_k_to_a(k, ORDER, a);
-}
-
-static void envelope(const Pulses *s, const double *a, double *E) {
-    for (int k = 0; k < s->N; k++) {
-        double w = M_PI * (k + 0.5) / s->N, re = 1, im = 0;
-        for (int l = 1; l <= ORDER; l++) re -= a[l - 1] * cos(w * l), im += a[l - 1] * sin(w * l);
-        E[k] = 1 / sqrt(re * re + im * im);
     }
 }
 
@@ -313,19 +258,16 @@ static void pursuit(Pulses *s, Frame *f, double *amp) {
 
 static void encode_frame(Pulses *s, Frame *f) {
     int N = s->N, P = s->P;
-    double r[ORDER + 1], k[ORDER], a[ORDER], amp[MAX_PULSES + 1];
+    double k[ORDER], a[ORDER], amp[MAX_PULSES + 1];
 
     /* MDCT and LPC of the windowed 2N samples */
     for (int n = 0; n < P; n++) s->y[n] = s->raw[n] * s->win[n];
-    lpc_autocorr(s->y, P, ORDER, r);
-    r[0] = r[0] * 1.0001 + 1e-9;
-    for (int l = 0; l <= ORDER; l++) r[l] *= s->lag_window[l];
-    lpc_levinson(r, ORDER, NULL, k);
+    envelope_analyze(&s->env, s->y, k);
     basis(s, s->raw, s->X);
 
-    lsf_encode(s, k, f->lsf);
-    lsf_decode(s, f->lsf, a); /* the encoder works with the decoder's envelope */
-    envelope(s, a, s->E);
+    envelope_encode(&s->env, k, f->lsf);
+    envelope_decode(&s->env, f->lsf, a); /* the encoder works with the decoder's envelope */
+    envelope_curve(&s->env, a, s->E);
 
     /* gain of the flat spectrum, perceptual weight */
     double u2 = 0, wsum = 0;
@@ -409,8 +351,8 @@ static int pulses_encode(Codec *c, const float *pcm, uint8_t *out) {
 /* X of a decoded frame. */
 static void synthesize(Pulses *s, const Frame *f, double *X) {
     double a[ORDER];
-    lsf_decode(s, f->lsf, a);
-    envelope(s, a, s->E);
+    envelope_decode(&s->env, f->lsf, a);
+    envelope_curve(&s->env, a, s->E);
     memset(s->p, 0, sizeof(double) * s->P);
     for (int n = f->phase; n < s->P; n += f->T) s->p[n] += amp_level(f->train_amp);
     for (int i = 0; i < s->K; i++) s->p[f->pos[i]] += amp_level(f->amp[i]);
@@ -467,8 +409,7 @@ Codec *pulses_create(int rate, int bps) {
     s->N = N, s->P = P;
     s->t_min = 40, s->t_bits = 8;
     s->phase_bits = ceil_log2(s->t_min + (1 << s->t_bits));
-    s->books[0] = LSF_WB_0, s->books[1] = LSF_WB_1, s->books[2] = LSF_WB_2;
-    lpc_gaussian_lag_window(ORDER, rate, 60.0, s->lag_window);
+    envelope_init(&s->env, N, rate);
 
     int n_gain = 1 << GAIN_BITS; /* log-uniform on [1e-5, 100], as torch.linspace */
     double lo = log(1e-5), hi = log(100.0), step = (hi - lo) / (n_gain - 1);
@@ -484,7 +425,7 @@ Codec *pulses_create(int rate, int bps) {
 
     int k_cap = P / 2 < MAX_PULSES ? P / 2 : MAX_PULSES;
     binomials_init(&s->binom, P, k_cap);
-    int side = 30 + GAIN_BITS;
+    int side = ENV_BITS + GAIN_BITS;
     int free_bits = (int)((long)bps * N / rate) - side;
     int K = 0;
     while (K < k_cap && pulse_bits(s, K + 1) <= free_bits) K++;
@@ -513,7 +454,7 @@ Codec *pulses_create(int rate, int bps) {
     Codec *c = &s->base;
     c->kind = CODEC_PULSES, c->rate = rate, c->bps = bps;
     c->frame = N, c->delay = N;
-    c->max_bytes = (30 + GAIN_BITS + pulse_bits(s, K) + 7) / 8;
+    c->max_bytes = (ENV_BITS + GAIN_BITS + pulse_bits(s, K) + 7) / 8;
     c->encode = pulses_encode, c->decode = pulses_decode, c->destroy = pulses_destroy;
     return c;
 }

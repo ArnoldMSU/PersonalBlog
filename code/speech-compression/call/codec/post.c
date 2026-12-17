@@ -475,6 +475,7 @@ Post *post_create(int rate, int flags, int block) {
     f->stft.user = f, f->stft.change = filter_change;
     f->rate = rate, f->order = wb ? 16 : 10;
     f->mix = wb ? POST_WB_MIX : POST_NB_MIX, f->eq = wb ? POST_WB_EQ : POST_NB_EQ;
+    if (wb && (flags & POST_BINS)) f->mix = POST_WB_BINS_MIX, f->eq = POST_WB_BINS_EQ;
     f->disp = wb ? POST_WB_DISPERSION : POST_NB_DISPERSION;
     double e = 0;
     for (int k = 0; k < 32; k++) e += (double)f->disp[k] * f->disp[k];

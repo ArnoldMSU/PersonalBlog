@@ -11,15 +11,31 @@ is dropped, as in RTP). A small Cloudflare Worker with one Durable Object per ro
 the WebRTC offer, answer and ICE candidates; the audio itself never touches a server.
 
 ```
-mic → capture worklet → codec worker: resample to 16 kHz, encode ─┐
-                                                                  │ data channel, peer to peer
-speakers ← playback worklet (jitter buffer) ← codec worker: decode,┘
-           post-filter + mastering, resample
+mic ──────┐                 codec worker: resample to 16 kHz, echo canceller
+          ├─ audio worklet ─►  (reference = what the speakers played), noise ─────┐
+speakers ◄┘  (one node)        suppression, encode                               │ data channel,
+             jitter buffer ◄── codec worker: decode, post-filter + mastering, ◄───┘ peer to peer
+                               resample
 ```
+
+The microphone is cleaned before the codec sees it. One audio worklet node both plays the
+decoded speech and records the microphone, so every block of microphone samples comes
+with exactly what the speakers played at the same time. The echo canceller (speexdsp's
+MDF adaptive filter, 300 ms tail) learns the path from speakers to microphone and
+subtracts it; its preprocessor then removes what is left of the echo and steady noise.
+The browser's own echo cancellation is switched off in this mode; it can be picked
+instead on the page.
+
+The page has a diagnostics panel: each side sends its numbers (device, sample rates,
+codec, encode time, loss, jitter, dropouts) over a second data channel, so both sides
+see both directions.
 
 | Path | What it is |
 |---|---|
+| `codec/bins.c` | MDCT-domain LPC, bins with ear-shaped bits and μ-law steps, 8/12/16 kbps (`DCTLPC` with `compand`, `bark`, `mask`); the default |
 | `codec/pulses.c` | MDCT-domain LPC with sparse pulses, 8/12/16 kbps (`PulseLPC`) |
+| `codec/envelope.c` | the LPC envelope both MDCT-LPC coders send (LSF split VQ) |
+| `codec/aec.c` | echo canceller and noise suppression in front of the encoder (speexdsp) |
 | `codec/wax.c` | WAX: wavelet bands with adaptive bits, 48 kbps (`Wavelet` + `AdaptiveDelta`) |
 | `codec/mulaw.c` | μ-law PCM, 8 bits per sample (`MuLaw`) |
 | `codec/opus.c` | libopus, the reference |
@@ -31,33 +47,57 @@ speakers ← playback worklet (jitter buffer) ← codec worker: decode,┘
 | `signaling/worker.ts` | the Cloudflare Worker: `/call/ws` (signaling) and `/call/ice` (STUN/TURN) |
 | `tools/parity.py` | C against PyTorch on the write-up's clips |
 | `tools/wasm_check.mjs` | WebAssembly against the native build |
+| `tools/aec_check.py` | the echo canceller on a simulated call |
 
 The page itself is `src/pages/call.astro`; `npm run build` copies `web/` to `/call/`.
 
 ## Build
 
 ```bash
-./build.sh                 # build/codec_cli (native) and web/codecs.wasm (needs emcc)
+./build.sh   # build/codec_cli, build/aec_cli (native) and web/codecs.wasm (needs emcc)
 ```
 
 ## Same numbers as the PyTorch code
 
 ```bash
 python tools/parity.py ..                      # needs codecflow importable
-node tools/wasm_check.mjs clip.f32 3 12000     # 1 μ-law, 2 WAX, 3 MDCT-LPC, 4 Opus
+node tools/wasm_check.mjs clip.f32 5 12000     # 1 μ-law, 2 WAX, 3 pulses, 4 Opus, 5 bins
 ```
 
 On the four clips of the write-up, the C codecs give the PyTorch output to float32
-rounding (SNR 152 dB) for μ-law, MDCT-LPC at 8, 12 and 16 kbps, and WAX (WAX away from the
-clip's first and last few milliseconds, with the noise in empty bands switched off: the
-C code draws its own noise). The WebAssembly build gives the native build's output bit
-for bit. The streaming post-filter matches `postprocess` to 102 dB. Mastering works on
+rounding (SNR 152 dB) for μ-law, both MDCT-LPC coders at 8, 12 and 16 kbps, and WAX (WAX
+away from the clip's first and last few milliseconds). WAX and the bins coder fill empty
+bands with noise, which the C code draws from its own generator, so they are compared
+with that noise off. The WebAssembly build gives the native build's output bit for bit
+(the bins coder at 12 kbps to 5·10⁻¹⁰: the two builds' `exp` and `log` differ in the last
+bit). The streaming post-filter matches `postprocess` to 102 dB. Mastering works on
 running levels instead of the whole clip's RMS, so it is close but not equal: PESQ 2.084
 against 2.091 offline at 12 kbps.
 
-The MDCT-LPC encoder takes about 1.3 ms per 20 ms frame in WebAssembly on a laptop CPU;
-the MDCT runs as a fold and a DCT-IV through a mixed-radix FFT, and each pulse adds one
+The pulses encoder takes about 1.3 ms per 20 ms frame in WebAssembly on a laptop CPU, the
+bins encoder 0.6 ms. The MDCT runs as a fold and a DCT-IV through a mixed-radix FFT, and each pulse adds one
 row to a Cholesky factor instead of a new least-squares solve.
+
+With the post-filter, PESQ-WB of the C decoder on the four clips (en-female, en-male,
+en-female-2, en-male-2):
+
+| kbps | bins | pulses |
+|---|---|---|
+| 8 | 1.49, 2.61, 2.04, 2.42 | 1.94, 2.35, 1.98, 2.03 |
+| 12 | 2.58, 3.01, 2.50, 3.04 | 2.37, 2.89, 2.42, 2.55 |
+| 16 | 3.06, 3.33, 2.87, 3.30 | 2.76, 3.35, 2.69, 2.90 |
+
+## Echo
+
+```bash
+python tools/aec_check.py ../data/clips          # needs build/aec_cli
+```
+
+A simulated call (the far end talks, the near end answers, twice; 60 ms device delay,
+250 ms room): the canceller takes the echo 9 dB down in the first turn, while it is still
+learning the room, and 23 dB down in the second. The near talker comes through as well
+as with noise suppression alone (PESQ-WB 2.66 and 2.42 against 1.70 and 1.58 for the raw
+microphone, which has a little noise added). It costs about 0.1 ms per 10 ms.
 
 ## Delay
 

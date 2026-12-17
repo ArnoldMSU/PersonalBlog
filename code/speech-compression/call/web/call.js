@@ -10,9 +10,12 @@
 // the answer and the ICE candidates of the room in the page's address.
 
 const CODECS = [
-  { id: 'pulses-8', kind: 'pulses', bps: 8000, name: 'MDCT-LPC', group: 'ours' },
-  { id: 'pulses-12', kind: 'pulses', bps: 12000, name: 'MDCT-LPC', group: 'ours' },
-  { id: 'pulses-16', kind: 'pulses', bps: 16000, name: 'MDCT-LPC', group: 'ours' },
+  { id: 'bins-8', kind: 'bins', bps: 8000, name: 'MDCT-LPC', group: 'ours' },
+  { id: 'bins-12', kind: 'bins', bps: 12000, name: 'MDCT-LPC', group: 'ours' },
+  { id: 'bins-16', kind: 'bins', bps: 16000, name: 'MDCT-LPC', group: 'ours' },
+  { id: 'pulses-8', kind: 'pulses', bps: 8000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses-12', kind: 'pulses', bps: 12000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses-16', kind: 'pulses', bps: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
   { id: 'wax-48', kind: 'wax', bps: 48000, name: 'WAX', group: 'ours' },
   { id: 'mulaw', kind: 'mulaw', bps: 128000, name: 'μ-law PCM', group: 'ours' },
   { id: 'opus-8', kind: 'opus', bps: 8000, name: 'Opus', group: 'ref' },
@@ -20,29 +23,58 @@ const CODECS = [
   { id: 'opus-16', kind: 'opus', bps: 16000, name: 'Opus', group: 'ref' },
   { id: 'opus-24', kind: 'opus', bps: 24000, name: 'Opus', group: 'ref' },
 ];
-const KIND_NAMES = { 1: 'μ-law PCM', 2: 'WAX', 3: 'MDCT-LPC', 4: 'Opus' };
+const KIND_NAMES = { 1: 'μ-law PCM', 2: 'WAX', 3: 'MDCT-LPC pulses', 4: 'Opus', 5: 'MDCT-LPC' };
 const PCM_KBPS = 256; // 16 kHz x 16 bits
 const BASE = '/call/';
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  room: '', codec: CODECS[1], ws: null, pc: null, dc: null, worker: null, ctx: null,
-  started: false, loopback: false, rtt: 0, echoCancel: true, speaker: null,
+  // default codec: MDCT-LPC (ear-shaped bins) at 12 kbps
+  room: '', codec: CODECS[1], ws: null, pc: null, dc: null, info: null, worker: null, ctx: null,
+  started: false, loopback: false, rtt: 0, clean: 'ours', speaker: null, source: null,
+  mine: {}, theirs: null, // diagnostics of this side and the other side
 };
+
+// How the microphone is cleaned before the codec (see codec/aec.h):
+//   ours:       our echo canceller (reference: exactly what our speakers play), then noise
+//               suppression; the browser's own processing is off
+//   headphones: no echo to cancel; noise suppression only
+//   browser:    the browser's echo canceller, noise suppression and gain control
+const CLEAN_ECHO = 1, CLEAN_NOISE = 2, CLEAN_LEVEL = 4;
+// (CLEAN_LEVEL, speexdsp's gain control, is left off: it lifts leftover echo in pauses, and the
+// receiver's mastering already evens out the level)
+const CLEAN_FLAGS = { ours: CLEAN_ECHO | CLEAN_NOISE, headphones: CLEAN_NOISE, browser: 0 };
 
 // --------------------------------------------------------------------------------------
 // Room and link
 // --------------------------------------------------------------------------------------
-function roomFromUrl() {
+function newRoomName() {
+  const words = crypto.getRandomValues(new Uint32Array(2));
+  return Array.from(words, (v) => v.toString(36)).join('-').slice(0, 13);
+}
+
+function setRoom(room, push) {
   const url = new URL(location.href);
-  let room = url.searchParams.get('room');
-  if (!room || !/^[a-z0-9-]{4,40}$/.test(room)) {
-    const words = crypto.getRandomValues(new Uint32Array(2));
-    room = Array.from(words, (v) => v.toString(36)).join('-').slice(0, 13);
-    url.searchParams.set('room', room);
-    history.replaceState(null, '', url);
+  url.searchParams.set('room', room);
+  if (push) history.pushState(null, '', url);
+  else history.replaceState(null, '', url);
+  state.room = room;
+  $('link').value = url.href;
+}
+
+function roomFromUrl() {
+  const room = new URL(location.href).searchParams.get('room');
+  setRoom(room && /^[a-z0-9-]{4,40}$/.test(room) ? room : newRoomName(), false);
+}
+
+/** A fresh room: a new link to send. During a call, leaves the old room and waits in the new one. */
+function newCall() {
+  setRoom(newRoomName(), true);
+  if (state.started) {
+    leaveRoom();
+    connectSignaling();
   }
-  return room;
+  status(state.started ? 'New call. Send the new link…' : 'New call. Press Start, then send the new link.');
 }
 
 function status(text, live = false) {
@@ -53,23 +85,29 @@ function status(text, live = false) {
 // --------------------------------------------------------------------------------------
 // Audio: microphone -> capture worklet -> worker -> playback worklet -> speakers
 // --------------------------------------------------------------------------------------
-async function startAudio() {
-  const mic = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+async function getMic(mode) {
+  const browser = mode === 'browser';
+  return navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: browser, noiseSuppression: browser, autoGainControl: browser, channelCount: 1 },
   });
+}
+
+async function startAudio() {
+  const mic = await getMic(state.clean);
   const ctx = new AudioContext({ latencyHint: 'interactive' });
   await ctx.resume();
   await ctx.audioWorklet.addModule(`${BASE}audio-worklet.js`);
-  const capture = new AudioWorkletNode(ctx, 'capture', { numberOfOutputs: 0 });
-  const playback = new AudioWorkletNode(ctx, 'playback', {
-    numberOfInputs: 0, outputChannelCount: [1], processorOptions: { targetMs: 60 },
+  // one node for the microphone and the speakers, so the echo canceller gets them in step
+  const duplex = new AudioWorkletNode(ctx, 'duplex', {
+    numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { targetMs: 60 },
   });
-  ctx.createMediaStreamSource(mic).connect(capture);
+  const source = ctx.createMediaStreamSource(mic);
+  source.connect(duplex);
 
-  const toWorker = new MessageChannel(), fromWorker = new MessageChannel();
-  capture.port.postMessage({ port: toWorker.port1 }, [toWorker.port1]);
-  playback.port.postMessage({ port: fromWorker.port2 }, [fromWorker.port2]);
-  playback.port.onmessage = (e) => {
+  const channel = new MessageChannel();
+  duplex.port.postMessage({ port: channel.port1 }, [channel.port1]);
+  duplex.port.onmessage = (e) => {
+    Object.assign(state.mine, e.data);
     $('buffer').textContent = `${Math.round(e.data.bufferMs)} ms`;
   };
 
@@ -79,27 +117,45 @@ async function startAudio() {
     worker.onmessage = (e) => e.data.type === 'ready' && resolve();
     worker.postMessage(
       {
-        type: 'init', wasm, ctxRate: ctx.sampleRate, capture: toWorker.port2,
-        playback: fromWorker.port1, kind: state.codec.kind, bps: state.codec.bps,
+        type: 'init', wasm, ctxRate: ctx.sampleRate, audio: channel.port2,
+        kind: state.codec.kind, bps: state.codec.bps, clean: CLEAN_FLAGS[state.clean],
       },
-      [wasm, toWorker.port2, fromWorker.port1],
+      [wasm, channel.port2],
     );
   });
   worker.onmessage = onWorker;
-  Object.assign(state, { ctx, worker, mic, playback });
+  Object.assign(state, { ctx, worker, mic, playback: duplex, source });
   await routeSpeaker();
 }
 
-/** Plays the decoded speech. Chrome's echo canceller only hears audio that WebRTC plays,
- * so with echo cancellation on the speech goes through a local WebRTC loopback (Opus at
- * 510 kbps, transparent) into an <audio> element; off, straight to the speakers. */
+/** Switches the microphone cleanup; the browser's own processing needs a new microphone stream. */
+async function setClean(mode) {
+  const was = state.clean;
+  state.clean = mode;
+  if (!state.started) return;
+  if ((was === 'browser') !== (mode === 'browser')) {
+    const mic = await getMic(mode);
+    state.source.disconnect();
+    state.mic.getTracks().forEach((t) => t.stop());
+    state.source = state.ctx.createMediaStreamSource(mic);
+    state.source.connect(state.playback);
+    state.mic = mic;
+  }
+  state.worker.postMessage({ type: 'clean', flags: CLEAN_FLAGS[mode] });
+  await routeSpeaker();
+}
+
+/** Plays the decoded speech. Our echo canceller gets what is played from the audio
+ * worklet, so the speech goes straight to the speakers. The browser's echo canceller only
+ * hears audio that WebRTC plays: in that mode the speech goes through a local WebRTC
+ * loopback (Opus at 510 kbps, transparent) into an <audio> element. */
 async function routeSpeaker() {
   const { ctx, playback } = state;
   playback.disconnect();
   state.speaker?.close();
   state.speaker = null;
   $('speaker').srcObject = null;
-  if (!state.echoCancel) {
+  if (state.clean !== 'browser') {
     playback.connect(ctx.destination);
     return;
   }
@@ -131,6 +187,68 @@ function onWorker({ data: m }) {
   } else if (m.type === 'stats') {
     showStats(m);
   }
+}
+
+// --------------------------------------------------------------------------------------
+// Diagnostics: each side sends its own numbers over a second (reliable) data channel, so
+// both sides see both directions.
+// --------------------------------------------------------------------------------------
+function device() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android'
+    : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  return `${browser}${os ? `, ${os}` : ''}`;
+}
+
+function collect(m) {
+  const t = state.mic?.getAudioTracks()[0]?.getSettings?.() ?? {};
+  Object.assign(state.mine, {
+    device: device(),
+    ctxRate: state.ctx?.sampleRate,
+    latencyMs: state.ctx ? Math.round(((state.ctx.baseLatency || 0) + (state.ctx.outputLatency || 0)) * 1000) : null,
+    micRate: t.sampleRate, micChannels: t.channelCount,
+    browserAec: t.echoCancellation, clean: state.clean,
+    sendCodec: `${state.codec.name} ${state.codec.bps / 1000}`, sendKbps: m.sendKbps,
+    encodeMs: m.encodeMs, cleanMs: m.cleanMs, rawLevel: m.rawLevel, micLevel: m.micLevel,
+    recvCodec: m.receiving ? `${KIND_NAMES[m.recvKind]} ${m.recvBps / 1000}` : null,
+    recvKbps: m.recvKbps, lost: m.lost, late: m.late, jitterMs: m.jitterMs, decodeMs: m.decodeMs,
+    outLevel: m.outLevel,
+  });
+  if (state.info?.readyState === 'open') state.info.send(JSON.stringify({ type: 'diag', diag: state.mine }));
+  showDiag();
+}
+
+const fmt = {
+  n: (v, d = 0) => (v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(d)),
+  db: (v) => (v == null ? '—' : `${(20 * Math.log10(v + 1e-6)).toFixed(0)} dB`),
+};
+
+/** Rows: [label, value on the sending side, value on the receiving side] per direction. */
+function showDiag() {
+  const me = state.mine, them = state.theirs || {};
+  const dir = (tx, rx) => [
+    ['Sender device', tx.device],
+    ['Audio rate (Hz)', tx.ctxRate && `${tx.ctxRate} (mic ${tx.micRate ?? '?'}, ${tx.micChannels ?? '?'} ch)`],
+    ['Output latency', tx.latencyMs != null && `${tx.latencyMs} ms`],
+    ['Cleanup', tx.clean && `${tx.clean}${tx.browserAec ? ' (browser AEC on)' : ''}`],
+    ['Mic level in → coded', tx.rawLevel != null && `${fmt.db(tx.rawLevel)} → ${fmt.db(tx.micLevel)}`],
+    ['Codec sent', tx.sendCodec && `${tx.sendCodec} kbps (${fmt.n(tx.sendKbps, 1)})`],
+    ['Encode, cleanup', tx.encodeMs != null && `${fmt.n(tx.encodeMs, 2)} / ${fmt.n(tx.cleanMs, 2)} ms`],
+    ['Codec received', rx.recvCodec && `${rx.recvCodec} kbps (${fmt.n(rx.recvKbps, 1)})`],
+    ['Lost / late packets', rx.lost != null && `${rx.lost} / ${rx.late}`, rx.lost > 50],
+    ['Arrival jitter', rx.jitterMs != null && `${fmt.n(rx.jitterMs, 1)} ms`, rx.jitterMs > 20],
+    ['Jitter buffer', rx.bufferMs != null && `${fmt.n(rx.bufferMs)} ms`],
+    ['Dropouts / dropped', rx.underruns != null && `${rx.underruns} / ${fmt.n(rx.droppedMs)} ms`, rx.underruns > 20],
+    ['Decode time', rx.decodeMs != null && `${fmt.n(rx.decodeMs, 2)} ms`, rx.decodeMs > 10],
+    ['Receiver device', rx.device],
+  ];
+  const a = dir(me, them), b = dir(them, me);
+  // the other side's numbers arrive from the network: escape them
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const cell = (r) => `<td${r[2] ? ' class="bad"' : ''}>${esc(r[1] || '—')}</td>`;
+  $('diag').innerHTML = a.map((r, i) => `<tr><td>${r[0]}</td>${cell(r)}${cell(b[i])}</tr>`).join('');
 }
 
 // --------------------------------------------------------------------------------------
@@ -191,12 +309,21 @@ async function openPeer(offerer) {
     else if (s === 'disconnected') status('Connection lost. Reconnecting…');
   };
   const useChannel = (dc) => {
+    if (dc.label === 'info') {
+      dc.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        if (m.type === 'diag') state.theirs = m.diag;
+      };
+      state.info = dc;
+      return;
+    }
     dc.binaryType = 'arraybuffer';
     dc.onmessage = (e) => !state.loopback && state.worker.postMessage({ type: 'packet', data: e.data }, [e.data]);
     state.dc = dc;
   };
   if (offerer) {
     useChannel(pc.createDataChannel('audio', { ordered: false, maxRetransmits: 0 }));
+    useChannel(pc.createDataChannel('info'));
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     signal({ type: 'offer', sdp: offer.sdp });
@@ -207,8 +334,9 @@ async function openPeer(offerer) {
 
 function closePeer() {
   state.dc?.close();
+  state.info?.close();
   state.pc?.close();
-  state.dc = null, state.pc = null;
+  state.dc = null, state.info = null, state.pc = null, state.theirs = null;
 }
 
 async function pollRtt() {
@@ -274,6 +402,7 @@ function showStats(m) {
     $('rtt').textContent = state.loopback ? '—' : `${Math.round(state.rtt)} ms`;
   }
   pollRtt();
+  collect(m);
 }
 
 async function start() {
@@ -291,36 +420,42 @@ async function start() {
   connectSignaling();
 }
 
-function hangUp() {
+function leaveRoom() {
   if (state.ws) state.ws.closedByUs = true;
   state.ws?.close();
+  state.ws = null;
   closePeer();
+}
+
+function hangUp() {
+  leaveRoom();
   state.speaker?.close();
   state.mic?.getTracks().forEach((t) => t.stop());
   state.ctx?.close();
   state.worker?.terminate();
+  state.started = false;
   document.body.dataset.started = 'no';
   $('start').disabled = false;
   status('Call ended. Start again to rejoin the same room.');
 }
 
 function init() {
-  state.room = roomFromUrl();
-  $('link').value = location.href;
+  roomFromUrl();
   buildPicker();
+  $('new-call').onclick = newCall;
+  for (const r of document.querySelectorAll('input[name="clean"]')) {
+    r.onchange = (e) => e.target.checked && setClean(e.target.value);
+  }
+  window.addEventListener('popstate', () => location.reload());
   $('start').onclick = start;
   $('hangup').onclick = hangUp;
   $('copy').onclick = async () => {
-    await navigator.clipboard.writeText(location.href).catch(() => $('link').select());
+    await navigator.clipboard.writeText($('link').value).catch(() => $('link').select());
     $('copy').textContent = 'Copied';
     setTimeout(() => ($('copy').textContent = 'Copy link'), 1500);
   };
   $('loopback').onchange = (e) => (state.loopback = e.target.checked);
   $('post').onchange = (e) => state.worker?.postMessage({ type: 'post', enabled: e.target.checked });
-  $('echo').onchange = async (e) => {
-    state.echoCancel = e.target.checked;
-    if (state.started) await routeSpeaker();
-  };
   status('Press Start, then send the link to the person you want to talk to.');
 }
 

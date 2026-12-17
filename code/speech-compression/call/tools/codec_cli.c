@@ -15,22 +15,25 @@
 #include "codec.h"
 #include "post.h"
 
-extern int wax_noise; /* WAX_NOISE=0: no noise fill, for an exact comparison */
+extern int wax_noise, bins_noise; /* WAX_NOISE=0, BINS_NOISE=0: no noise fill, for an exact comparison */
 
 int main(int argc, char **argv) {
     if (argc < 6) {
-        fprintf(stderr, "usage: %s mulaw|wax|pulses rate bps in.f32 out.f32 [post|master|both]\n", argv[0]);
+        fprintf(stderr, "usage: %s mulaw|wax|pulses|bins rate bps in.f32 out.f32 [post|master|both]\n", argv[0]);
         return 1;
     }
     CodecKind kind = !strcmp(argv[1], "mulaw") ? CODEC_MULAW
-                     : !strcmp(argv[1], "wax") ? CODEC_WAX
-                                               : CODEC_PULSES;
+                     : !strcmp(argv[1], "wax")  ? CODEC_WAX
+                     : !strcmp(argv[1], "bins") ? CODEC_BINS
+                                                : CODEC_PULSES;
     int rate = atoi(argv[2]), bps = atoi(argv[3]);
     int flags = 0;
     if (argc > 6) flags = !strcmp(argv[6], "post") ? POST_FILTER : !strcmp(argv[6], "master") ? POST_MASTER : POST_FILTER | POST_MASTER;
     if (getenv("WAX_NOISE")) wax_noise = atoi(getenv("WAX_NOISE"));
+    if (getenv("BINS_NOISE")) bins_noise = atoi(getenv("BINS_NOISE"));
     Codec *c = codec_create(kind, rate, bps);
     if (!c) return 1;
+    if (flags && kind == CODEC_BINS) flags |= POST_BINS;
     Post *post = flags ? post_create(rate, flags, c->frame) : NULL;
 
     FILE *f = fopen(argv[4], "rb");
