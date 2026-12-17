@@ -290,5 +290,172 @@
    "sam": 0.001,
    "blur": 0.0005
   }
+ },
+ "transformers": {
+  "note": "Every method with a 5% linear warmup; 4 values tuned on held-out data (seed 0), one extra value past an edge when the best sat on it; test = 3 seeds, sample std. cosine: cosine decay; hold: peak for half the run, then a cosine tail. blur_adam: Adam's preconditioned momentum, normalized per tensor to length ell*(1-beta)*||W_b|| (BlockBlur in bench.py). ViT: accuracy %, chargpt: loss nats/char. About $9 on Modal.",
+  "cifar_vit": {
+   "adamw": {
+    "value": 0.001,
+    "test": [
+     81.92,
+     81.57,
+     81.57
+    ],
+    "mean": 81.69,
+    "std": 0.2
+   },
+   "adamw_hold": {
+    "value": 0.001,
+    "test": [
+     82.9,
+     81.96,
+     82.84
+    ],
+    "mean": 82.57,
+    "std": 0.53
+   },
+   "blur": {
+    "value": 1,
+    "test": [
+     78.82,
+     78.71,
+     79.13
+    ],
+    "mean": 78.89,
+    "std": 0.22
+   },
+   "blur_adam": {
+    "value": 0.1,
+    "test": [
+     82.27,
+     81.95,
+     82.28
+    ],
+    "mean": 82.17,
+    "std": 0.19
+   },
+   "blur_adam_hold": {
+    "value": 0.1,
+    "test": [
+     83.23,
+     83.18,
+     82.9
+    ],
+    "mean": 83.1,
+    "std": 0.18
+   },
+   "blur_block": {
+    "value": 0.03,
+    "test": [
+     33.4,
+     34.03,
+     32.84
+    ],
+    "mean": 33.42,
+    "std": 0.6
+   },
+   "adamw_sq": {
+    "value": 0.001,
+    "test": [
+     81.16,
+     81.54,
+     81.14
+    ],
+    "mean": 81.28,
+    "std": 0.23
+   },
+   "blur_adam_sq": {
+    "value": 0.1,
+    "test": [
+     81.21,
+     81.55,
+     81.67
+    ],
+    "mean": 81.48,
+    "std": 0.24
+   }
+  },
+  "chargpt": {
+   "adamw": {
+    "value": 0.0003,
+    "test": [
+     1.534,
+     1.537,
+     1.534
+    ],
+    "mean": 1.535,
+    "std": 0.002
+   },
+   "adamw_hold": {
+    "value": 0.0003,
+    "test": [
+     1.541,
+     1.544,
+     1.536
+    ],
+    "mean": 1.54,
+    "std": 0.004
+   },
+   "blur": {
+    "value": 2,
+    "test": [
+     1.559,
+     1.55,
+     1.543
+    ],
+    "mean": 1.551,
+    "std": 0.008
+   },
+   "blur_adam": {
+    "value": 0.01,
+    "test": [
+     1.584,
+     1.578,
+     1.588
+    ],
+    "mean": 1.583,
+    "std": 0.005
+   },
+   "blur_adam_hold": {
+    "value": 0.01,
+    "test": [
+     1.54,
+     1.54,
+     1.547
+    ],
+    "mean": 1.542,
+    "std": 0.004
+   },
+   "blur_block": {
+    "value": 0.3,
+    "test": [
+     2.64,
+     2.675,
+     2.647
+    ],
+    "mean": 2.654,
+    "std": 0.019
+   },
+   "adamw_sq": {
+    "value": 0.0003,
+    "test": [
+     1.572,
+     1.576,
+     1.572
+    ],
+    "mean": 1.573,
+    "std": 0.002
+   },
+   "blur_adam_sq": {
+    "value": 0.03,
+    "test": [
+     1.628,
+     1.607,
+     1.582
+    ],
+    "mean": 1.606,
+    "std": 0.023
+   }
+  }
  }
 }

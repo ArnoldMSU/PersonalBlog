@@ -1,0 +1,201 @@
+---
+/**
+ * Fig. 12: AdamW against the blur schedule in Adam's geometry (one relative blur per
+ * tensor) on two transformers, for three shapes of the schedule shared by both.
+ * Numbers from code/optimizer-geometry/experiments/bench_results.json (transformers).
+ */
+import bench from '../../../code/optimizer-geometry/experiments/bench_results.json';
+
+const T = bench.transformers as unknown as Record<
+  string,
+  Record<string, { mean: number; std: number }>
+>;
+const tasks = [
+  { key: 'cifar_vit', name: 'CIFAR-10', sub: 'ViT, 3M · acc. %' },
+  { key: 'chargpt', name: 'Shakespeare', sub: 'char-GPT · loss ↓', lower: true },
+];
+const shapes = [
+  { key: '', name: 'cosine' },
+  { key: '_sq', name: 'cosine²' },
+  { key: '_hold', name: 'hold, then cosine' },
+];
+const rows = tasks.flatMap((t) => {
+  const best = (t.lower ? Math.min : Math.max)(
+    ...shapes.flatMap((s) => [
+      T[t.key]['adamw' + s.key].mean,
+      T[t.key]['blur_adam' + s.key].mean,
+    ]),
+  );
+  return shapes.map((s, i) => {
+    const a = T[t.key]['adamw' + s.key];
+    const b = T[t.key]['blur_adam' + s.key];
+    const win = t.lower ? Math.min(a.mean, b.mean) : Math.max(a.mean, b.mean);
+    const d = t.lower ? 3 : 2;
+    const cell = (c: { mean: number; std: number }, acc: boolean) => ({
+      mean: c.mean.toFixed(d),
+      std: c.std.toFixed(d),
+      win: c.mean === win,
+      top: c.mean === best,
+      acc,
+    });
+    return {
+      first: i === 0,
+      task: t,
+      shape: s.name,
+      cells: [cell(a, false), cell(b, true)],
+    };
+  });
+});
+---
+
+<figure class="rv acard bf">
+  <div
+    class="grid"
+    role="table"
+    aria-label="AdamW against the blur schedule on two transformers"
+  >
+    <div class="hd" role="row">
+      <span class="pl" role="columnheader">
+        Task · schedule
+      </span>
+      <span class="pl num" role="columnheader">
+        AdamW
+      </span>
+      <span class="pl num acc" role="columnheader">
+        Blur (Adam)
+      </span>
+    </div>
+    {rows.map((r) => (
+      <div class:list={['tr', { first: r.first }]} role="row">
+        <span class="task" role="cell">
+          <span class="tn">{r.first ? r.task.name : ''}</span>
+          <span class="ts mono">
+            {r.first ? r.task.sub + ' · ' : ''}
+            {r.shape}
+          </span>
+        </span>
+        {r.cells.map((c) => (
+          <span
+            class:list={['num', 'cell', { best: c.top, win: c.win, acc: c.acc }]}
+            role="cell"
+          >
+            <span class="m">{c.mean}</span>
+            <span class="sd mono">± {c.std}</span>
+          </span>
+        ))}
+      </div>
+    ))}
+  </div>
+  <p class="mono s">
+    3 seeds · 5% warmup for both · each method tuned on held-out data with 4 values ·
+    bold: best on the task
+  </p>
+  <figcaption class="cap">
+    Fig. 12 — AdamW against the blur schedule in Adam's geometry, with the same shape of
+    schedule for both. Holding the large blur for half the run helps both, and most of all
+    the blur schedule: it is best on the ViT and ties AdamW's hold on char-GPT, where
+    plain AdamW stays best.
+  </figcaption>
+</figure>
+
+<style>
+  .bf {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .hd,
+  .tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+    padding: 12px 4px;
+  }
+  .tr {
+    border-top: 1px solid #f0f0f3;
+  }
+  .tr.first {
+    border-top: 1px solid #d2d2d7;
+  }
+  .pl {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .pl.acc {
+    color: #e8682a;
+  }
+  .num {
+    text-align: right;
+  }
+  .task {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .tn {
+    font-size: 15px;
+    color: var(--ink);
+  }
+  .ts,
+  .sd,
+  .s {
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .m {
+    font-size: 15px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .cell.acc .m {
+    color: #e8682a;
+  }
+  .cell.best .m {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .cell.best.acc .m {
+    color: #e8682a;
+  }
+  .s {
+    margin: 0 4px;
+  }
+  @media (max-width: 600px) {
+    .bf {
+      padding: 16px;
+    }
+    .hd,
+    .tr {
+      grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      padding: 10px 0;
+    }
+    .pl {
+      font-size: 9px;
+      letter-spacing: 0.02em;
+    }
+    .tn,
+    .m {
+      font-size: 13px;
+    }
+    .ts,
+    .sd {
+      font-size: 9px;
+    }
+  }
+</style>
