@@ -52,15 +52,38 @@ def train(arch: str, steps: int = 150000, extra: str = "--compile --postnet"):
             vol.commit()
 
     threading.Thread(target=commit_loop, daemon=True).start()
+    cmd = (f"python train.py --data {V}/mdct/pulses --arch {arch} --out {RUNS}/{run} "
+           f"--steps {steps} --workers 14 {{extra}} $( [ -f {ck} ] && echo --resume {ck} )")
     try:
-        sh(f"python train.py --data {V}/mdct/pulses --arch {arch} "
-           f"--out {RUNS}/{run} --steps {steps} --workers 14 {extra} "
-           f"$( [ -f {ck} ] && echo --resume {ck} )")
+        try:
+            sh(cmd.format(extra=extra))
+        except Exception as e:      # torch.compile trouble -> same run, eager mode, from the checkpoint
+            print("compiled run failed, retrying eager:", e, flush=True)
+            sh(cmd.format(extra=extra.replace("--compile", "")))
     finally:
         stop.set(); vol.commit()
     clips = " ".join(sorted(str(p) for p in Path(f"{V}/raw/libritts_r/test.clean").glob("*.flac"))[:16])
     sh(f"python eval.py --ckpt {ck} --kbps 3 4 6 8 --clips {clips} --out {V}/mdct/eval/{run}")
     vol.commit()
+
+
+@app.function(volumes={V: vol}, cpu=0.25, memory=512, timeout=24 * 3600)
+def pipeline(steps: int = 150000, size: str = ""):
+    """Runs in the cloud, so it survives the laptop going to sleep: prep, then both trainings."""
+    import os
+    vol.reload()
+    if not os.path.exists(f"{V}/mdct/pulses/8k/shard_016_index.npy"):
+        prep.remote()
+    calls = [train.spawn(arch + size, steps) for arch in ("gru", "transformer")]
+    for c in calls:
+        c.get()
+
+
+@app.local_entrypoint()
+def start(steps: int = 150000, size: str = ""):
+    """modal run --detach modal_app.py::start  -> prep + both runs, in the cloud."""
+    call = pipeline.spawn(steps, size)
+    print("pipeline call:", call.object_id)
 
 
 @app.local_entrypoint()

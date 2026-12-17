@@ -45,3 +45,24 @@ class Segments(torch.utils.data.IterableDataset):
             g = 10 ** (rng.uniform(*self.gain_db) / 20)       # random level: log g and audio together
             feats[:, 2 * N + N] += float(np.log(g))            # the log g column
             yield feats, audio * g
+
+    def examples(self, clips=2, frames=150, seed=0):
+        """The same clips coded at every bitrate, for listening: {kbps: (feats, audio)}.
+        Audio is identical across bitrate folders, only the features differ."""
+        rng = random.Random(seed)
+        d0 = self.dirs[0]
+        s = sorted(self.shards[d0])[0].split("/")[-1]
+        I = np.load(f"{d0}/{s}_index.npy")
+        picks = []
+        while len(picks) < clips:
+            f0, n = I[rng.randrange(len(I))]
+            if n >= frames + 2:
+                picks.append(f0 + 1 + rng.randrange(n - frames - 1))
+        out, N = {}, self.hop
+        for d, k in zip(self.dirs, self.kbps):
+            F = np.load(f"{d}/{s}_feats.npy", mmap_mode="r")
+            A = np.load(f"{d}/{s}_audio.npy", mmap_mode="r")
+            feats = np.stack([F[j : j + frames] for j in picks]).astype(np.float32)
+            audio = np.stack([A[(j - 1) * N : (j + frames + 1) * N] for j in picks]).astype(np.float32)
+            out[k] = (torch.from_numpy(feats), torch.from_numpy(audio))
+        return out

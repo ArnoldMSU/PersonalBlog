@@ -61,7 +61,8 @@ def main():
     ap.add_argument("--workers", type=int, default=12, help="CPU workers coding on the fly")
     ap.add_argument("--compile", action="store_true", help="torch.compile the generator and D")
     ap.add_argument("--log-every", type=int, default=200)
-    ap.add_argument("--audio-every", type=int, default=5000)
+    ap.add_argument("--audio-every", type=int, default=1000)
+    ap.add_argument("--audio-kbps", default="3,4,6,8", help="bitrates written to TensorBoard")
     ap.add_argument("--ckpt-every", type=int, default=5000)
     ap.add_argument("--resume", default="")
     a = ap.parse_args()
@@ -103,15 +104,15 @@ def main():
     print(f"{a.arch}: {count_params(net):,} params on {dev}", flush=True)
 
     it = iter(dl)
-    # fixed listening examples: 4 segments of the longest rollout, written to TensorBoard
-    ex_f, ex_a = next(it); ex_f, ex_a = ex_f[:4].to(dev), ex_a[:4].to(dev)
-    ex_k = ex_f[:, 0, -1] * 8
+    # listening examples: the same 2 clips (3 s) at several bitrates, written to TensorBoard
+    ex = {k: (f.to(dev), x.to(dev)) for k, (f, x) in ds.examples(2, 150).items()
+          if str(k) in a.audio_kbps.split(",")}
     if step == 0:
-        for i in range(4):
-            tb.add_text(f"audio_{i}/kbps", f"{ex_k[i].item():.2f} kbps")
-            tb.add_audio(f"audio_{i}/0_original", ex_a[i, N : t_max * N, None].cpu(), 0, fs)
-            tb.add_audio(f"audio_{i}/1_dsp_only",
-                         dsp_decode(ex_f[i : i + 1], net.win, net.C)[0, :, None].cpu(), 0, fs)
+        k0 = next(iter(ex))
+        for i in range(2):
+            tb.add_audio(f"clip{i}/original", ex[k0][1][i, N : 150 * N, None].cpu(), 0, fs)
+            for k, (f, _) in ex.items():
+                tb.add_audio(f"clip{i}/{k}kbps_dsp_only", dsp_decode(f[i : i + 1], net.win, net.C)[0, :, None].cpu(), 0, fs)
 
     t0 = time.time()
     while step < a.steps:
@@ -160,11 +161,12 @@ def main():
                   + f" (dsp {base.item():.4f}) {sps:.2f} steps/s", flush=True)
         if step % a.audio_every == 0 or step == a.steps:
             net.eval()
-            with torch.no_grad():
-                y_ex = net(ex_f)[1].float()
+            for k, (f, _) in ex.items():
+                with torch.no_grad():
+                    y_ex = net(f)[1].float()
+                for i in range(2):
+                    tb.add_audio(f"clip{i}/{k}kbps_network", y_ex[i, :, None].clamp(-1, 1).cpu(), step, fs)
             net.train()
-            for i in range(4):
-                tb.add_audio(f"audio_{i}/2_network", y_ex[i, :, None].clamp(-1, 1).cpu(), step, fs)
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
                             opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
