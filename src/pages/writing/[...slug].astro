@@ -68,7 +68,7 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
 
     <div class="wrap body">
       <div class="agrid">
-        <Toc headings={headings} />
+        <Toc headings={headings} series={d.series} />
         <div class="prose">
           <Content components={mdxComponents} />
 
@@ -134,6 +134,94 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
     a.addEventListener('mouseenter', () => note.classList.add('hl'));
     a.addEventListener('mouseleave', () => note.classList.remove('hl'));
   });
+
+  // Desktop margin notes are placed by script, each beside the thing it explains:
+  //   numbered note → the line with its number;
+  //   <Where> → the nearest display formula within three blocks (the next one wins a tie),
+  //             otherwise the block after it;
+  //   <Aside>, margin figure → the block after it.
+  // A note that would overlap the one above is pushed down just enough; nothing else moves.
+  const prose = document.querySelector<HTMLElement>('.prose');
+  const MATH = '.katex-display, .formula, .math-display';
+  const isNote = (e: Element | null) => !!e && (e.classList.contains('mn') || e.classList.contains('sn'));
+  const block = (e: Element | null, dir: 'previousElementSibling' | 'nextElementSibling') => {
+    let x = e?.[dir] ?? null;
+    while (x && isNote(x)) x = x[dir];
+    return x;
+  };
+  const mathIn = (e: Element | null) => (e ? (e.matches(MATH) ? e : e.querySelector(MATH)) : null);
+  const anchorTop = (n: HTMLElement): number => {
+    if (n.classList.contains('sn')) {
+      const sup = n.previousElementSibling as HTMLElement | null;
+      if (sup) {
+        const r = document.createRange();
+        r.setStartBefore(sup); r.collapse(true);
+        const line = r.getClientRects()[0] ?? sup.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(sup.parentElement!).lineHeight) || 28;
+        return line.top + (line.height > 4 ? 0 : -lh / 2) + (lh - 19.5) / 2;
+      }
+    }
+    if (n.classList.contains('where')) {
+      let best: Element | null = null, bestD = 9;
+      for (const dir of ['nextElementSibling', 'previousElementSibling'] as const) {
+        let x: Element | null = n;
+        for (let d = 1; d <= 3; d++) {
+          x = block(x, dir);
+          if (!x) break;
+          const m = mathIn(x);
+          if (m) { if (d < bestD) { best = m; bestD = d; } break; }
+        }
+      }
+      if (best) return best.getBoundingClientRect().top;
+    }
+    const next = block(n, 'nextElementSibling');
+    return (next ?? n).getBoundingClientRect().top;
+  };
+  const place = () => {
+    if (!prose) return;
+    const notes = [...prose.querySelectorAll<HTMLElement>('.sn, .mn')].filter((n) => !n.closest('.sn, .mn') || n.parentElement?.closest('.sn, .mn') == null);
+    if (narrow.matches) {
+      prose.classList.remove('notes-js');
+      notes.forEach((n) => { n.style.top = n.style.left = ''; });
+      prose.style.minHeight = '';
+      return;
+    }
+    prose.classList.add('notes-js');
+    const pr = prose.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(prose).getPropertyValue('--gap')) || 48;
+    const want = notes.map((n) => anchorTop(n));
+    // Notation cards, asides and margin figures keep their spot first; numbered notes then take the
+    // first free space at or below their line, so a run of references never pushes a Where card away.
+    const taken: [number, number][] = [];
+    const fit = (y: number, h: number) => {
+      let top = y, moved = true;
+      while (moved) {
+        moved = false;
+        for (const [a, b] of taken) if (top < b && top + h > a) { top = b; moved = true; }
+      }
+      return top;
+    };
+    let bottom = 0;
+    const put = (n: HTMLElement, top: number) => {
+      const op = (n.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? pr;
+      n.style.top = `${(top - op.top).toFixed(1)}px`;
+      n.style.left = `${(pr.right + gap - op.left).toFixed(1)}px`;
+      taken.push([top, top + n.offsetHeight + 16]);
+      bottom = Math.max(bottom, top + n.offsetHeight + 16 - pr.top);
+    };
+    for (const pass of [true, false])
+      notes.forEach((n, i) => { if (n.classList.contains('mn') === pass) put(n, fit(want[i], n.offsetHeight + 16)); });
+    prose.style.minHeight = bottom > prose.scrollHeight ? `${bottom}px` : '';
+  };
+  let raf = 0;
+  const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); };
+  place();
+  addEventListener('resize', schedule);
+  addEventListener('load', schedule);
+  document.fonts?.ready.then(schedule);
+  narrow.addEventListener('change', schedule);
+  if (prose) new ResizeObserver(schedule).observe(prose);
+  document.addEventListener('toggle', schedule, true);
 </script>
 
 <style>
@@ -178,21 +266,7 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
     .agrid { --gap: 32px; --note-w: 200px; grid-template-columns: 760px var(--note-w); justify-content: center; }
     .prose { grid-column: 1; }
     .side { grid-column: 2; }
-    .agrid > :global(.toc) { display: none; }
-  }
-  /* Between phone and full desktop there is no room for the left column: the Contents bar
-     from the Toc component (phones) is shown above the text instead. */
-  @media (min-width: 901px) and (max-width: 1319px) {
-    .agrid > :global(.toc-m) { display: block; grid-column: 1; width: 100%; max-width: 760px; margin-bottom: 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-    .agrid :global(.toc-m summary) { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 0; }
-    .agrid :global(.toc-m summary::-webkit-details-marker) { display: none; }
-    .agrid :global(.toc-m .cur) { font-size: 12px; color: var(--muted); }
-    .agrid :global(.toc-m .cur::after) { content: '  +'; }
-    .agrid :global(.toc-m[open] .cur::after) { content: '  −'; }
-    .agrid :global(.toc-m > .secs) { padding-bottom: 12px; }
-    .agrid :global(.toc-m a) { display: block; padding: 10px 0; font-size: 16px; color: var(--ink); }
-    .agrid :global(.toc-m .subs) { padding-left: 16px; border-left: 1px solid var(--line); }
-    .agrid :global(.toc-m .subs a) { padding: 6px 0; font-size: 15px; color: var(--ink-2); }
+    .agrid > :global(.toc-m) { grid-column: 1; }
   }
   @media (max-width: 1079px) {
     .agrid { display: block; --note-w: 0px; --gap: 0px; max-width: 760px; margin: 0 auto; }

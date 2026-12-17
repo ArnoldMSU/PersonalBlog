@@ -25,6 +25,15 @@ Type: body 18/28, lead 22/32, H2 30, captions 12 mono; on phones body 17/26, lea
 Spacing: paragraphs 24 apart, H2 64 above and 20 below, cards 40 above and below (phones: 20, 48/16, 32,
 and 16 between two cards).
 
+**Margin notes sit beside what they explain.** On desktop a script places every note: a numbered
+note level with the line that cites it, a `<Where>` card level with the nearest display formula within
+three blocks (put it right before or right after the formula's paragraph), an `<Aside>` or margin
+figure level with the block after it. Notation cards and asides keep their spot first; numbered notes
+take the first free space at or below their line, so a run of references never pushes a `<Where>` away
+from its formula. A reference cited a second time shows as a one-line note. Avoid more than three or
+four references in one paragraph: their notes stack down the margin past the paragraph. Check every
+post at 1440 px and 1100 px that each card and note is level with its formula or sentence.
+
 Below 1320 px the contents column becomes a folding "Contents" bar and text + notes are centred. Below
 1080 px everything is one column: numbered notes open under the line when you tap their number, notation
 cards and asides show inline as small white cards, and cards bleed 12 px past the text on each side.
