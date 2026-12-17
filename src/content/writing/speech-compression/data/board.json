@@ -107,15 +107,15 @@
   "src": "/audio/speech-compression/board-amrwb-16.wav"
  },
  {
-  "slug": "pulses-16",
+  "slug": "ear-16",
   "label": "MDCT-LPC",
-  "note": "pulses + post-filter + mastering, ours",
+  "note": "ear-weighted bins + post-filter + mastering, ours",
   "kbps": 16,
-  "pesq": 2.68,
-  "stoi": 0.915,
-  "dnsmos": 3.13,
+  "pesq": 2.81,
+  "stoi": 0.923,
+  "dnsmos": 3.32,
   "ref": false,
-  "src": "/audio/speech-compression/board-pulses-16.wav"
+  "src": "/audio/speech-compression/board-ear-16.wav"
  },
  {
   "slug": "amrwb-12",
@@ -140,15 +140,15 @@
   "src": "/audio/speech-compression/board-opus-12.wav"
  },
  {
-  "slug": "pulses-12",
+  "slug": "ear-12",
   "label": "MDCT-LPC",
-  "note": "pulses + post-filter + mastering, ours",
+  "note": "ear-weighted bins + post-filter + mastering, ours",
   "kbps": 12,
-  "pesq": 2.37,
+  "pesq": 2.46,
   "stoi": 0.902,
-  "dnsmos": 3.1,
+  "dnsmos": 3.29,
   "ref": false,
-  "src": "/audio/speech-compression/board-pulses-12.wav"
+  "src": "/audio/speech-compression/board-ear-12.wav"
  },
  {
   "slug": "amrwb-8",
@@ -162,14 +162,14 @@
   "src": "/audio/speech-compression/board-amrwb-8.wav"
  },
  {
-  "slug": "pulses-8",
+  "slug": "ear-8",
   "label": "MDCT-LPC",
-  "note": "pulses + post-filter + mastering, ours",
+  "note": "ear-weighted bins + post-filter + mastering, ours",
   "kbps": 8,
-  "pesq": 1.94,
-  "stoi": 0.878,
-  "dnsmos": 2.75,
+  "pesq": 1.99,
+  "stoi": 0.869,
+  "dnsmos": 3.04,
   "ref": false,
-  "src": "/audio/speech-compression/board-pulses-8.wav"
+  "src": "/audio/speech-compression/board-ear-8.wav"
  }
 ]

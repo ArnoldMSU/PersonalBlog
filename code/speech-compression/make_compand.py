@@ -24,7 +24,7 @@ import numpy as np
 import soundfile as sf
 import torch
 from dnsmos import dnsmos
-from make_assets import DATA, SR, load, numpy
+from make_assets import AUDIO, DATA, SR, load, numpy
 from make_fixed_post import CODERS, FILTERS
 from make_grid import SETUPS, score
 from make_learned_post import order
@@ -99,5 +99,20 @@ def main(clips=None):
     (DATA / "compand.json").write_text(json.dumps(out, indent=1) + "\n")
 
 
+def stages(kbps=8):
+    """The post's post-processing clips: ear-weighted bins at 8 kHz, three stages."""
+    rate, *_, demo = SETUPS["nb"]
+    x = load(demo, rate)
+    codec, learned = coder("bins-ear", "nb", kbps)
+    raw = numpy(codec(x, rate).audio)[: len(x)]
+    post, mastered = run(codec, learned, x, rate)
+    for stage, y in (("raw", raw), ("post", post), ("master", mastered)):
+        path = AUDIO / f"ear-nb{kbps}-{stage}.wav"
+        sf.write(path, loud(y), rate, subtype="PCM_16")
+
+
 if __name__ == "__main__":
-    main(sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--clips" else None)
+    if sys.argv[1:] == ["--stages"]:
+        stages()
+    else:
+        main(sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--clips" else None)

@@ -19,15 +19,15 @@
   "src": "/audio/speech-compression/board-nb-mulaw.wav"
  },
  {
-  "slug": "pulses-16",
+  "slug": "ear-16",
   "label": "MDCT-LPC",
-  "note": "pulses + post-filter + mastering, ours",
+  "note": "ear-weighted bins + post-filter + mastering, ours",
   "kbps": 16,
-  "pesq": 3.59,
-  "stoi": 0.938,
-  "dnsmos": 3.24,
+  "pesq": 3.68,
+  "stoi": 0.94,
+  "dnsmos": 3.34,
   "ref": false,
-  "src": "/audio/speech-compression/board-nb-pulses-16.wav"
+  "src": "/audio/speech-compression/board-nb-ear-16.wav"
  },
  {
   "slug": "amr-12",
@@ -52,15 +52,15 @@
   "src": "/audio/speech-compression/board-nb-opus-12.wav"
  },
  {
-  "slug": "pulses-12",
+  "slug": "ear-12",
   "label": "MDCT-LPC",
-  "note": "pulses + post-filter + mastering, ours",
+  "note": "ear-weighted bins + post-filter + mastering, ours",
   "kbps": 12,
-  "pesq": 3.4,
-  "stoi": 0.928,
-  "dnsmos": 3.19,
+  "pesq": 3.47,
+  "stoi": 0.926,
+  "dnsmos": 3.31,
   "ref": false,
-  "src": "/audio/speech-compression/board-nb-pulses-12.wav"
+  "src": "/audio/speech-compression/board-nb-ear-12.wav"
  },
  {
   "slug": "opus-8",
@@ -85,15 +85,15 @@
   "src": "/audio/speech-compression/board-nb-amr-8.wav"
  },
  {
-  "slug": "pulses-8",
+  "slug": "ear-8",
   "label": "MDCT-LPC",
-  "note": "pulses + post-filter + mastering, ours",
+  "note": "ear-weighted bins + post-filter + mastering, ours",
   "kbps": 8,
-  "pesq": 2.98,
-  "stoi": 0.905,
-  "dnsmos": 2.83,
+  "pesq": 3.05,
+  "stoi": 0.897,
+  "dnsmos": 3.2,
   "ref": false,
-  "src": "/audio/speech-compression/board-nb-pulses-8.wav"
+  "src": "/audio/speech-compression/board-nb-ear-8.wav"
  },
  {
   "slug": "amr-6",
