@@ -26,7 +26,8 @@ const spec: PlotSpec = {
       x: D.x,
       y: D['b' + e],
       style: 'dashed' as const,
-      opacity: op[i],
+      opacity: e === '1.0' ? 1 : op[i],
+      accent: e === '1.0',
     })),
   ],
   points: ells.flatMap((e, i) =>
@@ -75,7 +76,8 @@ const spec: PlotSpec = {
   panels={[{ spec }]}
   legend={[
     { label: 'the loss' },
-    { label: 'blurred', style: 'dashed' },
+    { label: 'blurred, ℓ = 0.15 and 0.4', style: 'dashed' },
+    { label: 'blurred, ℓ = 1', style: 'dashed', accent: true },
     { label: 'minima of each blur', style: 'point' },
   ]}
   caption={[

@@ -1,0 +1,23 @@
+hb cos eta0 0.01 0.147 0.656
+hb cos eta0 0.03 0.247 0.324
+hb cos eta0 0.1 0.085 0.165
+hb cos eta0 0.3 0.269 0.123
+hb cos eta0 1.0 0.195 0.092
+ell sched l0 0.25 0.135 0.079
+ell sched l0 0.5 0.324 -0.184
+ell sched l0 1 0.746 -0.485
+ell sched l0 1.5 0.81 -0.54
+ell sched l0 2 0.913 -0.611
+ell sched l0 3 0.905 -0.623
+--- controls
+ell const 0.05 0.165 0.641
+ell const 0.1 0.257 0.303
+ell const 0.25 0.132 0.08
+ell const 0.5 0.307 -0.101
+ell const 1 0.551 -0.42
+ell const 2 0.511 -0.493
+hb const 0.01 0.147 0.656
+hb const 0.03 0.247 0.324
+hb const 0.1 0.085 0.165
+hb const 0.3 0.269 0.123
+hb const 1.0 0.204 0.094

@@ -6,3 +6,4 @@ export { default as Recon2D } from './Recon2D.astro';
 export { default as Golf } from './Golf.astro';
 export { default as AdamFig } from './AdamFig.astro';
 export { default as FromArrows } from './FromArrows.astro';
+export { default as ScheduleFig } from './ScheduleFig.astro';

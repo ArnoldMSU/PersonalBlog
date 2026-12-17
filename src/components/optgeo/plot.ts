@@ -74,7 +74,7 @@ export function contourSpec(
         opacity: o.opacity ?? 0.55,
       })),
     ],
-    points: (o.minima ?? []).map(([x, y]) => ({ x, y, r: 3.4 })),
+    points: (o.minima ?? []).map(([x, y]) => ({ x, y, r: 3.4, accent: true })),
     arrows,
   };
 }

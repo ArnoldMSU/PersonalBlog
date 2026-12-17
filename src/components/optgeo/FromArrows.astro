@@ -80,7 +80,7 @@ const p3: PlotSpec = {
   series: [
     floorLine,
     { x: fine, y: fine.map((x) => L(x) + 0.35), style: 'dashed', opacity: 0.45 },
-    { x: fine, y: fine.map(L) },
+    { x: fine, y: fine.map(L), accent: true },
   ],
   arrows: floorArrows(0.35),
   points: floorDots(0.35),

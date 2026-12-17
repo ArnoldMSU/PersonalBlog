@@ -16,7 +16,7 @@ interface Props {
   caption: string;
   cols?: number;
   phoneCols?: number;
-  legend?: { label: string; style?: LineStyle | 'point' | 'hollow' }[];
+  legend?: { label: string; style?: LineStyle | 'point' | 'hollow'; accent?: boolean }[];
 }
 const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.props;
 ---
@@ -31,7 +31,7 @@ const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.p
           {p.title && <p class="mono h">{p.title}</p>}
           <div
             class="host"
-            data-plot={JSON.stringify({ dots: true, ...p.spec })}
+            data-plot={JSON.stringify(p.spec)}
             style={`--a:${a};--ap:${ap}`}
           ></div>
           {p.sub && <p class="mono s">{p.sub}</p>}
@@ -62,8 +62,8 @@ const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.p
                 y1="5"
                 x2="27"
                 y2="5"
-                stroke="#1d1d1f"
-                stroke-width={l.style && l.style !== 'solid' ? 1.6 : 2.2}
+                stroke={l.accent ? '#e8682a' : '#1d1d1f'}
+                stroke-width={l.accent ? 3.5 : l.style && l.style !== 'solid' ? 1.6 : 2.2}
                 stroke-dasharray={
                   l.style === 'dashed'
                     ? '6 5'
