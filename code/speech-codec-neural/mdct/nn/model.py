@@ -70,6 +70,14 @@ class GRUBackbone(nn.Module):
         state["h"].copy_(hn)
         return y
 
+    # functional one-frame cell for training with output feedback (no in-place state)
+    def cell_state(self, B, device):
+        return (torch.zeros(self.layers, B, self.d, device=device),)
+
+    def cell(self, x, st, t):
+        y, hn = self.rnn(x, st[0])
+        return y, (hn,)
+
 
 # ----------------------------------------------------------------------------- transformer
 def rope(x, pos, base=10000.0):
@@ -121,6 +129,19 @@ class Attention(nn.Module):
         return self.out(o.transpose(1, 2).reshape(B, 1, d))
 
 
+def _cell_attention(a, x, k_c, v_c, t):
+    """One frame through attention `a` with a fixed-size cache of the last W frames, shifted
+    (not in place) so autograd can go through it. Slot W-1 is the newest frame."""
+    B, _, d = x.shape
+    q, k, v = a.qkv(x).view(B, 1, 3, a.h, a.dk).permute(2, 0, 3, 1, 4)
+    pos = t.to(x.dtype).reshape(1)
+    q, k = rope(q, pos), rope(k, pos)
+    k_c, v_c = torch.cat([k_c[:, :, 1:], k], 2), torch.cat([v_c[:, :, 1:], v], 2)
+    valid = torch.arange(a.W, device=x.device) >= a.W - 1 - t
+    o = F.scaled_dot_product_attention(q, k_c, v_c, attn_mask=valid[None, None, None])
+    return a.out(o.transpose(1, 2).reshape(B, 1, d)), k_c, v_c
+
+
 class TransformerBackbone(nn.Module):
     def __init__(self, d=256, layers=6, heads=4, window=64):
         super().__init__()
@@ -150,6 +171,19 @@ class TransformerBackbone(nn.Module):
             h = h + f(n2(h))
         state["t"].add_(1)
         return h
+
+    def cell_state(self, B, device):
+        return tuple(torch.zeros(B, a.h, a.W, a.dk, device=device)
+                     for a in self.att for _ in range(2))
+
+    def cell(self, h, st, t):
+        new = []
+        for i, (a, f, n1, n2) in enumerate(zip(self.att, self.ffn, self.n1, self.n2)):
+            o, k_c, v_c = _cell_attention(a, n1(h), st[2 * i], st[2 * i + 1], t)
+            new += [k_c, v_c]
+            h = h + o
+            h = h + f(n2(h))
+        return h, tuple(new)
 
 
 # ----------------------------------------------------------------------------- mastering
@@ -229,7 +263,12 @@ SIZES = {
 
 
 class ExcitationNet(nn.Module):
-    def __init__(self, arch="gru", mastering=True, n=N, postnet=False):
+    """feedback=True: the previous frame's predicted flat excitation V_hat (n bins) goes back
+    in as an input (as in the 2023 codec). Training then runs frame by frame (`cell`);
+    detach_feedback=True cuts the gradient through that loop (pretraining), as the 2023
+    code did, and False is full backprop through the rollout."""
+
+    def __init__(self, arch="gru", mastering=True, n=N, postnet=False, feedback=False):
         super().__init__()
         cfg = SIZES[arch]
         d = cfg["d"]
@@ -237,6 +276,9 @@ class ExcitationNet(nn.Module):
         # features: log E (n) | pulses p (2n) | log g (1) | kbps/8 (1)
         self.inp = nn.Sequential(nn.Linear(3 * n + 2, d), nn.GELU(), nn.Linear(d, d))
         self.body = GRUBackbone(**cfg) if arch.startswith("gru") else TransformerBackbone(**cfg)
+        self.fb = nn.Linear(n, d) if feedback else None       # zero init: starts as no feedback
+        if feedback:
+            nn.init.zeros_(self.fb.weight); nn.init.zeros_(self.fb.bias)
         self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 2 * n))
         nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
         self.master = Mastering(d, n) if mastering else None
@@ -265,19 +307,55 @@ class ExcitationNet(nn.Module):
             y = self.post(y)
         return self.master.waveform(y) if self.master is not None else y
 
-    def forward(self, feats):
-        """Whole segment: U_hat (for excitation pretraining) and the waveform."""
-        V, X = self.excitation(feats, self.body(self.inp(feats)))
+    def forward(self, feats, detach_feedback=False):
+        """Whole segment: V_hat (for excitation pretraining) and the waveform."""
+        if self.fb is None:
+            V, X = self.excitation(feats, self.body(self.inp(feats)))
+        else:
+            V, X = self.rollout(feats, detach_feedback)
         return V, self.waveform(imdct_ola(X, self.win, self.C))
+
+    def frame(self, e, feat, v_prev, st, t):
+        """One frame with feedback: embedded features e (B,1,d), previous V_hat (B,1,n)."""
+        h, st = self.body.cell(e + self.fb(v_prev), st, t)
+        V, X = self.excitation(feat, h)
+        return V, X, st
+
+    def rollout(self, feats, detach_feedback=False):
+        B, T, _ = feats.shape
+        e = self.inp(feats)                               # all frames at once
+        st = self.body.cell_state(B, feats.device)
+        v = torch.zeros(B, 1, self.n, device=feats.device, dtype=e.dtype)
+        Vs, Xs = [], []
+        for t in range(T):
+            V, X, st = self.frame_fn(e[:, t : t + 1], feats[:, t : t + 1], v, st,
+                                     torch.tensor(t, device=feats.device))
+            Vs.append(V); Xs.append(X)
+            v = V.detach() if detach_feedback else V
+        return torch.cat(Vs, 1), torch.cat(Xs, 1)
+
+    @property
+    def frame_fn(self):
+        """The per-frame function; train.py may swap in a torch.compile'd version."""
+        return getattr(self, "_frame_compiled", None) or self.frame
 
     # streaming: one frame in -> that frame's bins out (the caller overlap-adds)
     def init_state(self, B=1, device="cpu"):
-        return self.body.init_state(B, device)
+        st = self.body.init_state(B, device)
+        if self.fb is not None:
+            st["v_prev"] = torch.zeros(B, 1, self.n, device=device)
+        return st
 
     @torch.no_grad()
     def step(self, feat, state):
-        h = self.body.step(self.inp(feat), state)
-        return self.excitation(feat, h)[1]
+        e = self.inp(feat)
+        if self.fb is not None:
+            e = e + self.fb(state["v_prev"])
+        h = self.body.step(e, state)
+        V, X = self.excitation(feat, h)
+        if self.fb is not None:
+            state["v_prev"].copy_(V)
+        return X
 
 
 def dsp_decode(feats, win, C):

@@ -62,6 +62,12 @@ class Validator:
     def metrics(self, audio, y):
         t = audio[:, self.N : self.N + y.shape[1]]
         m = {"rec": (multires_stft_loss(t, y, self.scales) + (t - y).abs().mean()).item()}
+        e = (t - y).pow(2)
+        m["snr_db"] = (10 * torch.log10(t.pow(2).sum(1) / (e.sum(1) + 1e-12))).mean().item()
+        n = self.N   # segmental SNR: 20 ms frames, each clamped to [-10, 35] dB
+        tf, ef = t[:, : t.shape[1] // n * n].reshape(len(t), -1, n), e[:, : t.shape[1] // n * n].reshape(len(t), -1, n)
+        seg = 10 * torch.log10(tf.pow(2).sum(-1) / (ef.sum(-1) + 1e-12) + 1e-12)
+        m["segsnr_db"] = seg.clamp(-10, 35).mean().item()
         t_np, y_np = t.cpu().double().numpy(), y.clamp(-1, 1).cpu().double().numpy()
         m["pesq_wb"] = float(sum(_pesq(self.fs, a, b) for a, b in zip(t_np, y_np)) / len(t_np))
         if self.dnsmos:
@@ -73,10 +79,15 @@ class Validator:
         net.eval()
         means = {}
         for k, (f, x) in self.val.items():
-            m = self.metrics(x, net(f)[1].float())
+            y = net(f)[1].float()
+            m = self.metrics(x, y)
+            # how far the network moved away from the DSP decode (pass-through check), dB
+            d = dsp_decode(f, net.win, net.C).float()[:, : y.shape[1]]
+            m["net_minus_dsp_db"] = max(-60.0, (10 * torch.log10((y - d).pow(2).sum() / d.pow(2).sum() + 1e-12)).item())
             for name, v in m.items():
                 tb.add_scalar(f"val_{name}/{k}kbps_network", v, step)
-                tb.add_scalar(f"val_{name}/{k}kbps_dsp_only", self.ref[k][name], step)
+                if name in self.ref[k]:
+                    tb.add_scalar(f"val_{name}/{k}kbps_dsp_only", self.ref[k][name], step)
                 means.setdefault(name, []).append(v)
         if self.orig_dnsmos is not None:
             tb.add_scalar("val_dnsmos_ovrl/original", self.orig_dnsmos, step)
@@ -118,6 +129,9 @@ def main():
     ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, transformer, transformer-M, transformer-L")
     ap.add_argument("--no-mastering", action="store_true")
     ap.add_argument("--postnet", action="store_true")
+    ap.add_argument("--feedback", action="store_true",
+                    help="previous frame's predicted excitation goes back in (frame-by-frame "
+                         "training; detached during pretraining, full backprop after)")
     ap.add_argument("--steps", type=int, default=150000)
     ap.add_argument("--pretrain-steps", type=int, default=5000)
     ap.add_argument("--gan-start", type=int, default=60000)
@@ -160,12 +174,15 @@ def main():
     coder = OnTheFlyCoder(ds.kbps, dev) if a.on_the_fly else None
     N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
-    net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet).to(dev)
+    net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet, a.feedback).to(dev)
     disc = MultiScaleSTFTDiscriminator().to(dev)
     gen_fwd, disc_fwd = net, disc
     if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
         torch._dynamo.config.cache_size_limit = 64     # default 8 is hit by the curriculum
-        gen_fwd = torch.compile(net, dynamic=False, mode=a.compile_mode)
+        if a.feedback:   # the frame loop stays in Python; one compiled graph per frame
+            net._frame_compiled = torch.compile(net.frame, dynamic=False, mode=a.compile_mode)
+        else:
+            gen_fwd = torch.compile(net, dynamic=False, mode=a.compile_mode)
         disc_fwd = torch.compile(disc, dynamic=False)
     opt_g = torch.optim.Adam(net.parameters(), a.lr, weight_decay=1e-7)
     opt_d = torch.optim.Adam(disc.parameters(), a.lr, betas=(0.6, 0.99), weight_decay=1e-6)
@@ -218,7 +235,8 @@ def main():
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
         with torch.autocast(**amp):
-            U, y = gen_fwd(feats)
+            U, y = (gen_fwd(feats, detach_feedback=step < a.pretrain_steps) if a.feedback
+                    else gen_fwd(feats))
         U, y = U.float(), y.float()
         logs = {}
         if step < a.pretrain_steps:      # 1. supervised: true whitened excitation of each frame
@@ -274,7 +292,8 @@ def main():
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
                             opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
-                            mastering=not a.no_mastering, postnet=a.postnet), out / "last.pt")
+                            mastering=not a.no_mastering, postnet=a.postnet,
+                            feedback=a.feedback), out / "last.pt")
             tb.flush()
 
 

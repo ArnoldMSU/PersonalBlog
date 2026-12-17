@@ -24,7 +24,8 @@ class NeuralSpeechCodec:
     def load(cls, ckpt, device="cpu"):
         ck = torch.load(ckpt, map_location="cpu")
         cfg = ck["cfg"]
-        net = ExcitationNet(ck["arch"], ck["mastering"], cfg["hop"], ck.get("postnet", False))
+        net = ExcitationNet(ck["arch"], ck["mastering"], cfg["hop"], ck.get("postnet", False),
+                            ck.get("feedback", False))
         net.load_state_dict(ck["net"])
         return cls(net, device)
 
