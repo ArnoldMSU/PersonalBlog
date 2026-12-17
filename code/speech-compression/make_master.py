@@ -1,6 +1,7 @@
-"""Mastering v2 for the pulse coder after the learned AMR-style post: the v1 chain
-(low cut, presence lift, compressor, level) plus edge-preserving spectrogram
-smoothing, a very light low-pass and a look-ahead peak limiter at -1 dBFS.
+"""Mastering for the pulse coder after the learned AMR-style post. v1: low cut,
+presence lift, compressor, level. v2 adds edge-preserving spectrogram smoothing, a
+very light low-pass and a look-ahead peak limiter at -1 dBFS. v3 drops the presence
+lift and deepens the valleys between harmonics above 2 kHz (codec grain).
 
 Every clip is written at the same loudness (-23 dBFS RMS), so versions are compared
 by sound, not by level. Writes data/master.json and, with --clips DIR, the demo clip
@@ -25,9 +26,11 @@ from codecflow import master, postprocess
 
 VERSIONS = {
     "master-v1": dict(),
-    "lowpass": dict(lowpass=0.9, ceiling_db=-1.0),
-    "smooth": dict(smooth=True, ceiling_db=-1.0),
     "master-v2": dict(smooth=True, lowpass=0.9, ceiling_db=-1.0),
+    # v3: no presence lift (it raised the noisy 2-5 kHz harmonics), deeper valleys
+    "master-v3": dict(
+        smooth=True, lowpass=0.9, ceiling_db=-1.0, presence_db=0.0, dehiss_depth=1.0
+    ),
 }
 LEVEL_DB = -23.0
 
@@ -62,6 +65,9 @@ def main(clips=None):
                 if clips:
                     z, _ = loudness(numpy(v[demo]))
                     sf.write(f"{clips}/{tag}-{kb}k-{k}.wav", z, rate, subtype="PCM_16")
+            if clips:
+                z, _ = loudness(xs[demo])
+                sf.write(f"{clips}/{tag}-original.wav", z, rate, subtype="PCM_16")
             rows.append(row)
             print(row, flush=True)
     (DATA / "master.json").write_text(json.dumps(rows))

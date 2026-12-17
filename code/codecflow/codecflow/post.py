@@ -169,6 +169,28 @@ def edge_smooth(y, rate: int, frames: int = 2, sigma_db: float = 4.0) -> torch.T
     return torch.istft(S, n_fft, hop, n_fft, w, length=len(y))
 
 
+def dehiss(y, rate: int, cut: float = 2000.0, depth: float = 0.6) -> torch.Tensor:
+    """Codec grain above `cut` in voiced speech: deepen the valleys between
+    harmonics. In every frame each bin is divided by the local mean over about one
+    harmonic spacing (7 bins, 32 ms frames) and raised to `depth` x voicing, never
+    above 0 dB and never below -12 dB. Harmonic peaks stay, the noise between them
+    drops; unvoiced frames (fricatives) are left alone."""
+    n_fft = 2 ** round(math.log2(0.032 * rate))
+    hop = n_fft // 4
+    w = dsp.hann(n_fft).to(y.device)
+    S = torch.stft(y, n_fft, hop, n_fft, w, return_complex=True)  # (bins, frames)
+    frames = torch.nn.functional.pad(y, (n_fft // 2, n_fft // 2)).unfold(0, n_fft, hop)
+    _, v = _pitch(frames[: S.shape[1]] * w, rate)
+    v = (v - 0.3).clamp(min=0) / 0.7  # voicing 0..1
+    m = S.abs()
+    local = torch.nn.functional.avg_pool1d(m.T[:, None], 7, 1, 3, count_include_pad=False)
+    ratio = (m / (local[:, 0].T + 1e-12)).clamp(max=1.0)
+    f = torch.fft.rfftfreq(n_fft, 1 / rate).to(y.device)
+    above = torch.sigmoid((f - cut) / 200.0)[:, None]
+    g = (ratio ** (depth * v[None, :] * above)).clamp(min=10 ** (-12 / 20))
+    return torch.istft(S * g, n_fft, hop, n_fft, w, length=len(y))
+
+
 def limit(y, rate: int, ceiling_db: float = -1.0, look_ms: float = 5.0) -> torch.Tensor:
     """Look-ahead peak limiter: the gain that keeps every peak under the ceiling is
     taken as the minimum over the next `look_ms`, ramped in over that time (fully
@@ -181,7 +203,7 @@ def limit(y, rate: int, ceiling_db: float = -1.0, look_ms: float = 5.0) -> torch
     ahead = -torch.nn.functional.max_pool1d(-need[None, None], k + 1, 1)[0, 0][:n]
     ramp = torch.nn.functional.pad(ahead, (k, 0), value=1.0)
     ramp = torch.nn.functional.avg_pool1d(ramp[None, None], k + 1, 1)[0, 0][:n]
-    g = _one_pole(torch.minimum(ramp, ahead), math.exp(-1 / (0.080 * rate)), 0.0)
+    g = _one_pole(ramp, math.exp(-1 / (0.080 * rate)), 0.0)
     return (y * g).clamp(-ceil, ceil)
 
 
@@ -196,6 +218,7 @@ def master(
     lowpass: float | None = None,
     smooth: bool = False,
     ceiling_db: float | None = None,
+    dehiss_depth: float = 0.0,
 ) -> torch.Tensor:
     """Mastering for speech: a low cut, a gentle presence lift (a high shelf from
     2 kHz), a soft compressor (RMS over 10 ms, attack 5 ms, release 60 ms) and the
@@ -203,10 +226,12 @@ def master(
     `smooth` = edge-preserving spectrogram smoothing first, `lowpass` = a very light
     2nd-order roll-off with its -3 dB point at that fraction of Nyquist, `ceiling_db`
     = a look-ahead peak limiter at the end, so loud compressed speech never
-    overloads."""
+    overloads, `dehiss_depth` = deeper valleys between harmonics above 2 kHz."""
     y = tensor(y)
     if smooth:
         y = edge_smooth(y, rate)
+    if dehiss_depth:
+        y = dehiss(y, rate, depth=dehiss_depth)
     n_fft = 2 ** math.ceil(math.log2(len(y) + 1))
     f = torch.fft.rfftfreq(n_fft, 1 / rate).to(y.device)
     cut = 1 / torch.sqrt(1 + (low_cut / (f + 1e-9)) ** 4)  # 2nd-order high-pass
