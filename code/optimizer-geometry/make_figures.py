@@ -132,10 +132,17 @@ def mesh3d(phi, step=2, az=np.radians(-35), el=np.radians(38), zs=0.32):
     """
     from scipy.ndimage import distance_transform_edt
 
+    from scipy.ndimage import gaussian_filter, zoom
+
     _, (ii, jj) = distance_transform_edt(~np.isfinite(phi), return_indices=True)
     phi = phi[ii, jj]
-    P = phi[::step, ::step] - np.nanmin(phi)
-    X, Y = XX[::step, ::step], YY[::step, ::step]
+    # display only: a light blur (0.6 cells) and cubic upsampling by 2, so the
+    # wireframe is drawn with smooth, fine cells; minima come from phi itself
+    fine = zoom(gaussian_filter(phi, 0.6), 2, order=3)
+    xf = np.linspace(XX[0, 0], XX[0, -1], fine.shape[1])
+    XF, YF = np.meshgrid(xf, xf)
+    P = fine[::step, ::step] - np.nanmin(fine)
+    X, Y = XF[::step, ::step], YF[::step, ::step]
     xr = X * np.cos(az) - Y * np.sin(az)
     yr = X * np.sin(az) + Y * np.cos(az)
     sx, sy = xr, P * zs * np.cos(el) + yr * np.sin(el)
@@ -160,7 +167,7 @@ def mesh3d(phi, step=2, az=np.radians(-35), el=np.radians(38), zs=0.32):
     for a, b in zip(i, j):
         xr0 = XX[a, b] * np.cos(az) - YY[a, b] * np.sin(az)
         yr0 = XX[a, b] * np.sin(az) + YY[a, b] * np.cos(az)
-        z0 = (phi[a, b] - np.nanmin(phi)) * zs * np.cos(el) + yr0 * np.sin(el)
+        z0 = (phi[a, b] - np.nanmin(fine)) * zs * np.cos(el) + yr0 * np.sin(el)
         mins.append([round((xr0 - lo[0]) * sc, 4), round((z0 - lo[1]) * sc, 4)])
     return {
         "quads": [
@@ -222,7 +229,7 @@ for name, run in runs.items():
         phi, res, (np.where(mask, gx, np.nan), np.where(mask, gy, np.nan))
     )
     surfaces[name] = phi
-meshes = {k: mesh3d(surfaces[k]) for k in ("L", "gd", "hb")}
+meshes = {k: mesh3d(surfaces[k], step=3) for k in ("L", "gd", "hb")}
 for ell in (0.2, 0.4):
     gx, gy = blur_2d_grad(L2.grad, XX, YY, ell)
     phi, res = integrate_2d(gx, gy, d2)

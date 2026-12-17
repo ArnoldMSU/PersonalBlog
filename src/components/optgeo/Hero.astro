@@ -13,8 +13,23 @@ const at = (xs: number[], ys: (number | null)[], x: number) => {
   return (ys[k] as number) * (1 - t) + (ys[k + 1] as number) * t;
 };
 const Lf = (x: number) => 0.5 * x * x + 0.5 * (1 - Math.cos(10 * x));
+const fineX = Array.from({ length: 1200 }, (_, i) => -4.975 + (9.95 * i) / 1199);
 const gd = data.gd,
   hb = data.hb;
+// display only: a light Gaussian smoothing (sigma = 2 grid steps, 0.1 in x) of the
+// measured surface, which removes small kinks left by the finite number of runs
+const hbSmooth = hb.phi.map((_, i) => {
+  let s = 0,
+    w = 0;
+  for (let j = -6; j <= 6; j++) {
+    const k = i + j;
+    if (k < 0 || k >= hb.phi.length) continue;
+    const e = Math.exp(-(j * j) / 8);
+    s += e * (hb.phi[k] as number);
+    w += e;
+  }
+  return s / w;
+});
 const lift = 0.45; // balls sit on the curve, not in it
 const base = {
   x: [-4.6, 4.6] as [number, number],
@@ -52,23 +67,23 @@ const right: PlotSpec = {
     'smooth bowl without the small wells',
   ].join(' '),
   series: [
-    { x: data.x, y: data.L, style: 'dashed', opacity: 0.4, width: 1.3 },
-    { x: data.x, y: hb.phi, accent: true },
+    { x: fineX, y: fineX.map(Lf), style: 'dashed', opacity: 0.4, width: 1.3 },
+    { x: data.x, y: hbSmooth, accent: true },
   ],
   points: [
     ...hb.path.slice(1, -1).map((x) => ({
       x: x as number,
-      y: at(data.x, hb.phi, x as number) + lift,
+      y: at(data.x, hbSmooth, x as number) + lift,
       r: 2.2,
       opacity: 0.3,
     })),
-    { x: 4.5, y: at(data.x, hb.phi, 4.5) + lift, r: 5, hollow: true },
-    { x: hb.end, y: at(data.x, hb.phi, hb.end) + lift, r: 6 },
+    { x: 4.5, y: at(data.x, hbSmooth, 4.5) + lift, r: 5, hollow: true },
+    { x: hb.end, y: at(data.x, hbSmooth, hb.end) + lift, r: 6 },
   ],
   labels: [
     {
       x: hb.end,
-      y: at(data.x, hb.phi, hb.end) + 2.2,
+      y: at(data.x, hbSmooth, hb.end) + 2.2,
       text: 'reaches the bottom',
       prefer: 'above',
     },
@@ -98,6 +113,7 @@ const right: PlotSpec = {
   caption={[
     'Fig. 1 — Same loss, same start. Left: gradient descent. Right: heavy ball.',
     "Each solid curve is the surface rebuilt from that optimizer's steps alone.",
-    'Momentum descends a smooth bowl, so the small wells are not there for it.',
+    'Momentum descends a smooth bowl, so the small wells are not there for it (the',
+    'heavy-ball curve is lightly smoothed for display).',
   ].join(' ')}
 />

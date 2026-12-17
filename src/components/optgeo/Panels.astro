@@ -28,11 +28,72 @@ const { panels, caption, cols = panels.length, phoneCols = 1, legend } = Astro.p
 
 const isFrame = (s: any) =>
   s.x.length === 5 && s.x[0] === s.x[4] && s.y[0] === s.y[4] && (s.opacity ?? 1) <= 0.2;
+// Smooth curves, as in the design: every polyline is resampled along a Catmull-Rom
+// spline (it passes through the data points, so values are kept). Lines that are not
+// graphs of a function (contours, paths) first get a light moving average,
+// which removes the grid-scale zigzag of measured contours.
+const SUB = 8;
+const catmull = (xs: number[], ys: number[]) => {
+  const n = xs.length,
+    X: number[] = [],
+    Y: number[] = [];
+  const at = (a: number[], i: number) => a[Math.max(0, Math.min(n - 1, i))];
+  for (let i = 0; i < n - 1; i++)
+    for (let k = 0; k < SUB; k++) {
+      const t = k / SUB,
+        t2 = t * t,
+        t3 = t2 * t;
+      const f = (a: number[]) =>
+        0.5 *
+        (2 * at(a, i) +
+          (-at(a, i - 1) + at(a, i + 1)) * t +
+          (2 * at(a, i - 1) - 5 * at(a, i) + 4 * at(a, i + 1) - at(a, i + 2)) * t2 +
+          (-at(a, i - 1) + 3 * at(a, i) - 3 * at(a, i + 1) + at(a, i + 2)) * t3);
+      X.push(f(xs));
+      Y.push(f(ys));
+    }
+  X.push(xs[n - 1]);
+  Y.push(ys[n - 1]);
+  return [X, Y];
+};
+const average = (a: number[], closed: boolean) => {
+  const w = a.length >= 30 ? 4 : 2;
+  return a.map((_, i) => {
+    // open lines keep their end points: the window shrinks towards each end
+    const v = closed ? w : Math.min(w, i, a.length - 1 - i);
+    let s = 0,
+      c = 0;
+    for (let j = -v; j <= v; j++) {
+      let k = i + j;
+      if (closed) k = (k + a.length - 1) % (a.length - 1);
+      else if (k < 0 || k >= a.length) continue;
+      s += a[k];
+      c++;
+    }
+    return s / c;
+  });
+};
+const smooth = (s: any) => {
+  if (s.x.length < 4 || s.y.some((v: number | null) => v === null)) return s;
+  const xs = s.x as number[],
+    ys = s.y as number[];
+  const up = xs.every((v, i) => i === 0 || v >= xs[i - 1]),
+    down = xs.every((v, i) => i === 0 || v <= xs[i - 1]);
+  let [x, y] = [xs, ys];
+  if (!up && !down && xs.length >= 8) {
+    const closed = xs[0] === xs[xs.length - 1] && ys[0] === ys[ys.length - 1];
+    [x, y] = [average(xs, closed), average(ys, closed)];
+    if (closed) [x[x.length - 1], y[y.length - 1]] = [x[0], y[0]];
+  }
+  const [X, Y] = catmull(x, y);
+  return { ...s, x: X, y: Y };
+};
 const kit = (spec: PlotSpec): PlotSpec => ({
   ...spec,
   series: (spec.series ?? [])
     .filter((s) => !isFrame(s))
     .map((s) => {
+      s = smooth(s);
       if (s.accent || (s.opacity ?? 1) >= 1) return s;
       const { opacity, width, ...rest } = s;
       return { ...rest, soft: true };
