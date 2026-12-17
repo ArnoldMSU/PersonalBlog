@@ -8,9 +8,11 @@
  *   lipschitz  the gain L/N: one 200 Hz sine sampled finely (small steps) and coarsely
  *   waterfill  reverse water-filling: bits above the level θ, noise min(σ², θ) below
  *   slope      noise shape E^{2(1−γ)} for γ = 0, 1, 1.6
+ *   lsf        roots of P and Q alternate on the unit circle (line spectral frequencies)
+ *   tdac       Princen–Bradley: squared sine windows of consecutive frames sum to 1
  * Vector SVG drawn at the box's real width; labels sit on their own rows.
  */
-interface Props { kind: 'delta' | 'lipschitz' | 'waterfill' | 'slope'; caption?: string }
+interface Props { kind: 'delta' | 'lipschitz' | 'waterfill' | 'slope' | 'tdac' | 'lsf'; caption?: string }
 const { kind, caption } = Astro.props;
 ---
 <figure class="rv gl">
@@ -122,7 +124,52 @@ const { kind, caption } = Astro.props;
     });
   }
 
-  const draw: Record<string, (h: HTMLElement) => void> = { delta, lipschitz, waterfill, slope };
+  // Princen–Bradley: w_n² + w_{n+N}² = 1. Four frames of 2N samples, hop N.
+  function tdac(host: HTMLElement) {
+    const { svg, w } = canvas(host, 168, 'Squared windows of consecutive frames add up to one');
+    const pad = 8, top = 30, bot = 122, frames = 4, span = frames + 1; // in units of N
+    const X = (u: number) => pad + (u / span) * (w - 2 * pad);
+    const Y = (v: number) => bot - v * (bot - top);
+    for (let f = 0; f < frames; f++) {
+      const us = Array.from({ length: 201 }, (_, i) => f + (2 * i) / 200);
+      const vs = us.map((u) => Math.sin((Math.PI * (u - f)) / 2) ** 2);
+      el('path', { d: path(us.map(X), vs.map(Y)), fill: 'none', stroke: f % 2 ? INK : INK2, 'stroke-width': 2 }, svg);
+    }
+    line(svg, X(1), Y(1), X(frames), Y(1), { stroke: ACCENT, 'stroke-width': 2.5 });
+    line(svg, pad, bot, w - pad, bot, { stroke: LINE, 'stroke-width': 1 });
+    text(svg, X(1), Y(1) - 8, 'sum of the squared windows = 1', { fill: ACCENT });
+    text(svg, pad, 144, 'one curve per frame: w²(n)');
+    text(svg, pad, 162, 'where two meet: w²(n) + w²(n + N) = 1');
+  }
+
+  // LSFs: roots of P (ink) and Q (orange) alternate on the upper unit circle; A's roots inside.
+  function lsf(host: HTMLElement) {
+    const H = 180;
+    const { svg, w } = canvas(host, H, 'Roots of P and Q alternate on the unit circle');
+    const R = Math.min(130, (w - 40) / 2), cx = w / 2, cy = H - 34;
+    const P = (a: number, r = R) => [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+    const arc = Array.from({ length: 181 }, (_, i) => (Math.PI * i) / 180);
+    el('path', { d: path(arc.map((a) => P(a)[0]), arc.map((a) => P(a)[1])), fill: 'none', stroke: LINE, 'stroke-width': 1.5 }, svg);
+    line(svg, cx - R - 12, cy, cx + R + 12, cy, { stroke: LINE, 'stroke-width': 1 });
+    // ten angles in pairs around three formants, alternating P, Q
+    const w10 = [0.2, 0.34, 0.62, 0.78, 1.15, 1.32, 1.9, 2.25, 2.62, 2.9];
+    w10.forEach((a, i) => {
+      const [x, y] = P(a);
+      el('circle', { cx: x, cy: y, r: 4.5, fill: i % 2 ? ACCENT : INK, stroke: '#fff', 'stroke-width': 1.5 }, svg);
+    });
+    // roots of A: inside, near the close pairs
+    [[0.27, 0.86], [0.7, 0.82], [1.24, 0.8]].forEach(([a, r]) => {
+      const [x, y] = P(a, r * R);
+      el('path', { d: `M${x - 4} ${y - 4}l8 8M${x + 4} ${y - 4}l-8 8`, stroke: INK2, 'stroke-width': 1.5 }, svg);
+    });
+    text(svg, cx + R, cy + 16, 'ω = 0', { 'text-anchor': 'middle' });
+    text(svg, cx - R, cy + 16, 'π', { 'text-anchor': 'middle' });
+    text(svg, 4, 14, '● P   ', { fill: INK });
+    text(svg, 34, 14, '● Q', { fill: ACCENT });
+    text(svg, w - 4, 14, '× roots of A, inside', { 'text-anchor': 'end' });
+  }
+
+  const draw: Record<string, (h: HTMLElement) => void> = { delta, lipschitz, waterfill, slope, tdac, lsf };
   document.querySelectorAll<HTMLElement>('[data-glance]').forEach((host) => {
     mount(host, () => draw[host.dataset.glance!](host));
   });

@@ -209,27 +209,52 @@
     }
    },
    {
-    "codec": "DCT-domain LPC",
+    "codec": "MDCT-domain LPC",
     "cells": {
      "32": {
       "kbps": 32.0,
-      "stoi": 0.979,
-      "pesq": 4.04
+      "stoi": 0.989,
+      "pesq": 4.32
      },
      "24": {
       "kbps": 24.0,
-      "stoi": 0.963,
-      "pesq": 3.77
+      "stoi": 0.976,
+      "pesq": 4.1
      },
      "16": {
       "kbps": 16.0,
-      "stoi": 0.939,
-      "pesq": 3.33
+      "stoi": 0.958,
+      "pesq": 3.7
      },
      "12": {
       "kbps": 12.0,
-      "stoi": 0.919,
-      "pesq": 2.98
+      "stoi": 0.941,
+      "pesq": 3.33
+     }
+    }
+   },
+   {
+    "codec": "Block-DCT LPC",
+    "cells": {
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.97,
+      "pesq": 3.4
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.944,
+      "pesq": 2.84
+     },
+     "16": {
+      "kbps": 16.0,
+      "stoi": 0.908,
+      "pesq": 2.4
+     },
+     "12": {
+      "kbps": 12.0,
+      "stoi": 0.876,
+      "pesq": 2.18
      }
     }
    }
@@ -304,27 +329,52 @@
     }
    },
    {
-    "codec": "DCT-domain LPC",
+    "codec": "MDCT-domain LPC",
     "cells": {
      "64": {
       "kbps": 64.0,
-      "stoi": 0.993,
-      "pesq": 3.8
+      "stoi": 0.996,
+      "pesq": 4.21
      },
      "48": {
       "kbps": 48.0,
-      "stoi": 0.99,
-      "pesq": 3.7
+      "stoi": 0.992,
+      "pesq": 4.06
      },
      "32": {
       "kbps": 32.0,
-      "stoi": 0.98,
-      "pesq": 3.44
+      "stoi": 0.983,
+      "pesq": 3.76
      },
      "24": {
       "kbps": 24.0,
-      "stoi": 0.967,
-      "pesq": 3.18
+      "stoi": 0.972,
+      "pesq": 3.48
+     }
+    }
+   },
+   {
+    "codec": "Block-DCT LPC",
+    "cells": {
+     "64": {
+      "kbps": 64.0,
+      "stoi": 0.994,
+      "pesq": 3.66
+     },
+     "48": {
+      "kbps": 48.0,
+      "stoi": 0.986,
+      "pesq": 3.25
+     },
+     "32": {
+      "kbps": 32.0,
+      "stoi": 0.964,
+      "pesq": 2.48
+     },
+     "24": {
+      "kbps": 24.0,
+      "stoi": 0.939,
+      "pesq": 2.12
      }
     }
    }

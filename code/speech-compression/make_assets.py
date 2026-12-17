@@ -34,8 +34,8 @@ from codecflow import (
     PreEmphasis,
     ResidualCoder,
     Sync,
+    dsp,
 )
-from codecflow import dsp
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CLIPS = pathlib.Path(__file__).parent / "data" / "clips"

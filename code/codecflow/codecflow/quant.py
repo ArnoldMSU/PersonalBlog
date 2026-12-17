@@ -7,6 +7,7 @@ import math
 import torch
 
 from .core import DTYPE, Quantizer, tensor
+from .dsp import a_to_k, a_to_lsf, k_to_a, lsf_to_a
 
 
 class Uniform(Quantizer):
@@ -121,3 +122,55 @@ class LAR(Quantizer):
 
     def __repr__(self):
         return f"LAR({'+'.join(map(str, self.bit_list))} = {sum(self.bit_list)} bit)"
+
+
+class LSFSplitVQ(Quantizer):
+    """Reflection coefficients sent as line spectral frequencies (LSFs) with a split
+    vector quantizer: the p LSFs are cut into sub-vectors and each sub-vector is sent as
+    the index of its nearest entry in a trained codebook (Paliwal & Atal, 1993).
+
+    `codebooks` is a list of tensors, one per sub-vector, each (entries, size). A
+    codebook of 2^b entries costs b bits. The decoder sorts the LSFs and keeps them at
+    least `gap` radians apart, which keeps the filter stable.
+    """
+
+    def __init__(self, codebooks, gap: float = 0.01):
+        self.codebooks = [tensor(c) for c in codebooks]
+        self.sizes = [c.shape[1] for c in self.codebooks]
+        self.bit_list = [int(round(math.log2(len(c)))) for c in self.codebooks]
+        self.gap = gap
+
+    @property
+    def bits(self):  # per value, average (for display only)
+        return sum(self.bit_list) / sum(self.sizes)
+
+    def total_bits(self, dim: int) -> int:
+        assert dim == sum(self.sizes), "codebooks are for another order"
+        return sum(self.bit_list)
+
+    def split(self, w):
+        return torch.split(w, self.sizes, -1)
+
+    def encode(self, k):
+        w = a_to_lsf(k_to_a(tensor(k).clamp(-0.9999, 0.9999)))
+        cols = []
+        for part, book in zip(self.split(w), self.codebooks):
+            cols.append(torch.cdist(part, book.to(part.device)).argmin(-1))
+        return torch.stack(cols, -1)
+
+    def lsf(self, idx):
+        """Decoded LSFs: the chosen entries side by side, sorted and spaced."""
+        idx = tensor(idx, torch.long)
+        parts = [b.to(idx.device)[idx[..., i]] for i, b in enumerate(self.codebooks)]
+        w = torch.cat(parts, -1).sort(-1).values
+        out = [w[..., 0].clamp(min=self.gap)]
+        for i in range(1, w.shape[-1]):
+            out.append(torch.maximum(w[..., i], out[-1] + self.gap))
+        return torch.stack(out, -1).clamp(max=math.pi - self.gap)
+
+    def decode(self, idx):
+        return a_to_k(lsf_to_a(self.lsf(idx)))
+
+    def __repr__(self):
+        parts = "+".join(f"{s}:{b}" for s, b in zip(self.sizes, self.bit_list))
+        return f"LSFSplitVQ({parts} = {sum(self.bit_list)} bit)"

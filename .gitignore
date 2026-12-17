@@ -7,3 +7,4 @@ dist/
 .DS_Store
 newsletter-preview.html
 __pycache__/
+code/speech-compression/data/train/

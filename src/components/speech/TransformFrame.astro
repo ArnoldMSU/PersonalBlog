@@ -3,7 +3,7 @@
  * One 20 ms frame inside a transform coder. Top: the frame's MDCT spectrum (thin), the level
  * the coder sends or derives (thick), and the coding noise (dashed), in dB over 0–4 kHz.
  * Bottom: bits spent on each bin; bins with 0 bits are noise-filled. Tabs switch the coder
- * (MDCT with band levels / DCT-domain LPC with the LPC envelope) and the frame (vowel / hiss).
+ * (MDCT with band levels / MDCT-domain LPC with the LPC envelope) and the frame (vowel / hiss).
  * Data: visuals.json → frames (make_visuals.py).
  */
 interface Props { data: unknown; caption?: string }
@@ -15,7 +15,7 @@ const { data, caption } = Astro.props;
       <div class="grp" role="group" aria-label="Coder">
         <span class="mono k">coder</span>
         <button type="button" class="chip on" data-coder="mdct">MDCT</button>
-        <button type="button" class="chip" data-coder="dctlpc">DCT-domain LPC</button>
+        <button type="button" class="chip" data-coder="dctlpc">MDCT-domain LPC</button>
       </div>
       <div class="grp" role="group" aria-label="Frame">
         <span class="mono k">frame</span>

@@ -29,11 +29,11 @@
    "stoi": 0.986
   },
   {
-   "codec": "DCT-domain LPC",
+   "codec": "MDCT-domain LPC",
    "family": "transform",
    "kbps": 32,
-   "pesq": 3.44,
-   "stoi": 0.98
+   "pesq": 3.76,
+   "stoi": 0.983
   }
  ],
  "audio": [
@@ -67,7 +67,7 @@
    "src": "/audio/speech-compression/wb-mdct.wav"
   },
   {
-   "label": "DCT-domain LPC",
+   "label": "MDCT-domain LPC",
    "meta": "32 kbps",
    "src": "/audio/speech-compression/wb-dctlpc.wav"
   }

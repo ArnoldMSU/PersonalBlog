@@ -1,5 +1,5 @@
 """Figures and sounds for the coder sections of the write-up: adaptive quantization on
-wavelet bands and the LPC envelope in the DCT domain.
+wavelet bands and the LPC envelope in the MDCT domain.
 
     python make_coders.py        # after fetch_clips.py; about two minutes
 
@@ -8,25 +8,35 @@ pipelines, tables) to src/content/writing/speech-compression/data/coders.json.
 """
 
 import json
+import pathlib
 
 import numpy as np
-import torch
 import pywt
+import torch
+from make_assets import DATA, SR, load, numpy, quality, r, save, voiced_window
 from scipy.interpolate import make_smoothing_spline
 from scipy.signal import welch
 
 from codecflow import (
+    DCTLPC,
     LAR,
     AdaptiveDelta,
     Codec,
-    DCTLPC,
     LogUniform,
+    LSFSplitVQ,
     Wavelet,
 )
-from make_assets import DATA, SR, load, numpy, quality, r, save, voiced_window
 
 NAMES = ["en-male", "en-female", "en-male-2", "en-female-2"]
 LAR10 = LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2])  # 41 bits for 10 reflection coefficients
+BOOKS = pathlib.Path(__file__).parent / "codebooks"
+
+
+def lsf_vq(name: str) -> LSFSplitVQ:
+    """Trained split VQ of the LSFs (make_lsf.py): "nb-30" at 8 kHz, "wb-30" at 16 kHz,
+    3 + 3 + 4 LSFs with 10 bits each."""
+    books = torch.load(BOOKS / f"lsf-{name}.pt")
+    return LSFSplitVQ([b.to(torch.float64) for b in books])
 
 
 # --------------------------------------------------------------------------------------
@@ -57,16 +67,18 @@ def wavelet_codec(bits=None, kbps=None, low="pcm", levels=3, frame=160) -> Codec
     return (split >> coder).named("Wavelet + adaptive quantizer")
 
 
-def dct_lpc_codec(kbps=20) -> Codec:
+def dct_lpc_codec(kbps=20, transform="mdct") -> Codec:
     stage = DCTLPC(
         hop=160,
         kbps=kbps,
-        lpc_quant=LAR10,
+        lpc_quant=lsf_vq("nb-30"),
         gain_quant=LogUniform(6, 1e-4, 10.0),
         shape=1.6,
         noise_fill=0.3,
+        transform=transform,
     )
-    return Codec([stage], "DCT-domain LPC")
+    name = "MMDCT-domain LPC" if transform == "mdct" else "Block-DCT LPC"
+    return Codec([stage], name)
 
 
 # --------------------------------------------------------------------------------------
@@ -273,7 +285,7 @@ def main():
             "pesq": round(wav["pesq"], 2),
         },
         {
-            "codec": "DCT-domain LPC",
+            "codec": "MDCT-domain LPC",
             "family": "transform",
             "kbps": 16,
             "stoi": dct["stoi"],

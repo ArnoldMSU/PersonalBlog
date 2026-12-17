@@ -12,13 +12,12 @@ import base64
 import json
 
 import numpy as np
-import torch
 import pywt
 import soundfile as sf
-from scipy.signal import resample, stft
-
+import torch
 from make_assets import DATA, ROOT, SR, load, numpy, r, transform, voiced_window
 from make_coders import dct_lpc_codec
+from scipy.signal import resample, stft
 
 SPEC = ROOT / "public" / "data" / "speech-compression"
 AUDIO = ROOT / "public"

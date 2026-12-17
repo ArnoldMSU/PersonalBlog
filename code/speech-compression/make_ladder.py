@@ -81,8 +81,12 @@ def nb_grid():
             "cells": {kb: mean_q(transform(kb)) for kb in NB_GRID},
         },
         {
-            "codec": "DCT-domain LPC",
+            "codec": "MDCT-domain LPC",
             "cells": {kb: mean_q(dct_lpc_codec(kb)) for kb in NB_GRID},
+        },
+        {
+            "codec": "Block-DCT LPC",
+            "cells": {kb: mean_q(dct_lpc_codec(kb, "dct")) for kb in NB_GRID},
         },
     ]
     for r in rows:
@@ -105,8 +109,12 @@ def wb_grid():
             "cells": {kb: wb(mdct_wb(kb)) for kb in WB_GRID},
         },
         {
-            "codec": "DCT-domain LPC",
+            "codec": "MDCT-domain LPC",
             "cells": {kb: wb(dct_lpc_wb(kb)) for kb in WB_GRID},
+        },
+        {
+            "codec": "Block-DCT LPC",
+            "cells": {kb: wb(dct_lpc_wb(kb, "dct")) for kb in WB_GRID},
         },
     ]
     for r in rows:

@@ -10,7 +10,6 @@ import torch.nn.functional as F
 from . import dsp
 from .core import DTYPE, Context, Param, Quantizer, Stage, device, tensor
 
-
 # --------------------------------------------------------------------------------------
 # Shared helpers
 # --------------------------------------------------------------------------------------
@@ -59,6 +58,12 @@ def _overlap_add(frames: torch.Tensor, hop: int) -> torch.Tensor:
 
 
 # region: waterfill
+def _dct4(N: int) -> torch.Tensor:
+    """Orthonormal DCT-IV matrix (N x N): the MDCT's kernel without the folding."""
+    n = torch.arange(N, dtype=DTYPE, device=device())
+    return math.sqrt(2 / N) * torch.cos(math.pi / N * torch.outer(n + 0.5, n + 0.5))
+
+
 def _bisect(level, cost, budget, bmax, n=40):
     """b = clip(round(level − θ), 0, bmax) bits,
     with the water level θ found by bisection,
@@ -672,8 +677,7 @@ class MDCTCoder(Stage):
 
 
 class DCTLPC(Stage):
-    """The vocal tract applied in the DCT domain (TCX in AMR-WB+ works the same way).
-
+    """The vocal tract applied in the MDCT domain (TCX in AMR-WB+ works the same way).
 
     Each MDCT frame X is divided by the LPC envelope E_k = 1/|A(e^{jω_k})| sampled at the
     bin frequencies. What is left, U = X / (g E), is flat ("whitened") and is quantized
@@ -685,6 +689,10 @@ class DCTLPC(Stage):
     With `bands` > 1 the gain is sent per band (equal-width bands), which corrects the
     envelope where the LPC fit is poor. At 16 kHz this keeps U flat: with one gain,
     U/g peaks at 15–18 and a 6-bit quantizer overloads.
+
+    transform="dct" replaces the MDCT by a block DCT-IV: frames of N samples, no
+    window and no overlap, same bin frequencies. Everything else is unchanged, so the
+    two differ only in how frames meet.
     """
 
     def __init__(
@@ -699,7 +707,10 @@ class DCTLPC(Stage):
         noise_fill: float = 0.5,
         bands: int = 1,
         seed: int = 0,
+        transform: str = "mdct",
     ):
+        assert transform in ("mdct", "dct")
+        self.transform = transform
         self.bands = bands
         self.hop = hop
         self.kbps = kbps
@@ -727,6 +738,24 @@ class DCTLPC(Stage):
 
     def mdct(self):
         return _mdct_mats(self.hop)
+
+    def forward(self, raw):
+        """Coefficients of raw 2N-sample frames (hop N): (frames, N)."""
+        N = self.hop
+        if self.transform == "dct":  # the central N samples, no window
+            return raw[:, N // 2 : N // 2 + N] @ _dct4(N).T
+        win, C = self.mdct()
+        return (raw * win) @ C.T
+
+    def inverse(self, X, m):
+        """Signal of m samples from coefficients: inverse MDCT and overlap-add, or the
+        inverse DCT-IV of each block, blocks side by side."""
+        N = self.hop
+        if self.transform == "dct":
+            y = (X @ _dct4(N)).reshape(-1)
+            return y[N // 2 : N // 2 + m]
+        win, C = self.mdct()
+        return _overlap_add(win * (X @ C), N)[N : N + m]
 
     def envelope(self, k):
         """E_k = 1/|A(e^{jω_k})| at ω_k = π(k+½)/N, for one frame or a batch."""
@@ -757,20 +786,29 @@ class DCTLPC(Stage):
             [U[:, band == j].pow(2).mean(1).sqrt() for j in range(self.bands)], 1
         )
 
-    def analyze(self, ctx: Context):
-        x, N = ctx["signal"], self.hop
-        win, C = self.mdct()
+    def frames(self, x):
+        """Raw frames of 2N samples every N samples (the first one centred on 0)."""
+        N = self.hop
         count = math.ceil(len(x) / N) + 1
-        xp = F.pad(x, (N, count * N - len(x)))
-        seg = xp.unfold(0, 2 * N, N)[:count] * win  # all frames at once
-        r = dsp.autocorr(seg, self.order)
+        xp = F.pad(tensor(x), (N, count * N - len(x)))
+        return xp.unfold(0, 2 * N, N)[:count]
+
+    def reflection(self, raw, rate):
+        """Unquantized reflection coefficients of every frame: the sine window (for both
+        transforms), a little white noise and a Gaussian lag window."""
+        win, _ = self.mdct()
+        r = dsp.autocorr(raw * win, self.order)
         r[:, 0] = r[:, 0] * 1.0001 + 1e-9
-        r = r * dsp.gaussian_lag_window(self.order, ctx.rate)
-        _, k, _ = dsp.levinson(r, self.order)
+        r = r * dsp.gaussian_lag_window(self.order, rate)
+        return dsp.levinson(r, self.order)[1]
+
+    def analyze(self, ctx: Context):
+        raw = self.frames(ctx["signal"])  # all frames at once
+        k = self.reflection(raw, ctx.rate)
         # quantize now, so the encoder works with the decoder's envelope
         k = self.lpc_quant.decode(self.lpc_quant.encode(k))
         E = self.envelope(k)
-        U = (seg @ C.T) / E
+        U = self.forward(raw) / E
         g = self.gain_quant.decode(self.gain_quant.encode(self.__gains(U) + 1e-9))
         G = g[:, self.band_of()]  # gain of every bin
         bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(ctx.rate))
@@ -781,8 +819,7 @@ class DCTLPC(Stage):
 
     # region: dctlpc-decoder
     def synthesize(self, ctx: Context):
-        N, win, C = self.hop, *self.mdct()
-        n = len(ctx["g"])
+        N, n = self.hop, len(ctx["g"])
         g = ctx["g"].reshape(n, self.bands)
         # envelope E from the 41-bit LPC
         E = self.envelope(ctx["k"])
@@ -796,10 +833,9 @@ class DCTLPC(Stage):
         z = _randn(gen, n, N) * self.noise_fill
         U = torch.where(bits == 0, z, ctx["u"])
         # X = g · E · U, then the inverse MDCT
-        frames = win * ((G * E * U) @ C)
-        y = _overlap_add(frames, N)
+        X = G * E * U
         m = ctx["n_samples"]
-        ctx["signal"] = y[N : N + m]
+        ctx["signal"] = self.inverse(X, m)
 
     # endregion
 

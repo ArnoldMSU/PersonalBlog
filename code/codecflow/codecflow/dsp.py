@@ -67,6 +67,75 @@ def k_to_a(ks: torch.Tensor) -> torch.Tensor:
     return -c
 
 
+def a_to_k(a: torch.Tensor) -> torch.Tensor:
+    """Step-down recursion: predictor coefficients a -> reflection coefficients."""
+    c = -tensor(a)
+    ks = []
+    while c.shape[-1]:
+        k = c[..., -1]
+        ks.append(k)
+        c = c[..., :-1]
+        c = (c - k[..., None] * c.flip(-1)) / (1 - k * k)[..., None]
+    return torch.stack(ks[::-1], -1)
+
+
+# --------------------------------------------------------------------------------------
+# Line spectral frequencies
+# --------------------------------------------------------------------------------------
+def _sum_diff(a: torch.Tensor):
+    """P(z) = A(z) + z^-(p+1) A(1/z) and Q(z) = A(z) − z^-(p+1) A(1/z), with the trivial
+    roots z = −1 (of P) and z = 1 (of Q) divided out; p even. Coefficients of z^0..z^-p.
+    """
+    A = F.pad(torch.cat([torch.ones_like(a[..., :1]), -a], -1), (0, 1))
+    P, Q = A + A.flip(-1), A - A.flip(-1)
+    p_out, q_out = [P[..., 0]], [Q[..., 0]]
+    for i in range(1, a.shape[-1] + 1):  # synthetic division by (1 + z^-1), (1 − z^-1)
+        p_out.append(P[..., i] - p_out[-1])
+        q_out.append(Q[..., i] + q_out[-1])
+    return torch.stack(p_out, -1), torch.stack(q_out, -1)
+
+
+def _angles(poly: torch.Tensor) -> torch.Tensor:
+    """Angles in (0, π) of the roots of a polynomial in z^-1 whose roots are conjugate
+    pairs on the unit circle, sorted."""
+    c = poly / poly[..., :1]
+    m = c.shape[-1] - 1
+    comp = torch.zeros(*c.shape[:-1], m, m, dtype=c.dtype, device=c.device)
+    comp[..., 0, :] = -c[..., 1:]
+    comp[..., 1:, :-1] = torch.eye(m - 1, dtype=c.dtype, device=c.device)
+    ang = torch.linalg.eigvals(comp).angle().abs()
+    return ang.sort(-1).values[..., ::2]  # each pair once
+
+
+def a_to_lsf(a: torch.Tensor) -> torch.Tensor:
+    """Line spectral frequencies ω_1 < … < ω_p in (0, π) of A(z) = 1 − Σ a_i z^-i: the
+    angles of the roots of P and Q, which lie on the unit circle and interlace when A is
+    minimum phase. p must be even."""
+    a = tensor(a)
+    P, Q = _sum_diff(a)
+    return torch.cat([_angles(P), _angles(Q)], -1).sort(-1).values
+
+
+def lsf_to_a(w: torch.Tensor) -> torch.Tensor:
+    """Inverse of a_to_lsf: P and Q from their roots, then A = (P + Q)/2."""
+    w = tensor(w)
+    one = torch.ones_like(w[..., :1])
+    # first LSF is a root of P (P has the root −1, Q the root +1)
+    P = _mul_pairs(w[..., 0::2], one)
+    Q = _mul_pairs(w[..., 1::2], -one)
+    A = (P + Q) / 2
+    return -A[..., 1:-1]
+
+
+def _mul_pairs(ws: torch.Tensor, edge: torch.Tensor) -> torch.Tensor:
+    """(1 + edge·z^-1) · Π_i (1 − 2 cos ω_i z^-1 + z^-2), coefficients of z^0, z^-1, …"""
+    c = torch.cat([torch.ones_like(edge), edge], -1)
+    for i in range(ws.shape[-1]):
+        t = -2 * torch.cos(ws[..., i : i + 1])
+        c = F.pad(c, (0, 2)) + t * F.pad(c, (1, 1)) + F.pad(c, (2, 0))
+    return c
+
+
 def lpc(x: torch.Tensor, order: int) -> torch.Tensor:
     """Predictor coefficients by the autocorrelation method (solves R a = r)."""
     r = autocorr(x, order)

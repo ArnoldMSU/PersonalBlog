@@ -1,11 +1,13 @@
 """codecflow: speech codecs as readable chains of stages."""
 
 from .core import Codec, Context, Param, Quantizer, Result, Stage
-from .quant import LAR, LogUniform, MuLaw, Uniform
+from .quant import LAR, LogUniform, LSFSplitVQ, MuLaw, Uniform
 from .stages import (
     ADPCM,
+    DCTLPC,
     LPC,
     PCM,
+    AdaptiveDelta,
     Excitation,
     Frames,
     Gain,
@@ -14,9 +16,7 @@ from .stages import (
     PreEmphasis,
     ResidualCoder,
     Sync,
-    DCTLPC,
     Wavelet,
-    AdaptiveDelta,
 )
 
 __all__ = [
@@ -27,6 +27,7 @@ __all__ = [
     "Result",
     "Stage",
     "LAR",
+    "LSFSplitVQ",
     "LogUniform",
     "MuLaw",
     "Uniform",
