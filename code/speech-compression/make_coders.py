@@ -1,5 +1,5 @@
 """Figures and sounds for the coder sections of the write-up: adaptive quantization on
-wavelet bands, sigma-delta, and the LPC envelope in the DCT domain.
+wavelet bands and the LPC envelope in the DCT domain.
 
     python make_coders.py        # after fetch_clips.py; about two minutes
 
@@ -11,8 +11,7 @@ import json
 
 import numpy as np
 import pywt
-from pesq import pesq
-from scipy.signal import resample_poly, welch
+from scipy.signal import welch
 
 from codecflow import (
     LAR,
@@ -54,28 +53,6 @@ def dct_lpc_codec(kbps=20) -> Codec:
         noise_fill=0.3,
     )
     return Codec([stage], "DCT-domain LPC")
-
-
-def sigma_delta(x, order):
-    """One-bit sigma-delta. Order 1 is the scheme of Proposition 2: q = sign(x + u),
-    u += x − q. Order 2 puts two integrators in the loop: q = sign(u2)."""
-    q, u1, u2 = np.empty_like(x), 0.0, 0.0
-    for n, v in enumerate(x):
-        if order == 1:
-            q[n] = 1.0 if v + u1 >= 0 else -1.0
-            u1 += v - q[n]
-        else:
-            q[n] = 1.0 if u2 >= 0 else -1.0
-            u1 += v - q[n]
-            u2 += u1 - q[n]
-    return q
-
-
-def sigma_delta_codec(x, osr, order):
-    """Upsample by osr, one bit per sample, low-pass and decimate back."""
-    peak = np.abs(x).max()
-    up = resample_poly(x, osr, 1) * 0.5 / peak
-    return resample_poly(sigma_delta(up, order), 1, osr)[: len(x)] / 0.5 * peak
 
 
 # --------------------------------------------------------------------------------------
@@ -174,33 +151,6 @@ def wavelet_section():
                 "label": f"{best(x, SR).kbps:.0f} kbps",
                 "meta": "bits 5·5·4·3",
                 "src": save("wax-31", best(x, SR).audio[: len(x)]),
-            },
-        ],
-    }
-
-
-def sigma_delta_section():
-    curves = []
-    for order in (1, 2):
-        pts = []
-        for osr in (8, 16, 32, 64, 128):
-            vals = [
-                pesq(SR, x, sigma_delta_codec(x, osr, order), "nb")
-                for x in (load(n) for n in NAMES[:2])
-            ]
-            pts.append([osr, round(float(np.mean(vals)), 2)])
-            print("sigma-delta", order, osr, pts[-1], flush=True)
-        curves.append({"order": order, "points": pts})
-    x = load("en-male")
-    y = sigma_delta_codec(x, 64, 2)
-    return {
-        "curves": curves,
-        "audio": [
-            {"label": "Original", "src": "/audio/speech-compression/pipe-orig.wav"},
-            {
-                "label": "1 bit, 64× oversampled",
-                "meta": f"2nd order · PESQ {quality(x, y)['pesq']:.2f}",
-                "src": save("sigma-delta-64", y),
             },
         ],
     }
@@ -308,7 +258,6 @@ def dct_lpc_section():
 def main():
     out = {
         "wavelet": wavelet_section(),
-        "sigma_delta": sigma_delta_section(),
         "dct_lpc": dct_lpc_section(),
     }
     wav = out["wavelet"]["ladder"][1]

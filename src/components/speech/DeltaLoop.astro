@@ -1,0 +1,148 @@
+---
+/**
+ * Open-loop vs closed-loop delta coding of a smooth signal, stacked top to bottom:
+ * the signal, its differences, the quantized differences, the decoder's sum without and with
+ * the loop, and both errors. Open loop: the decoder sums Q(x_n − x_{n−1}), so quantization
+ * errors add up. Closed loop: the encoder quantizes x_n − x̂_{n−1} against its own decoded
+ * value, so the error stays within Δ/2 (Proposition 1). Δ is the step of Proposition 1:
+ * (2^{b−1} − ½)Δ = max |x_n − x_{n−1}|. Drawn as SVG at the box's real size.
+ */
+interface Props { caption?: string }
+const { caption } = Astro.props;
+---
+<figure class="rv dl" data-dl>
+  <div class="card panel dots white">
+    <div class="ctl">
+      <div class="grp" role="group" aria-label="Bits per difference">
+        <span class="mono k">bits per difference</span>
+        <button type="button" class="chip on" data-bits="2">2</button>
+        <button type="button" class="chip" data-bits="3">3</button>
+        <button type="button" class="chip" data-bits="4">4</button>
+      </div>
+    </div>
+    <div class="plot" data-dlplot role="img"
+      aria-label="A smooth signal, its differences, the quantized differences, open-loop and closed-loop reconstructions and their errors"></div>
+    <div class="nums">
+      <div><span class="mono k">max error, open loop</span><span class="v" data-eo>–</span></div>
+      <div><span class="mono k">max error, closed loop</span><span class="v" data-ec>–</span></div>
+      <div><span class="mono k">bound Δ/2, Prop. 1</span><span class="v" data-eb>–</span></div>
+    </div>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, text, canvas, path, mount, INK, INK2, LINE, SANS } from './svg';
+
+  const N = 120;
+  const f = (t: number) => 0.6 * Math.sin(2 * Math.PI * 1.3 * t) + 0.3 * Math.sin(2 * Math.PI * 3.1 * t + 1);
+  const x = Array.from({ length: N }, (_, i) => f(i / N));
+  const d = x.map((v, i) => (i ? v - x[i - 1] : 0));
+  const maxStep = Math.max(...d.map(Math.abs));
+
+  function run(bits: number) {
+    const top = 2 ** (bits - 1);
+    const delta = maxStep / (top - 0.5);
+    const Q = (u: number) => delta * (Math.min(top - 1, Math.max(-top, Math.floor(u / delta))) + 0.5);
+    // x_0 is sent exactly in both schemes, so the plots start together
+    const qd = d.map((u, i) => (i ? Q(u) : 0));
+    const open = [x[0]], closed = [x[0]];
+    for (let i = 1; i < N; i++) {
+      open.push(open[i - 1] + qd[i]);
+      closed.push(closed[i - 1] + Q(x[i] - closed[i - 1]));
+    }
+    return { delta, qd, open, closed };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-dl]').forEach((fig) => {
+    const host = fig.querySelector<HTMLElement>('[data-dlplot]')!;
+    let bits = 2;
+    const out = (k: string) => fig.querySelector<HTMLElement>(`[data-${k}]`)!;
+
+    function draw() {
+      const { delta, qd, open, closed } = run(bits);
+      const eo = x.map((v, i) => v - open[i]), ec = x.map((v, i) => v - closed[i]);
+      const lab = 20;
+      const rows = [
+        { key: 'x', h: 84, title: 'signal x(t) and its samples xₙ' },
+        { key: 'd', h: 64, title: 'differences dₙ = xₙ − xₙ₋₁' },
+        { key: 'q', h: 64, title: `quantized differences Q(dₙ), ${2 ** bits} levels` },
+        { key: 'o', h: 84, title: 'open loop: decoder sums Q(dₙ), errors add up' },
+        { key: 'c', h: 84, title: 'closed loop: encoder quantizes xₙ − x̂ₙ₋₁' },
+        { key: 'e', h: 84, title: 'error xₙ − x̂ₙ: open loop (dashed), closed loop (solid)' },
+      ];
+      const H = rows.reduce((s, r) => s + r.h + lab + 10, 0);
+      const { svg, w } = canvas(host, H);
+      const x0 = 4, x1 = w - 4;
+      const T = (i: number) => x0 + ((i + 0.5) / N) * (x1 - x0);
+      const xs = x.map((_, i) => T(i));
+      const ys = Math.max(...x.map(Math.abs), ...open.map(Math.abs)) * 1.06;
+      const ds = maxStep * 1.15;
+      const es = Math.max(...eo.map(Math.abs), delta) * 1.08;
+      let y0 = 0;
+      for (const r of rows) {
+        text(svg, x0, y0 + 14, r.title, { fill: INK, 'font-family': SANS, 'font-size': 12.5 });
+        const top = y0 + lab, mid = top + r.h / 2, amp = r.h / 2 - 3;
+        el('line', { x1: x0, x2: x1, y1: mid, y2: mid, stroke: LINE }, svg);
+        const S = (v: number, s: number) => mid - (v / s) * amp;
+        const line = (v: number[], s: number, a: Record<string, string | number>) =>
+          el('path', { d: path(xs, v.map((u) => S(u, s))), fill: 'none', 'stroke-linejoin': 'round', ...a }, svg);
+        const stems = (v: number[], s: number, a: Record<string, string | number>) => {
+          const g = el('g', a, svg);
+          v.forEach((u, i) => { if (i) el('line', { x1: xs[i], x2: xs[i], y1: mid, y2: S(u, s) }, g); });
+        };
+        if (r.key === 'x') {
+          const fine = Array.from({ length: 4 * N }, (_, i) => f(i / (4 * N)));
+          el('path', { d: path(fine.map((_, i) => x0 + (i / (4 * N)) * (x1 - x0)), fine.map((u) => S(u, ys))), fill: 'none', stroke: INK, 'stroke-width': 1.8 }, svg);
+          const g = el('g', { fill: INK }, svg);
+          x.forEach((u, i) => el('circle', { cx: xs[i], cy: S(u, ys), r: 1.6 }, g));
+        } else if (r.key === 'd') {
+          stems(d, ds, { stroke: INK, 'stroke-width': 1.3 });
+        } else if (r.key === 'q') {
+          const g = el('g', { stroke: LINE, 'stroke-dasharray': '2 4' }, svg);
+          const topL = 2 ** (bits - 1);
+          for (let k = -topL; k < topL; k++) el('line', { x1: x0, x2: x1, y1: S((k + 0.5) * delta, ds), y2: S((k + 0.5) * delta, ds) }, g);
+          stems(d, ds, { stroke: INK, 'stroke-width': 1, 'stroke-opacity': 0.25 });
+          stems(qd, ds, { stroke: INK, 'stroke-width': 1.6 });
+        } else if (r.key === 'o' || r.key === 'c') {
+          line(x, ys, { stroke: INK, 'stroke-opacity': 0.3, 'stroke-width': 4 });
+          line(r.key === 'o' ? open : closed, ys, { stroke: INK, 'stroke-width': 1.6 });
+        } else {
+          el('rect', { x: x0, y: S(delta / 2, es), width: x1 - x0, height: S(-delta / 2, es) - S(delta / 2, es), fill: INK, 'fill-opacity': 0.08 }, svg);
+          line(eo, es, { stroke: INK2, 'stroke-width': 1.8, 'stroke-dasharray': '6 4' });
+          line(ec, es, { stroke: INK, 'stroke-width': 1.8 });
+        }
+        y0 = top + r.h + 10;
+      }
+      const m = (v: number[]) => Math.max(...v.map(Math.abs));
+      out('eo').textContent = m(eo).toFixed(3);
+      out('ec').textContent = m(ec).toFixed(3);
+      out('eb').textContent = (delta / 2).toFixed(3);
+    }
+
+    const redraw = mount(host, draw);
+    fig.querySelectorAll<HTMLButtonElement>('[data-bits]').forEach((b) => b.addEventListener('click', () => {
+      bits = Number(b.dataset.bits);
+      fig.querySelectorAll('[data-bits]').forEach((c) => c.classList.toggle('on', c === b));
+      redraw();
+    }));
+  });
+</script>
+<style>
+  .dl { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .grp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .k { font-size: 12px; color: var(--ink-2); }
+  .chip { all: unset; cursor: pointer; font: 400 13px var(--mono); padding: 8px 14px; border-radius: 999px; background: var(--chip); }
+  .chip.on { background: var(--ink); color: #fff; }
+  .plot { width: 100%; }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .nums div { display: flex; flex-direction: column; gap: 4px; }
+  .v { font: 400 20px var(--mono); color: var(--ink); }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) {
+    .card { padding: 16px; }
+    .nums { grid-template-columns: 1fr; }
+    .nums div { flex-direction: row; justify-content: space-between; align-items: baseline; }
+    .v { font-size: 16px; }
+  }
+</style>

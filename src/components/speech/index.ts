@@ -8,7 +8,7 @@ export { default as VowelSynth } from './VowelSynth.astro';
 export { default as CodecTable } from './CodecTable.astro';
 export { default as CodecPipeline } from './CodecPipeline.astro';
 export { default as SourceSwap } from './SourceSwap.astro';
-export { default as SigmaDelta } from './SigmaDelta.astro';
+export { default as DeltaLoop } from './DeltaLoop.astro';
 export { default as WaveletSplit } from './WaveletSplit.astro';
 export { default as QuantizerView } from './QuantizerView.astro';
 export { default as TransformFrame } from './TransformFrame.astro';
