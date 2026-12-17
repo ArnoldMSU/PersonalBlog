@@ -121,6 +121,21 @@ def quick(lrs: str = "2e-4,5e-4,1e-3", steps: int = 3000, tag: str = "sweep-v2")
     print("quick sweep call:", quick_sweep.spawn(lrs, steps, tag).object_id)
 
 
+@app.function(volumes={V: vol}, gpu=GPU, cpu=4, memory=32768, timeout=900)
+def bench_coder(batch: int = 32, frames: int = 128):
+    """GPU pulse-coding time for one training batch (mixed bitrates), ms."""
+    sh(f"""python -c "
+import sys, time, torch, numpy as np; sys.path.insert(0, '.')
+from gpu_coder import OnTheFlyCoder
+A = np.load('{SMALL}/3k/shard_000_audio.npy'); N, T, B = 320, {frames}, {batch}
+x = torch.from_numpy(np.stack([A[i * 9000 : i * 9000 + (T + 2) * N] for i in range(B)]).astype(np.float32)).cuda()
+c = OnTheFlyCoder((3, 4, 5, 6, 7, 8), 'cuda'); c(x[:6], torch.tensor([3, 4, 5, 6, 7, 8], device='cuda'))
+for _ in range(5):
+    torch.cuda.synchronize(); t = time.time(); c(x); torch.cuda.synchronize()
+    print('coding ms per batch', round(1000 * (time.time() - t), 1), flush=True)
+" """)
+
+
 @app.local_entrypoint()
 def prep_only():
     """modal run --detach modal_app.py::prep_only  -> the full data prep alone (resumes)."""
