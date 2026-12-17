@@ -326,7 +326,8 @@ At 30 bits the split VQ is transparent; scalar log-area ratios are far from it e
 <Gist>
 - 1: a voiced frame is a fundamental $F_0$ plus its multiples, scaled by the vocal-tract envelope. Its DCT is a row of peaks under a smooth curve.
 - 2: blurring $|X_k|$ over more than one harmonic spacing removes the peaks and leaves the envelope $E_k$.
-- 3: dividing by $E_k$ leaves the source, a pulse train, which is as periodic as a signal gets. Its DCT is a few equal pulses, cheap to code, and the bits per bin follow from $E_k$ for free.
+- 3: dividing by $E_k$ leaves a flat comb: equal peaks every $F_0$, a sequence that is close to periodic across the bins.
+- 4: the cosine transform of a periodic sequence is a few pulses. Transformed once more, the flat comb becomes pulses one pitch period apart: the source, cheap to code.
 - Block DCT with a 30-bit blurred envelope: PESQ 3.52 at 32 kbps.
 <GistSketch kind="transform" slot="visual" />
 </Gist>
@@ -337,28 +338,34 @@ $$
 X_k = \sqrt{\tfrac{2}{N}} \sum_{n=0}^{N-1} x_n \cos\!\Big(\frac{\pi}{N}\big(n+\tfrac12\big)\big(k+\tfrac12\big)\Big), \qquad k = 0, \dots, N-1 .
 $$
 
-**The idea in three steps.** It rests on one fact about periodic signals, and Fig. 9 shows it.
+**The idea in four steps.** It rests on one fact used twice: the cosine transform of a periodic sequence is a few pulses. Fig. 9 shows each step.
 
 1. A voiced frame is periodic with period $T_0 = 1/F_0$. A periodic signal is a sum of cosines at $F_0$ and its multiples, so its DCT has peaks at the harmonics only, and their heights follow the vocal tract: $X_k \approx E_k\, U_k$, where $U_k$ is the DCT of the source.
 2. The peaks are $F_0$ apart (5 to 8 bins at 25 Hz per bin), while the envelope changes slowly. Averaging $|X_k|$ over a band wider than $F_0$ removes the peaks and keeps the envelope.
-3. Dividing by the envelope leaves $U_k = X_k / E_k$, the source alone. The source is a pulse train: all harmonics at the same height. So $U_k$ is a few equal pulses with little between them, one quantizer fits every bin, and the bins between the harmonics need almost no bits.
+3. Dividing by the envelope leaves $U_k = X_k / E_k$: equal peaks every $F_0$. Across the bins this sequence is close to periodic, with period $F_0$ (5 to 8 bins).
+4. Applying the cosine transform once more to this periodic sequence gives a few pulses, one every $T_0 = 1/F_0$: the source, a pulse train in time. A handful of pulse positions and heights describes the whole frame. This is where the bits go in a pulse coder; our coder below quantizes the bins of $U_k$ directly, and the flat comb is what makes one quantizer fit every bin.
 
-<Figure caption="Fig. 9 — The idea, on an idealized vowel /a/ with F₀ = 125 Hz. 1: the magnitudes of the transform, harmonics under the vocal-tract curve. 2: blurring them over 160 Hz gives the envelope (orange). 3: dividing by it leaves nearly equal pulses at the harmonics, the transform of a pulse train.">
+<Figure caption="Fig. 9 — The idea, on an idealized vowel /a/ with F₀ = 125 Hz. 1: the magnitudes of the transform, harmonics under the vocal-tract curve. 2: blurring them over 160 Hz gives the envelope (orange). 3: dividing by it leaves a flat comb, close to periodic with period F₀. 4: the cosine transform of that comb is a few pulses, one every T₀ = 8 ms.">
   <Panels>
     <Panel label="1 · Harmonics × vocal tract">
-      <Plot bare height={140} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: idea.f, y: idea.x }] }} />
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: idea.f, y: idea.x }] }} />
     </Panel>
     <Panel op="→" label="2 · Blur → envelope" accent>
-      <Plot bare height={140} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: idea.f, y: idea.x, soft: true }, { x: idea.f, y: idea.env, accent: true }] }} />
-    </Panel>
-    <Panel op="÷" label="3 · Divide → equal pulses">
-      <Plot bare height={140} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: idea.f, y: idea.u }] }} />
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: idea.f, y: idea.x, soft: true }, { x: idea.f, y: idea.env, accent: true }] }} />
     </Panel>
   </Panels>
-  <Formula bare tex="X_k = E_k\,U_k, \qquad U_k \approx \sum_{m} \delta\big(f_k - m F_0\big)" caption="Envelope times source. The source is a comb in frequency: a pulse train every T₀ in time" />
+  <Panels>
+    <Panel label="3 · Divide → periodic comb">
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: idea.f, y: idea.u }] }} />
+    </Panel>
+    <Panel op="→" label="4 · Transform → pulses every T₀" accent>
+      <Plot bare height={130} spec={{ x: [0, 30], y: [-0.2, 1.05], xAxis: { ends: ['0', '30 ms'] }, series: [{ x: idea.t, y: idea.pulses, accent: true }] }} />
+    </Panel>
+  </Panels>
+  <Formula bare tex="U_k = \frac{X_k}{E_k} \approx \sum_{m} \delta\big(f_k - m F_0\big) \;\xrightarrow{\;\text{cosine transform}\;}\; \sum_{j} \delta\big(t - j T_0\big)" caption="A comb with spacing F₀ transforms into pulses with spacing T₀ = 1/F₀" />
 </Figure>
 
-The coder has to send the envelope, and then the pulses under it.
+The coder has to send the envelope, and then what is under it.
 
 **Sending the envelope.** We blur by averaging $|X_k|$ over 20 equal bands of 8 bins (200 Hz, wider than the spacing of the harmonics), take $\log_2$ of the 20 band means, and draw a smooth spline through them to get $E_k$ at every bin. That is a blur followed by downsampling: 20 numbers per frame. Their mean goes into the frame's gain; the 20 differences from it are sent with a split vector quantizer trained like the one for LSFs, three codebooks of $2^{10}$ entries for 7, 7 and 6 levels, 30 bits. Fig. 10 shows a real frame: the harmonics are less clean than in Fig. 9, but the blurred envelope still follows the formants.
 

@@ -1,9 +1,10 @@
 """The idea behind the DCT-domain envelope coder, as one idealized figure: a vowel is
 harmonics of F0 on a vocal-tract envelope; blurring the magnitudes gives the envelope;
-dividing by it leaves equal pulses at the harmonics.
+dividing by it leaves a regular comb across frequency, close to periodic; one more
+cosine transform of that comb gives a few pulses, one per pitch period.
 
 The spectrum is analytic, not measured: harmonics of 125 Hz, each drawn as the main lobe
-of a 64 ms window, under the envelope of the vowel /a/ (three formants).
+of a long window, under the envelope of the vowel /a/ (three formants).
 
     python make_idea.py   # writes data/idea.json
 """
@@ -18,7 +19,7 @@ from make_assets import DATA
 F0 = 125.0
 FS = 8000
 FORMANTS = [(700.0, 130.0), (1220.0, 70.0), (2600.0, 160.0)]  # (Hz, bandwidth Hz)
-LOBE = 14.0  # Hz, width of one harmonic's peak
+LOBE = 6.0  # Hz, width of one harmonic's peak (a long window)
 BLUR = 160.0  # Hz, width of the blur (more than one harmonic spacing)
 
 
@@ -53,6 +54,9 @@ def main():
     B = B * float((X / B).max())
     U = X / B
     top = float(X.max())
+    # the transform of the comb: u(t) = Σ_f U(f) cos(2π f t), pulses every 1/F0
+    t = torch.linspace(0, 0.03, 601, dtype=DTYPE)
+    u = (U[None] * torch.cos(2 * math.pi * f[None] * t[:, None])).sum(1)
 
     def r(v, d=4):
         return [round(float(a), d) for a in v]
@@ -63,6 +67,8 @@ def main():
         "env": r(B / top),
         "true": r(E / float(E.max()) * float(B.max()) / top),
         "u": r(U / float(U.max())),
+        "t": r(t * 1000, 3),
+        "pulses": r(u / float(u.abs().max())),
         "f0": F0,
     }
     (DATA / "idea.json").write_text(json.dumps(out))
