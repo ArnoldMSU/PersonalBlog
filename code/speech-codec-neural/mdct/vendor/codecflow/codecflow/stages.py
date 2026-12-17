@@ -131,6 +131,17 @@ def _bisect(level, cost, budget, bmax, n=40):
 # --------------------------------------------------------------------------------------
 # Framing, vocal tract and source
 # --------------------------------------------------------------------------------------
+
+def _least_squares(atoms, x):
+    """Per-frame least squares min ||atoms @ a - x|| via the normal equations (batched).
+    The systems are tiny (one row per atom), so they are solved in float64 at any DTYPE."""
+    a64 = atoms.double()
+    At = a64.transpose(1, 2)
+    G = At @ a64
+    eye = torch.eye(G.shape[-1], dtype=G.dtype, device=G.device)
+    G = G + 1e-12 * G.diagonal(dim1=1, dim2=2).mean(1)[:, None, None] * eye
+    return torch.linalg.solve(G, At @ x.double()[:, :, None])[..., 0].to(atoms.dtype)
+
 class PreEmphasis(Stage):
     """y_n = x_n - α x_{n-1}: tilts the spectrum up so LPC fits the formants, not the
     slope.
@@ -1147,23 +1158,30 @@ class Pulses:
         return self._trains
 
     def pursuit(self, X, L, K):
-        """Atoms (frames, N, count) and amplitudes: the train first, then K pulses."""
+        """Atoms (frames, N, count) and amplitudes: the train first, then K pulses.
+
+        Atom j of frame t is L[t] * B[:, j] (B = basis), so every correlation with all atoms
+        is one matmul (r * L) @ B; the (frames, N, positions) atom tensor is never built.
+        Amplitudes come from the normal equations (atoms are few and independent)."""
         n, N = X.shape
-        A = L[:, :, None] * self.basis()[None]  # atom j of frame t: A[t, :, j]
-        P = A.shape[2]
-        norm = A.pow(2).sum(1) + 1e-12
+        B = self.basis()
+        P = B.shape[1]
+        norm = (L * L) @ (B * B) + 1e-12
         atoms = torch.zeros(n, N, 0, dtype=DTYPE, device=X.device)
         if self.train:
             M, _ = self.trains()
-            c = torch.einsum("tk,tkj->tj", X, A) @ M
-            rough = c**2 / (norm @ M)  # cross terms left out
+            BM = self.__train_atoms()
+            # rough ranking of all trains in float32 (the biggest matmul), exact score below
+            M32 = self.__trains32()
+            c = ((X * L) @ B).float() @ M32
+            rough = c**2 / (norm.float() @ M32)  # cross terms left out
             top = rough.topk(16, 1).indices
-            exact = torch.einsum("tkj,jtc->tkc", A, M[:, top])
+            exact = L[:, :, None] * BM[:, top].permute(1, 0, 2)
             score = (torch.einsum("tk,tkc->tc", X, exact) ** 2) / (
                 exact.pow(2).sum(1) + 1e-12
             )
             best = top.gather(1, score.argmax(1, keepdim=True))[:, 0]
-            atoms = A @ M[:, best].T[:, :, None]
+            atoms = (L * BM[:, best].T)[:, :, None]
             self._train = best
         taken = torch.zeros(n, P, dtype=torch.bool, device=X.device)
         T = max(self.tracks, 1)
@@ -1173,25 +1191,25 @@ class Pulses:
         support = torch.zeros(n, 0, dtype=torch.long, device=X.device)
         r = X
         if atoms.shape[2]:
-            amp = torch.linalg.lstsq(atoms, X[:, :, None]).solution[..., 0]
+            amp = _least_squares(atoms, X)
             r = X - (atoms @ amp[:, :, None])[..., 0]
         rows = torch.arange(n, device=X.device)
         for _ in range(K):
-            score = torch.einsum("tk,tkj->tj", r, A) ** 2 / norm
+            score = ((r * L) @ B) ** 2 / norm
             score = score.masked_fill(taken | (per[:, track] >= cap), -1.0)
             j = score.argmax(1)
             taken[rows, j] = True
             per[rows, track[j]] += 1
             support = torch.cat([support, j[:, None]], 1)
-            atoms = torch.cat([atoms, A[rows, :, j][:, :, None]], 2)
-            amp = torch.linalg.lstsq(atoms, X[:, :, None]).solution[..., 0]
+            atoms = torch.cat([atoms, (L * B.T[j])[:, :, None]], 2)
+            amp = _least_squares(atoms, X)
             r = X - (atoms @ amp[:, :, None])[..., 0]
         head = atoms.shape[2] - support.shape[1]  # the train, if any
         for _ in range(self.refine):  # move each pulse to its best place, the rest fixed
             for i in range(support.shape[1]):
                 col = head + i
                 r = r + atoms[:, :, col] * amp[:, col : col + 1]
-                score = torch.einsum("tk,tkj->tj", r, A) ** 2 / norm
+                score = ((r * L) @ B) ** 2 / norm
                 others = taken.clone()
                 others[rows, support[:, i]] = False
                 score = score.masked_fill(others, -1.0)
@@ -1199,10 +1217,21 @@ class Pulses:
                 taken = others
                 taken[rows, j] = True
                 support[:, i] = j
-                atoms[:, :, col] = A[rows, :, j]
-                amp = torch.linalg.lstsq(atoms, X[:, :, None]).solution[..., 0]
+                atoms[:, :, col] = L * B.T[j]
+                amp = _least_squares(atoms, X)
                 r = X - (atoms @ amp[:, :, None])[..., 0]
         return atoms, amp, support
+
+    def __trains32(self):
+        if getattr(self, "_trains32", None) is None:
+            self._trains32 = self.trains()[0].float()
+        return self._trains32
+
+    def __train_atoms(self):
+        """B @ M: every pitch train as an MDCT-domain shape (N, trains), cached."""
+        if getattr(self, "_train_atoms", None) is None:
+            self._train_atoms = self.basis() @ self.trains()[0]
+        return self._train_atoms
 
     def code(self, X, E, rate):
         U = X / E

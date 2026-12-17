@@ -3,7 +3,10 @@
 All frames of all segments in a batch go through the coder in one call: frames are
 independent (no long-term predictor), so a (B, T) batch is just B·T frames. Each segment gets
 its own random bitrate; segments with the same bitrate are coded together (one call per rate).
-Set CODECFLOW_FP32=1 before importing (float32: consumer/workstation GPUs have slow float64).
+Runs in float64 and gives the reference bits exactly: the pursuit never builds the
+(frames, N, positions) atom tensor (correlations are plain matmuls) and only the rough
+ranking of the ~43k pitch trains runs in float32. float32 throughout (CODECFLOW_FP32=1)
+is faster but picks other pulses in up to 87 % of 8 kbps frames and loses ~1.4 dB SNR.
 
     coder = OnTheFlyCoder(kbps=(3, 4, 5, 6, 7, 8), device="cuda")
     feats, kbps = coder(audio)    # audio (B, (T+2)·N) -> feats (B, T, 3N+2)

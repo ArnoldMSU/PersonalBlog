@@ -14,7 +14,7 @@ Recipe (taken from the 2023 codec's training, plus the rollout curriculum):
   Bitrates: every segment comes from a random bitrate folder, so one model learns to fill
   in the excitation at every rate.
 """
-import argparse, json, math, os, time
+import argparse, json, math, time
 from pathlib import Path
 
 import torch
@@ -148,8 +148,7 @@ def main():
                for t in a.seg_schedule.split(",")]
     t_max = max(t for t, _ in sched_T)
 
-    if a.on_the_fly:
-        os.environ["CODECFLOW_FP32"] = "1"     # before codecflow is imported
+    if a.on_the_fly:     # float64 coder (= reference bits); only the train ranking is float32
         from gpu_coder import OnTheFlyCoder
     ds = Segments(a.data, t_max, [int(k) for k in a.kbps.split(",")] if a.kbps else None,
                   audio_only=a.on_the_fly)
@@ -160,6 +159,7 @@ def main():
     disc = MultiScaleSTFTDiscriminator().to(dev)
     gen_fwd, disc_fwd = net, disc
     if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
+        torch._dynamo.config.cache_size_limit = 64     # default 8 is hit by the curriculum
         gen_fwd = torch.compile(net, dynamic=False, mode=a.compile_mode)
         disc_fwd = torch.compile(disc, dynamic=False)
     opt_g = torch.optim.Adam(net.parameters(), a.lr, weight_decay=1e-7)
