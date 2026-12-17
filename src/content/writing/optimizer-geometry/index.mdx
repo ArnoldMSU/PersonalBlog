@@ -1,8 +1,8 @@
 ---
 title: What surface does
 titleMuted: your optimizer descend?
-subtitle: Every optimizer follows the normals of some surface. We solve for that surface and find that momentum descends a blurred copy of the loss, with a blur that shrinks as training goes on.
-excerpt: Gradient descent follows the normals of the loss. Momentum follows the normals of a second, fixed surface, the loss blurred over a length of about step/(1 − β). The blur shrinks as the run slows, so training goes from coarse to fine. We rebuild these surfaces from optimizer steps in 1D and 2D, with proofs.
+subtitle: Momentum does not roll down your loss. It rolls down a blurred copy of it, where small dips are smoothed away, and the blur fades as training slows down. We prove this, rebuild the hidden surface from real optimizer steps, and turn it into a training schedule.
+excerpt: Why does momentum skip small, bad minima? Because it never sees them. Momentum follows the slope of a blurred copy of the loss, with a blur width set by the step size and the momentum. So training runs coarse to fine, big shapes first and small details last. Setting the blur directly gives a simple optimizer that keeps up with tuned SGD with momentum on vision tasks.
 category: research
 date: 2026-12-16
 cover: ./cover.svg
