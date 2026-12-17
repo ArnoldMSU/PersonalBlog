@@ -3,8 +3,8 @@
 //
 //   send:    microphone blocks from the audio worklet -> 16 kHz -> echo canceller and
 //            noise suppression (reference: what the speakers played) -> encoder -> packets
-//   receive: packets -> decoder (+ post-filter and mastering) -> the page's sample rate
-//            -> the playback worklet
+//   receive: packets of each other person -> that person's decoder (+ post-filter and
+//            mastering) -> the page's sample rate -> the audio worklet, which mixes them
 //
 // A packet is a 5-byte header (codec, bitrate / 100, sequence number) and the codec's
 // bytes for one frame. Lost packets are concealed by the decoder.
@@ -69,7 +69,7 @@ function concat(parts) {
 const send = {
   codec: 0, kind: 0, bps: 0, frame: 0, delay: 0,
   pcm: null, wire: null, pending: new Float32Array(0), seq: 0,
-  down: null, refDown: null, bytes: 0, frames: 0, level: 0, rawLevel: 0, encodeMs: 0,
+  down: null, refDown: null, bytes: 0, frames: 0, level: 0, rawLevel: 0, encodeMs: 0, muted: false,
 };
 
 // Echo canceller + noise suppression + level (speexdsp), 10 ms frames at 16 kHz.
@@ -134,7 +134,11 @@ function onMic({ mic, ref }) {
   if (!send.codec) return;
   const raw = send.down(mic);
   send.rawLevel = Math.max(send.rawLevel * 0.8, rms(raw));
-  const x = cleanUp(raw, send.refDown(ref));
+  const x = cleanUp(raw, send.refDown(ref)); // keeps learning the echo while muted too
+  if (send.muted) {
+    send.level *= 0.8;
+    return;
+  }
   const all = new Float32Array(send.pending.length + x.length);
   all.set(send.pending), all.set(x, send.pending.length);
   let at = 0;
@@ -162,68 +166,91 @@ function onMic({ mic, ref }) {
 }
 
 // --------------------------------------------------------------------------------------
-// Receive: packets -> speaker
+// Receive: packets of every other person -> their own decoder -> the mixer
 // --------------------------------------------------------------------------------------
-const recv = {
-  key: '', codec: 0, kind: 0, bps: 0, frame: 0, delay: 0, post: 0, postDelay: 0,
-  usePost: true, pcm: null, wire: null, expected: -1, up: null,
-  bytes: 0, frames: 0, lost: 0, late: 0, level: 0, decodeMs: 0,
-  lastArrival: 0, jitter: 0, // RFC 3550-style interarrival jitter, ms
-};
+const peers = new Map(); // id -> decoder state of that person's stream
+let usePost = true;
+const pcmBuf = () => (pcmBuf.b = pcmBuf.b || scratch(4 * 1024));
+const wireBuf = () => (wireBuf.b = wireBuf.b || scratch(4096));
 
-function openDecoder(kind, bps) {
-  if (recv.codec) w.vc_destroy(recv.codec);
-  if (recv.post) w.vc_post_destroy(recv.post), (recv.post = 0);
-  recv.codec = w.vc_create(kind, RATE, bps);
-  recv.kind = kind, recv.bps = bps, recv.key = `${kind}:${bps}`;
-  recv.frame = w.vc_frame(recv.codec), recv.delay = w.vc_delay(recv.codec);
-  recv.postDelay = 0;
-  if ((kind === KIND.pulses || kind === KIND.bins) && recv.usePost) {
-    const flags = POST_FILTER | POST_MASTER | (kind === KIND.bins ? POST_BINS : 0);
-    recv.post = w.vc_post_create(RATE, flags, recv.frame);
-    recv.postDelay = w.vc_post_delay(recv.post);
+function peer(id) {
+  let r = peers.get(id);
+  if (!r) {
+    r = {
+      id, key: '', codec: 0, kind: 0, bps: 0, frame: 320, delay: 0, post: 0, postDelay: 0,
+      expected: -1, up: resampler(RATE, ctxRate),
+      bytes: 0, frames: 0, lost: 0, late: 0, level: 0, decodeMs: 0,
+      lastArrival: 0, jitter: 0, // RFC 3550-style interarrival jitter, ms
+    };
+    peers.set(id, r);
   }
-  recv.pcm = recv.pcm || scratch(4 * 1024);
-  recv.wire = recv.wire || scratch(4096);
-  recv.expected = -1;
+  return r;
 }
 
-function decodeOne(payload) {
+function closeDecoder(r) {
+  if (r.codec) w.vc_destroy(r.codec), (r.codec = 0);
+  if (r.post) w.vc_post_destroy(r.post), (r.post = 0);
+  r.key = '';
+}
+
+function openDecoder(r, kind, bps) {
+  closeDecoder(r);
+  r.codec = w.vc_create(kind, RATE, bps);
+  r.kind = kind, r.bps = bps, r.key = `${kind}:${bps}`;
+  r.frame = w.vc_frame(r.codec), r.delay = w.vc_delay(r.codec);
+  r.postDelay = 0;
+  if ((kind === KIND.pulses || kind === KIND.bins) && usePost) {
+    const flags = POST_FILTER | POST_MASTER | (kind === KIND.bins ? POST_BINS : 0);
+    r.post = w.vc_post_create(RATE, flags, r.frame);
+    r.postDelay = w.vc_post_delay(r.post);
+  }
+  r.expected = -1;
+}
+
+function decodeOne(r, payload) {
   const t0 = performance.now();
-  if (payload) u8(recv.wire.ptr, payload.length).set(payload);
-  w.vc_decode(recv.codec, recv.wire.ptr, payload ? payload.length : 0, recv.pcm.ptr);
-  if (recv.post) w.vc_post_process(recv.post, recv.pcm.ptr, recv.frame);
-  recv.decodeMs = 0.9 * recv.decodeMs + 0.1 * (performance.now() - t0);
-  const y = f32(recv.pcm.ptr, recv.frame);
-  let e = 0;
-  for (const v of y) e += v * v;
-  recv.level = Math.max(recv.level * 0.8, Math.sqrt(e / y.length));
-  const out = recv.up(y);
-  audioPort?.postMessage(out, [out.buffer]);
+  const pcm = pcmBuf(), wire = wireBuf();
+  if (payload) u8(wire.ptr, payload.length).set(payload);
+  w.vc_decode(r.codec, wire.ptr, payload ? payload.length : 0, pcm.ptr);
+  if (r.post) w.vc_post_process(r.post, pcm.ptr, r.frame);
+  r.decodeMs = 0.9 * r.decodeMs + 0.1 * (performance.now() - t0);
+  const y = f32(pcm.ptr, r.frame);
+  r.level = Math.max(r.level * 0.8, rms(y));
+  const block = r.up(y);
+  audioPort?.postMessage({ id: r.id, block }, [block.buffer]);
 }
 
-function onPacket(buffer) {
+function onPacket(id, buffer) {
   const packet = new Uint8Array(buffer);
   if (packet.length < HEADER) return;
   const view = new DataView(buffer);
   const kind = packet[0], bps = view.getUint16(1) * 100, seq = view.getUint16(3);
   if (!Object.values(KIND).includes(kind)) return;
-  if (`${kind}:${bps}` !== recv.key) openDecoder(kind, bps);
+  const r = peer(id);
+  if (`${kind}:${bps}` !== r.key) openDecoder(r, kind, bps);
   const now = performance.now();
-  if (recv.lastArrival) {
-    const d = Math.abs(now - recv.lastArrival - (recv.frame / RATE) * 1000);
-    recv.jitter += (d - recv.jitter) / 16;
+  if (r.lastArrival) {
+    const d = Math.abs(now - r.lastArrival - (r.frame / RATE) * 1000);
+    r.jitter += (Math.min(d, 1000) - r.jitter) / 16;
   }
-  recv.lastArrival = now;
-  if (recv.expected >= 0) {
-    const ahead = (seq - recv.expected) & 0xffff;
-    if (ahead >= 0x8000) return void recv.late++; // late: already concealed
+  r.lastArrival = now;
+  if (r.expected >= 0) {
+    const ahead = (seq - r.expected) & 0xffff;
+    if (ahead >= 0x8000) return void r.late++; // late: already concealed
     const gap = Math.min(ahead, 10);
-    for (let i = 0; i < gap; i++) decodeOne(null), recv.lost++;
+    for (let i = 0; i < gap; i++) decodeOne(r, null), r.lost++;
   }
-  recv.expected = (seq + 1) & 0xffff;
-  recv.bytes += packet.length - HEADER, recv.frames++;
-  decodeOne(packet.subarray(HEADER));
+  r.expected = (seq + 1) & 0xffff;
+  r.bytes += packet.length - HEADER, r.frames++;
+  decodeOne(r, packet.subarray(HEADER));
+}
+
+function dropPeer(id) {
+  const r = peers.get(id);
+  if (!r) return;
+  closeDecoder(r);
+  peers.delete(id);
+  audioPort?.postMessage({ id, gone: true });
 }
 
 // --------------------------------------------------------------------------------------
@@ -235,40 +262,58 @@ onmessage = async ({ data: m }) => {
     ctxRate = m.ctxRate;
     send.down = resampler(ctxRate, RATE);
     send.refDown = resampler(ctxRate, RATE);
-    recv.up = resampler(RATE, ctxRate);
     audioPort = m.audio;
     audioPort.onmessage = (e) => onMic(e.data);
     setSendCodec(m.kind, m.bps);
     setCleaner(m.clean);
     postMessage({ type: 'ready' });
     setInterval(report, 500);
+    setInterval(levels, 100);
   } else if (m.type === 'clean') {
     setCleaner(m.flags);
   } else if (m.type === 'send-codec') {
     setSendCodec(m.kind, m.bps);
+  } else if (m.type === 'mute') {
+    send.muted = m.on;
   } else if (m.type === 'packet') {
-    onPacket(m.data);
+    onPacket(m.from, m.data);
+  } else if (m.type === 'peer-gone') {
+    dropPeer(m.id);
   } else if (m.type === 'post') {
-    recv.usePost = m.enabled;
-    recv.key = ''; // reopen on the next packet
+    usePost = m.enabled;
+    for (const r of peers.values()) r.key = ''; // reopen on the next packet
   }
 };
+
+/** Speaking indicators: the level of the microphone and of every person, 10 times a second. */
+function levels() {
+  const out = {};
+  for (const r of peers.values()) {
+    out[r.id] = r.level;
+    r.level *= 0.7; // fades when their packets stop (muted, left)
+  }
+  postMessage({ type: 'levels', mic: send.muted ? 0 : send.level, peers: out });
+}
 
 let last = performance.now();
 function report() {
   const now = performance.now(), dt = (now - last) / 1000;
   last = now;
+  const recv = {};
+  for (const r of peers.values()) {
+    recv[r.id] = {
+      kind: r.kind, bps: r.bps, kbps: (r.bytes * 8) / dt / 1000,
+      delayMs: ((r.delay + r.postDelay) / RATE) * 1000,
+      lost: r.lost, late: r.late, jitterMs: r.jitter, decodeMs: r.decodeMs, receiving: r.frames > 0,
+    };
+    r.bytes = 0, r.frames = 0;
+  }
   postMessage({
     type: 'stats',
     sendKbps: (send.bytes * 8) / dt / 1000,
     sendDelay: (send.delay / RATE) * 1000,
-    recvKbps: (recv.bytes * 8) / dt / 1000,
-    recvKind: recv.kind, recvBps: recv.bps,
-    recvDelay: ((recv.delay + recv.postDelay) / RATE) * 1000,
-    lost: recv.lost, late: recv.late, jitterMs: recv.jitter,
-    encodeMs: send.encodeMs, decodeMs: recv.decodeMs, cleanMs: clean.ms, cleanFlags: clean.flags,
-    rawLevel: send.rawLevel, micLevel: send.level, outLevel: recv.level,
-    receiving: recv.frames > 0,
+    encodeMs: send.encodeMs, cleanMs: clean.ms, cleanFlags: clean.flags,
+    rawLevel: send.rawLevel, micLevel: send.level, recv,
   });
-  send.bytes = 0, send.frames = 0, recv.bytes = 0, recv.frames = 0;
+  send.bytes = 0, send.frames = 0;
 }
