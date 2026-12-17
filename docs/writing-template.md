@@ -46,6 +46,30 @@ cards and asides show inline as small white cards, and cards bleed 12 px past th
 
 The page adds the rest on its own: papers and patents from frontmatter, tags, "Cite this post", author card.
 
+## Principles of a clear write-up
+
+Checklist drawn from Distill's "Research Debt" (Olah and Carter, 2017), Gopen and Swan's "The Science of
+Scientific Writing" (1990), Simon Peyton Jones' "How to write a great research paper" and Ben Kuhn's notes
+on writing. Go through it before sending a draft.
+
+1. **Main insights first.** The lead and Overview say what we found and why it matters before any setup. A
+   reader who stops after the first screen knows the result.
+2. **One story, not a list of facts.** Write the questions the post answers near the top, then let each
+   section answer one of them. Every section opens by saying why the reader should care, and ends with what
+   the result gives: a prediction, a method, a number.
+3. **Example before generality.** Show the picture or a small case first, then the general statement.
+4. **Statement, then meaning.** A formal statement is followed by a short plain-language card: what it says,
+   what it gives, and its glance figure. Proofs may be skipped without losing the thread.
+5. **Explain, don't just shorten.** Distillation is work: pick the notation and the picture that make the
+   idea obvious, and replace a weak one even if it is standard.
+6. **Old to new in every sentence.** Start a sentence with what the reader already has; put the new,
+   important part at the end, where the stress falls. Keep subject and verb close.
+7. **Say what is new.** Name the prior work in one or two sentences each and state exactly what this post
+   adds. Cite recent work, not only classics.
+8. **Cut.** Every section, figure and code excerpt must earn its place. Two examples that build intuition are
+   enough; a code excerpt only where the code is the clearest explanation. Final numbers only, with the
+   details in the repository.
+
 ## Writing rules
 
 - Prose paragraphs, one point each. Bullet lists only for real lists (steps, options, findings in `<InShort>`).

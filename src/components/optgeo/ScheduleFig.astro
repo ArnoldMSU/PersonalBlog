@@ -1,13 +1,14 @@
 ---
 /**
- * Fig. 9: the direct blur schedule against heavy ball. Share of 401 starts on the
- * 1D loss of Fig. 4 that reach the global minimum (experiments/ball.py).
+ * Fig. 7: five optimizers on the 1D ball test. Share of 401 starts on the
+ * 1D loss of Fig. 3 that reach the global minimum (experiments/ball.py).
  */
 
 const bars = [
-  { name: 'Heavy ball, constant step', v: 27 },
-  { name: 'Heavy ball, cosine decay', v: 27 },
-  { name: 'Normalized, constant ℓ', v: 55 },
+  { name: 'Gradient descent', v: 13 },
+  { name: 'Heavy ball', v: 27 },
+  { name: 'Adam', v: 43 },
+  { name: 'SAM with momentum', v: 78 },
   { name: 'Blur schedule, ℓ: 2 → 0', v: 91, accent: true },
 ];
 ---
@@ -15,7 +16,7 @@ const bars = [
 <figure class="rv acard sf">
   <div class="row">
     <div class="card">
-      <span class="pl mono">1D loss of Fig. 4: starts that reach the global minimum</span>
+      <span class="pl mono">1D loss of Fig. 3: starts that reach the global minimum</span>
       <div class="tbl">
         {bars.map((b) => (
           <>
@@ -29,13 +30,14 @@ const bars = [
           </>
         ))}
       </div>
-      <p class="mono s">401 starts, β = 0.9, best setting of each from a small grid</p>
+      <p class="mono s">
+        401 starts, β = 0.9, cosine decay, best setting of each from a small grid
+      </p>
     </div>
   </div>
   <figcaption class="cap">
-    Fig. 9 — Setting the blur length directly on the 1D loss of Fig. 4: shrinking ℓ from 2
-    to 0 takes 91% of starts to the global minimum; normalizing alone gives 55%, heavy
-    ball 27%.
+    Fig. 7 — Five optimizers on the 1D loss of Fig. 3, each at its best setting. Shrinking
+    the blur from ℓ = 2 to 0 takes 91% of starts to the global minimum.
   </figcaption>
 </figure>
 <style>

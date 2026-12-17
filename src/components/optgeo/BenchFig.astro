@@ -1,6 +1,6 @@
 ---
 /**
- * Fig. 10: final numbers of five optimizers on five tasks, each method at its best setting
+ * Fig. 8: final numbers of four optimizers on five tasks, each method at its best setting
  * (step size, and on ResNet-18 weight decay, picked on held-out data; on the transformers
  * the better of the schedule shapes run for both AdamW and the blur). 3 test seeds.
  * Numbers from code/optimizer-geometry/experiments/bench_results.json.
@@ -23,30 +23,44 @@ const wd = (m: string): Cell => {
 };
 const tf = (task: string, lower: boolean, ...keys: string[]) =>
   best(lower, ...keys.map((k) => T[task][k]));
+// The same schedule (5% warmup, peak held for half the run, then cosine) for the
+// baselines on the MLP and CNN tasks, when present; each baseline keeps its better one.
+const HC = (B.hold_cnn ?? {}) as Record<string, Record<string, Cell>>;
+const BT = B.blur_tensor_cnn as Record<string, Cell>;
+const hold = (task: string, m: string, plain: Cell) =>
+  best(false, plain, HC[task]?.[`${m}_hold`]);
 const methods = [
   { key: 'sgdm', name: 'SGD + mom.' },
   { key: 'sam', name: 'SAM' },
   { key: 'adamw', name: 'AdamW' },
-  { key: 'blur', name: 'Blur', accent: true },
-  { key: 'tensor', name: 'Blur / tensor', accent: true },
+  { key: 'blur', name: 'Blur (ours)', accent: true },
 ];
+const cnn = (task: string, sgdm: Cell, sam: Cell) => ({
+  sgdm: hold(task, 'sgdm', sgdm),
+  sam: hold(task, 'sam', sam),
+  adamw: hold(task, 'adamw', R[task].adamw),
+  blur: BT[task],
+});
 const tasks: {
   name: string;
   sub: string;
   lower?: boolean;
   cells: Record<string, Cell | undefined>;
 }[] = [
-  { name: 'MNIST', sub: 'MLP · 10 epochs', cells: R.mnist },
-  { name: 'Fashion-MNIST', sub: 'CNN · 15 epochs', cells: R.fmnist },
+  {
+    name: 'MNIST',
+    sub: 'MLP · 10 epochs',
+    cells: cnn('mnist', R.mnist.sgdm, R.mnist.sam),
+  },
+  {
+    name: 'Fashion-MNIST',
+    sub: 'CNN · 15 epochs',
+    cells: cnn('fmnist', R.fmnist.sgdm, R.fmnist.sam),
+  },
   {
     name: 'CIFAR-10',
     sub: 'ResNet-18 · 50 epochs',
-    cells: {
-      sgdm: wd('sgdm'),
-      sam: wd('sam'),
-      adamw: R.cifar_resnet.adamw,
-      blur: wd('blur'),
-    },
+    cells: cnn('cifar_resnet', wd('sgdm'), wd('sam')),
   },
   {
     name: 'CIFAR-10',
@@ -55,8 +69,7 @@ const tasks: {
       sgdm: R.cifar_vit.sgdm,
       sam: R.cifar_vit.sam,
       adamw: tf('cifar_vit', false, 'adamw', 'adamw_hold', 'adamw_sq'),
-      blur: best(false, R.cifar_vit.blur, T.cifar_vit.blur),
-      tensor: tf('cifar_vit', false, 'blur_adam', 'blur_adam_hold', 'blur_adam_sq'),
+      blur: T.cifar_vit.blur_adam_hold,
     },
   },
   {
@@ -67,8 +80,7 @@ const tasks: {
       sgdm: R.chargpt.sgdm,
       sam: R.chargpt.sam,
       adamw: tf('chargpt', true, 'adamw', 'adamw_hold', 'adamw_sq'),
-      blur: best(true, R.chargpt.blur, T.chargpt.blur),
-      tensor: tf('chargpt', true, 'blur_adam', 'blur_adam_hold', 'blur_adam_sq'),
+      blur: T.chargpt.blur_adam_hold,
     },
   },
 ];
@@ -97,7 +109,7 @@ const rows = tasks.map((t) => {
   <div
     class="grid"
     role="table"
-    aria-label="Test results of five optimizers on five tasks"
+    aria-label="Test results of four optimizers on five tasks"
   >
     <div class="hd" role="row">
       <span class="pl" role="columnheader">
@@ -125,13 +137,12 @@ const rows = tasks.map((t) => {
     ))}
   </div>
   <p class="mono s">
-    test accuracy, % (char-GPT: validation loss, lower is better) · 3 seeds · bold:
-    best
+    test accuracy, % (char-GPT: validation loss, lower is better) · 3 seeds · bold: best
   </p>
   <figcaption class="cap">
-    Fig. 10 — Final numbers: every method at its best setting, tuned on held-out data with
-    the same budget. The shared blur leads or ties on the MLP and the convolutional
-    networks; the blur per tensor is best on the ViT and close to AdamW on char-GPT.
+    Fig. 8 — Final numbers, each method at its best setting with the same tuning budget.
+    The blur is one method on every task: one relative blur per tensor, in Adam's
+    direction.
   </figcaption>
 </figure>
 
@@ -149,7 +160,7 @@ const rows = tasks.map((t) => {
   .hd,
   .tr {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) repeat(5, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr));
     gap: 8px;
     align-items: center;
     padding: 12px 4px;
@@ -215,7 +226,7 @@ const rows = tasks.map((t) => {
     }
     .hd,
     .tr {
-      grid-template-columns: minmax(0, 1.25fr) repeat(5, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
       gap: 6px;
       padding: 10px 0;
     }
@@ -225,7 +236,7 @@ const rows = tasks.map((t) => {
     }
     .hd,
     .tr {
-      grid-template-columns: minmax(0, 1.1fr) repeat(5, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1.2fr) repeat(4, minmax(0, 1fr));
       gap: 4px;
     }
     .tn {

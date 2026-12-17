@@ -8,7 +8,7 @@ import type { PlotSpec } from '../../lib/plot';
 import adam from '../../content/writing/optimizer-geometry/data/adam2d.json';
 
 interface Props {
-  of: 'split' | 'small-step' | 'blur' | 'blocks';
+  of: 'split' | 'first-order' | 'blur' | 'blocks';
 }
 const { of } = Astro.props;
 const lin = (a: number, b: number, n = 240) =>
@@ -43,7 +43,7 @@ if (of === 'split') {
         ? []
         : [{ x, y, dx: (-u / m) * 0.45, dy: (-v / m) * 0.45, opacity: 0.8 }],
     );
-  const share = Math.round(100 * A.adam.swirl ** 2); // swirl = norm ratio, as in Fig. 8
+  const share = Math.round(100 * A.adam.swirl ** 2); // swirl = norm ratio, as in Fig. 5
   const base = {
     x: [a, b] as [number, number],
     y: [a, b] as [number, number],
@@ -76,51 +76,72 @@ if (of === 'split') {
     },
   ];
   caption = [
-    'Proposition 2 at a glance — any step field is a surface part plus a swirl part,',
+    'Proposition 3 at a glance — any step field is a surface part plus a swirl part,',
     'and their squared sizes add up. For gradient descent the swirl is zero.',
   ].join(' ');
 }
 
-if (of === 'small-step') {
-  // Prop. 3: L + c|L'|^2 has the same critical points, walls get steeper
+if (of === 'first-order') {
+  // Prop. 1: first-order corrections (GD's c‖∇L‖², SAM / momentum's ℓ‖∇L‖) keep every
+  // well; the full blur k_ℓ * L removes the small ones. Exact for this loss in 1D.
+  const ell = 0.4;
   const L = (x: number) => 0.5 * x * x + 0.35 * (1 - Math.cos(4 * x));
   const dL = (x: number) => x + 1.4 * Math.sin(4 * x);
-  const c = 0.06,
-    Lt = (x: number) => L(x) + c * dL(x) ** 2;
-  const xs = lin(-2.6, 2.6, 400);
-  const mins: number[] = [];
-  for (let i = 1; i < xs.length - 1; i++)
-    if (L(xs[i]) < L(xs[i - 1]) && L(xs[i]) < L(xs[i + 1])) mins.push(xs[i]);
-  panels = [
-    {
+  const first = (x: number) => L(x) + ell * Math.abs(dL(x));
+  const blur = (x: number) =>
+    0.5 * x * x + ell * ell + 0.35 - (0.35 * Math.cos(4 * x)) / (1 + 16 * ell * ell);
+  const xs = lin(-2.6, 2.6, 600);
+  const minsOf = (f: (x: number) => number) => {
+    const out: number[] = [];
+    for (let i = 1; i < xs.length - 1; i++)
+      if (f(xs[i]) < f(xs[i - 1]) && f(xs[i]) < f(xs[i + 1])) out.push(xs[i]);
+    return out;
+  };
+  const base = {
+    x: [-2.7, 2.7] as [number, number],
+    y: [-0.2, 4.2] as [number, number],
+    aspect: 1.5,
+    aspectPhone: 1.6,
+  };
+  const panel = (f: (x: number) => number, title: string, sub: string, tag: string) => {
+    // dots: the wells of L that are still wells of f
+    const ms = minsOf(L).filter((m) => minsOf(f).some((q) => Math.abs(q - m) < 0.05));
+    return {
+      title,
+      sub,
       spec: {
-        x: [-2.7, 2.7],
-        y: [-0.2, 3.6],
-        aspect: 2.4,
-        aspectPhone: 1.5,
-        xAxis: { ends: ['−2.7', '2.7'] },
-        series: [curve(xs, L, { width: 2 }), curve(xs, Lt, { accent: true })],
-        points: mins.flatMap((x) => [
-          { x, y: L(x), r: 3 },
-          { x, y: Lt(x), r: 3.5, accent: true },
-        ]),
+        ...base,
+        series: [
+          curve(xs, L, { width: 1, opacity: 0.25 }),
+          curve(xs, f, { accent: true }),
+        ],
+        points: ms.map((x) => ({ x, y: f(x), r: 3.5, accent: true })),
         labels: [
-          { x: 2.2, y: L(2.2), text: 'L', prefer: 'below' },
-          { x: -2.2, y: Lt(-2.2), text: 'L + c‖∇L‖²', accent: true, prefer: 'left' },
+          { x: -2.2, y: L(-2.2), text: 'L', prefer: 'right' as const },
           {
-            x: mins[1] ?? 0,
-            y: Lt(mins[1] ?? 0),
-            text: 'same minima, steeper walls',
-            kind: 'tag',
-            prefer: 'above',
+            x: 0,
+            y: f(0),
+            text: tag,
+            kind: 'tag' as const,
+            prefer: 'above' as const,
           },
         ],
       },
-    },
+    };
+  };
+  panels = [
+    panel(
+      first,
+      'First order',
+      'L + ℓ‖∇L‖: SAM, and momentum for small ℓ',
+      'all 3 wells of L stay',
+    ),
+    panel(blur, 'Full blur', 'k_ℓ * L: momentum at the same ℓ = 0.4', 'only the middle well is left'),
   ];
   caption = [
-    'Proposition 3 at a glance — the small-step correction adds a term that is zero at',
-    'every minimum, so each well of L stays where it was (dots).',
+    'Proposition 1 at a glance — a first-order correction only steepens the walls, so',
+    'every well survives (it also adds kinks at the tops). Removing a well takes the full',
+    'average over a length ℓ.',
   ].join(' ');
 }
 
@@ -186,7 +207,7 @@ if (of === 'blur') {
     },
   ];
   caption = [
-    'Proposition 4 at a glance — the velocity weights decay like e^(−r/ℓ) along the',
+    'Proposition 2 at a glance — the velocity weights decay like e^(−r/ℓ) along the',
     'path, so a ball feels the loss averaged over a length ℓ behind it. Averaged over',
     'all directions this is one blurred loss, which here has no ripple wells left.',
   ].join(' ');
