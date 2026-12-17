@@ -81,6 +81,12 @@ on writing. Go through it before sending a draft.
     the next card answers each in one line and says what is new here. Sections then give the details.
 13. **Audio and figures prove the point.** For codecs: a listening board near the top, audio at every stage,
     and only good-sounding examples. A figure shows one idea and is labelled so it reads without the text.
+14. **Margin notes sit beside what they explain.** A note floats from where it is in the source, so put
+    `<Where>` on the line right before its formula (or code block), never after it or after the next
+    paragraph. A reference shows next to its citation: keep each one short (authors, short title, venue,
+    year; under about 90 characters) and cite at most two or three works per paragraph, each where its
+    idea is used, so the notes do not pile up and slide down the page. Check on desktop that every note
+    starts within a line or two of its anchor.
 
 ## Writing rules
 
