@@ -374,7 +374,7 @@ The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 
 
 <ScheduleFig />
 
-One small network for 8 epochs cannot separate the two methods, so we ran a larger test against SGD with momentum, AdamW and SAM.[^sam] Each method gets the same budget: four values of its step size (for the schedule, $\ell_0$), tried on a tenth of the training set held out, with the grid shifted until the best value had a worse one on each side. The chosen value is then retrained on the full training set with three seeds. All methods share the cosine decay, $\beta = 0.9$, the batch size and the weight decay of the task.
+One small network for 8 epochs cannot separate the two methods, so we ran a larger test against SGD with momentum, AdamW and SAM.[^sam] Each method gets the same budget: four values of its step size (for the schedule, $\ell_0$), tried on a tenth of the training set held out, with the grid shifted until the best value had a worse one on each side. The chosen value is then retrained on the full training set with three seeds. All methods share the cosine decay, $\beta = 0.9$ and the batch size. Weight decay is fixed per task and not tuned: $5\cdot10^{-4}$ on Fashion-MNIST and CIFAR-10, none on MNIST and char-GPT. SGD with momentum, SAM and the schedule add it to the gradient as an $L^2$ term; for the schedule this term is inside $v$, so it is normalized with the rest of the step. AdamW uses its own decoupled decay of 0.05. Weight decay therefore cannot explain the schedule's results on its own: on MNIST, with no decay at all, it is still first, and on char-GPT it is ahead of SGD with momentum.
 
 <BenchFig />
 
