@@ -28,8 +28,13 @@ from nn.model import ExcitationNet, count_params, dsp_decode, mdct
 STFT_8K = ((64, 16), (128, 32), (256, 64), (512, 128))
 
 
-def lr_factor(step, steps, lo=1e-5, hi=8e-4, period=2000):
-    """The 2023 schedule, as a multiple of hi."""
+def lr_factor(step, steps, lo=1e-5, hi=8e-4, period=2000, kind="cyclic", warmup=500):
+    """LR as a multiple of hi. "cyclic": the 2023 schedule. "cosine": warmup, then cosine to lo."""
+    if kind == "cosine":
+        if step < warmup:
+            return (step + 1) / warmup
+        t = (step - warmup) / max(1, steps - warmup)
+        return (lo + 0.5 * (hi - lo) * (1 + math.cos(math.pi * min(t, 1.0)))) / hi
     if step < 0.8 * steps:
         return (lo + 0.5 * (hi - lo) * (1 + math.cos(2 * math.pi * step / period))) / hi
     return (5e-5 if step < 0.9 * steps else 1e-5) / hi
@@ -65,6 +70,9 @@ def main():
     ap.add_argument("--audio-kbps", default="3,4,6,8", help="bitrates written to TensorBoard")
     ap.add_argument("--ckpt-every", type=int, default=5000)
     ap.add_argument("--resume", default="")
+    ap.add_argument("--lr", type=float, default=8e-4, help="peak learning rate")
+    ap.add_argument("--lr-min", type=float, default=1e-5)
+    ap.add_argument("--lr-schedule", default="cyclic", choices=["cyclic", "cosine"])
     a = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -85,10 +93,11 @@ def main():
     if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
         gen_fwd = torch.compile(net, dynamic=False, mode="max-autotune-no-cudagraphs")
         disc_fwd = torch.compile(disc, dynamic=False)
-    opt_g = torch.optim.Adam(net.parameters(), 8e-4, weight_decay=1e-7)
-    opt_d = torch.optim.Adam(disc.parameters(), 8e-4, betas=(0.6, 0.99), weight_decay=1e-6)
-    sch_g = torch.optim.lr_scheduler.LambdaLR(opt_g, lambda s: lr_factor(s, a.steps))
-    sch_d = torch.optim.lr_scheduler.LambdaLR(opt_d, lambda s: lr_factor(s, a.steps))
+    opt_g = torch.optim.Adam(net.parameters(), a.lr, weight_decay=1e-7)
+    opt_d = torch.optim.Adam(disc.parameters(), a.lr, betas=(0.6, 0.99), weight_decay=1e-6)
+    f = lambda s: lr_factor(s, a.steps, a.lr_min, a.lr, kind=a.lr_schedule)
+    sch_g = torch.optim.lr_scheduler.LambdaLR(opt_g, f)
+    sch_d = torch.optim.lr_scheduler.LambdaLR(opt_d, f)
     step = 0
     if a.resume:
         ck = torch.load(a.resume, map_location=dev)

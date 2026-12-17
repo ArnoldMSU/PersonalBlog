@@ -68,6 +68,53 @@ def train(arch: str, steps: int = 150000, extra: str = "--compile --postnet"):
     vol.commit()
 
 
+# ---------------------------------------------------------------- quick iteration
+SMALL = f"{V}/mdct/pulses-small"
+
+
+@app.function(volumes={V: vol}, cpu=32, memory=65536, timeout=2 * 3600)
+def prep_small(files: int = 4000):
+    """~6 h of audio at 3..8 kbps in ~20 min, so short runs can start before the full prep."""
+    raw = f"{V}/raw/libritts_r/train.clean.100"
+    sh(f"python prep.py --src {raw} --out {SMALL} --kbps 3 4 5 6 7 8 --workers 32 --limit {files} --shard 2000")
+    vol.commit()
+
+
+@app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=2 * 3600)
+def short_run(arch: str, lr: float, steps: int = 3000):
+    """A short run to see the loss dynamics: fast curriculum, no GAN, cosine LR with warmup."""
+    import threading
+    vol.reload()
+    run = f"{RUNS}/sweep/{arch}-lr{lr:g}"
+    stop = threading.Event()
+    threading.Thread(target=lambda: [vol.commit() for _ in iter(lambda: stop.wait(60), True)], daemon=True).start()
+    try:
+        sh(f"python train.py --data {SMALL} --arch {arch} --out {run} --steps {steps} --workers 14 "
+           f"--lr {lr} --lr-schedule cosine --pretrain-steps 300 --gan-start {steps + 1} "
+           f"--seg-schedule 4:300,8:600,16:1000,32:1500,64:2000,128 --log-every 50 --audio-every 1000 "
+           f"--ckpt-every 1000 --compile --postnet")
+    finally:
+        stop.set(); vol.commit()
+
+
+@app.function(volumes={V: vol}, cpu=0.25, memory=512, timeout=4 * 3600)
+def quick_sweep(lrs: str = "2e-4,5e-4,1e-3", steps: int = 3000):
+    """Small prep, then GRU and transformer at each LR, all in parallel (one GPU per run)."""
+    import os
+    vol.reload()
+    if not os.path.exists(f"{SMALL}/8k/shard_001_index.npy"):
+        prep_small.remote()
+    calls = [short_run.spawn(a, float(lr), steps) for a in ("gru", "transformer") for lr in lrs.split(",")]
+    for c in calls:
+        c.get()
+
+
+@app.local_entrypoint()
+def quick(lrs: str = "2e-4,5e-4,1e-3", steps: int = 3000):
+    """modal run --detach modal_app.py::quick"""
+    print("quick sweep call:", quick_sweep.spawn(lrs, steps).object_id)
+
+
 @app.function(volumes={V: vol}, cpu=0.25, memory=512, timeout=24 * 3600)
 def pipeline(steps: int = 150000, size: str = ""):
     """Runs in the cloud, so it survives the laptop going to sleep: prep, then both trainings."""
