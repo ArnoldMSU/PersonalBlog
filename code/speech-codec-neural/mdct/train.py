@@ -9,8 +9,10 @@ Recipe (taken from the 2023 codec's training, plus the rollout curriculum):
   3. GAN fine-tuning          LSGAN, multi-scale complex-STFT discriminator, feature matching,
                               adversarial weight 0.1, FM 0.1, 2 generator steps per D step
   LR: cyclic cosine 1e-5 .. 8e-4 (period 2000 steps), then 5e-5, then 1e-5 for the last 10 %.
-  Rollout curriculum (--seg-schedule "T:until,...,T_last", T in 20 ms frames): short
-  recurrent rollouts first, then longer; GAN only once the rollout is long.
+  Rollout curriculum (--seg-schedule "T:until,...,T_last", T in 20 ms frames): 2, 5, 10, 25,
+  50, 100, then 200 frames (4 s); validation runs at every stage end on 5 s held-out clips,
+  longer than any training rollout, so the board shows whether longer rollouts still help.
+  GAN only once the rollout is long.
   Bitrates: every segment comes from a random bitrate folder, so one model learns to fill
   in the excitation at every rate.
 """
@@ -41,7 +43,7 @@ class Validator:
     DNSMOS (overall, P.835) of the network, each next to the same number for the DSP-only decoder
     (computed once) so the board shows how far the network is above the classical decoder."""
 
-    def __init__(self, ds, net, scales, dev, clips=8, frames=150):
+    def __init__(self, ds, net, scales, dev, clips=8, frames=250):
         self.val = {k: (f.to(dev), x.to(dev)) for k, (f, x) in ds.examples(clips, frames).items()}
         self.scales, self.N, self.fs = scales, ds.hop, ds.fs
         try:
@@ -120,7 +122,9 @@ def main():
     ap.add_argument("--pretrain-steps", type=int, default=5000)
     ap.add_argument("--gan-start", type=int, default=60000)
     ap.add_argument("--batch", type=int, default=32, help="segments of the longest rollout")
-    ap.add_argument("--seg-schedule", default="4:3000,8:6000,16:10000,32:15000,64:20000,128")
+    ap.add_argument("--seg-schedule",
+                    default="2:3000,5:8000,10:15000,25:25000,50:35000,100:50000,200",
+                    help="rollout T:until_step,...; every T must divide the last one")
     ap.add_argument("--workers", type=int, default=12, help="CPU workers coding on the fly")
     ap.add_argument("--compile", action="store_true", help="torch.compile the generator and D")
     ap.add_argument("--compile-mode", default="default",
@@ -147,6 +151,7 @@ def main():
     sched_T = [(int(t.split(":")[0]), int(t.split(":")[1]) if ":" in t else a.steps)
                for t in a.seg_schedule.split(",")]
     t_max = max(t for t, _ in sched_T)
+    assert all(t_max % t == 0 for t, _ in sched_T), "every rollout length must divide the longest"
 
     if a.on_the_fly:     # float64 coder (= reference bits); only the train ranking is float32
         from gpu_coder import OnTheFlyCoder
@@ -255,7 +260,8 @@ def main():
             print(f"step {step} T {T} " + " ".join(f"{k.split('/')[-1]} {v.item():.4f}" for k, v in logs.items())
                   + f" (dsp {base.item():.4f}) {sps:.2f} steps/s", flush=True)
             tb.flush()
-        if step % a.val_every == 0 or step == a.steps:
+        stage_end = any(step == until for _, until in sched_T)
+        if step % a.val_every == 0 or step == a.steps or stage_end:   # + quality at every stage end
             validate(net, tb, step)
         if step % a.audio_every == 0 or step == a.steps:
             net.eval()

@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 
-VAL_UTTS = 64   # the first utterances of shard_000 are held out for validation
+VAL_UTTS = 128  # the first utterances of shard_000 are held out for validation
 
 
 class Segments(torch.utils.data.IterableDataset):

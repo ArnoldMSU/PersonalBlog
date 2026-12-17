@@ -9,7 +9,9 @@ def stft_mag(x, n_fft, hop):
 
 
 def multires_stft_loss(x, y, scales=((128, 32), (256, 64), (512, 128), (1024, 256))):
+    """Scales whose window is longer than twice the clip are skipped (short rollouts)."""
     loss = 0.0
+    scales = [(n, h) for n, h in scales if n // 2 < x.shape[-1]] or [min(scales)]
     for n_fft, hop in scales:
         X, Y = stft_mag(x, n_fft, hop), stft_mag(y, n_fft, hop)
         loss = loss + (X - Y).abs().mean() / X.mean() + (X.log() - Y.log()).abs().mean()
