@@ -77,7 +77,7 @@ def dct_lpc_codec(kbps=20, transform="mdct") -> Codec:
         noise_fill=0.3,
         transform=transform,
     )
-    name = "MMDCT-domain LPC" if transform == "mdct" else "Block-DCT LPC"
+    name = "MDCT-domain LPC" if transform == "mdct" else "Block-DCT LPC"
     return Codec([stage], name)
 
 
@@ -209,7 +209,7 @@ def dct_lpc_section():
         {
             "sym": "E_k",
             "label": "LPC envelope",
-            "note": "1/|A| at each bin, 41 bits",
+            "note": "1/|A| at each bin, 30 bits",
             "plot": {"kind": "curve", "v": db(E, E.max())},
         },
         {

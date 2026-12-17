@@ -174,3 +174,40 @@ class LSFSplitVQ(Quantizer):
     def __repr__(self):
         parts = "+".join(f"{s}:{b}" for s, b in zip(self.sizes, self.bit_list))
         return f"LSFSplitVQ({parts} = {sum(self.bit_list)} bit)"
+
+
+class SplitVQ(Quantizer):
+    """A vector cut into sub-vectors, each sent as the index of its nearest entry in a
+    trained codebook. `codebooks` is a list of (entries, size) tensors; 2^b entries
+    cost b bits.
+    """
+
+    def __init__(self, codebooks):
+        self.codebooks = [tensor(c) for c in codebooks]
+        self.sizes = [c.shape[1] for c in self.codebooks]
+        self.bit_list = [int(round(math.log2(len(c)))) for c in self.codebooks]
+
+    @property
+    def bits(self):  # per value, average (for display only)
+        return sum(self.bit_list) / sum(self.sizes)
+
+    def total_bits(self, dim: int) -> int:
+        assert dim == sum(self.sizes), "codebooks are for another size"
+        return sum(self.bit_list)
+
+    def encode(self, v):
+        parts = torch.split(tensor(v), self.sizes, -1)
+        cols = [
+            torch.cdist(x, b.to(x.device)).argmin(-1)
+            for x, b in zip(parts, self.codebooks)
+        ]
+        return torch.stack(cols, -1)
+
+    def decode(self, idx):
+        idx = tensor(idx, torch.long)
+        parts = [b.to(idx.device)[idx[..., i]] for i, b in enumerate(self.codebooks)]
+        return torch.cat(parts, -1)
+
+    def __repr__(self):
+        parts = "+".join(f"{s}:{b}" for s, b in zip(self.sizes, self.bit_list))
+        return f"SplitVQ({parts} = {sum(self.bit_list)} bit)"

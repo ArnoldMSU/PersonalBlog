@@ -806,27 +806,36 @@ class DCTLPC(Stage):
         r = r * dsp.gaussian_lag_window(self.order, rate)
         return dsp.levinson(r, self.order)[1]
 
-    def analyze(self, ctx: Context):
-        raw = self.frames(ctx["signal"])  # all frames at once
+    def encode_envelope(self, ctx, raw, X):
+        """Encoder: quantized reflection coefficients into ctx["k"]; returns E."""
         k = self.reflection(raw, ctx.rate)
         # quantize now, so the encoder works with the decoder's envelope
-        k = self.lpc_quant.decode(self.lpc_quant.encode(k))
-        E = self.envelope(k)
-        U = self.forward(raw) / E
+        ctx["k"] = self.lpc_quant.decode(self.lpc_quant.encode(k))
+        return self.envelope(ctx["k"])
+
+    def decoded_envelope(self, ctx):
+        """Decoder: E from what was sent."""
+        return self.envelope(ctx["k"])
+
+    def analyze(self, ctx: Context):
+        raw = self.frames(ctx["signal"])  # all frames at once
+        X = self.forward(raw)
+        E = self.encode_envelope(ctx, raw, X)
+        U = X / E
         g = self.gain_quant.decode(self.gain_quant.encode(self._band_rms(U) + 1e-9))
         G = g[:, self.band_of()]  # gain of every bin
         bits = self.alloc(E * G / g.mean(1, keepdim=True), self.budget(ctx.rate))
         q = torch.zeros_like(U)
         for b in range(1, self.max_bits + 1):
             q = torch.where(bits == b, _midrise(U / G, b, GAUSS_STEP[b]), q)
-        ctx["k"], ctx["g"], ctx["u"], ctx["envelope"] = k, g, q, E
+        ctx["g"], ctx["u"], ctx["envelope"] = g, q, E
 
     # region: dctlpc-decoder
     def synthesize(self, ctx: Context):
         N, n = self.hop, len(ctx["g"])
         g = ctx["g"].reshape(n, self.bands)
         # envelope E from the sent LPC
-        E = self.envelope(ctx["k"])
+        E = self.decoded_envelope(ctx)
         G = g[:, self.band_of()]  # gain per bin
         # same bits per bin as the encoder had
         w = E * G / g.mean(1, keepdim=True)
@@ -842,6 +851,72 @@ class DCTLPC(Stage):
         ctx["signal"] = self.inverse(X, m)
 
     # endregion
+
+
+class BlurDCT(DCTLPC):
+    """The envelope taken straight from the transform: the magnitudes |X_k| averaged
+    over `env_bands` equal bands (a blur followed by downsampling), sent on a log scale
+    with the mean removed (`env_quant`, a split VQ), and interpolated back to every bin.
+    Everything after the envelope is the DCTLPC coder: U = X / (g E), bits from E,
+    noise in the bins that get none. No filter is fitted: the envelope is whatever the
+    blurred spectrum is.
+    """
+
+    def __init__(self, env_bands: int = 20, env_quant: Quantizer | None = None, **kw):
+        super().__init__(**kw)
+        self.env_bands = env_bands
+        self.env_quant = env_quant
+
+    def params(self):
+        return [
+            Param("env", self.env_quant),
+            Param("g", self.gain_quant),
+            Param("u", None),
+        ]
+
+    def wire_bits(self, name, streams):
+        if name == "env":
+            return self.env_quant.total_bits(self.env_bands)
+        return super().wire_bits(name, streams)
+
+    def budget(self, rate):
+        side = (
+            self.env_quant.total_bits(self.env_bands) + self.gain_quant.bits * self.bands
+        )
+        return int(self.kbps * 1000 * self.hop / rate) - side
+
+    def levels(self, X):
+        """log2 of the mean |X_k| in every band, mean over bands removed."""
+        mag = X.abs().reshape(len(X), self.env_bands, -1).mean(-1)
+        lv = torch.log2(mag + 1e-9)
+        return lv - lv.mean(1, keepdim=True)
+
+    def smooth(self, lv):
+        """Band levels to every bin: a Catmull-Rom spline on the log scale through the
+        band centres (smooth, no kinks), flat beyond the first and last centre."""
+        N, B = self.hop, self.env_bands
+        pos = (torch.arange(N, dtype=DTYPE, device=lv.device) + 0.5) * B / N - 0.5
+        pos = pos.clamp(0, B - 1)
+        i = pos.floor().long().clamp(max=B - 2)
+        t = pos - i
+        p0, p1 = lv[:, (i - 1).clamp(min=0)], lv[:, i]
+        p2, p3 = lv[:, i + 1], lv[:, (i + 2).clamp(max=B - 1)]
+        m1, m2 = (p2 - p0) / 2, (p3 - p1) / 2
+        h = (
+            2 * t**3 - 3 * t**2 + 1,
+            t**3 - 2 * t**2 + t,
+            -2 * t**3 + 3 * t**2,
+            t**3 - t**2,
+        )
+        return 2 ** (h[0] * p1 + h[1] * m1 + h[2] * p2 + h[3] * m2)
+
+    def encode_envelope(self, ctx, raw, X):
+        q = self.env_quant
+        ctx["env"] = q.decode(q.encode(self.levels(X)))
+        return self.smooth(ctx["env"])
+
+    def decoded_envelope(self, ctx):
+        return self.smooth(ctx["env"])
 
 
 class RDLPC(DCTLPC):

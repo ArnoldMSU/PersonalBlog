@@ -577,7 +577,7 @@
  },
  "dct_lpc": {
   "pipeline": {
-   "codec": "MMDCT-domain LPC",
+   "codec": "MDCT-domain LPC",
    "kbps": 16,
    "stoi": 0.97,
    "pesq": 3.88,
@@ -885,7 +885,7 @@
     {
      "sym": "E_k",
      "label": "LPC envelope",
-     "note": "1/|A| at each bin, 41 bits",
+     "note": "1/|A| at each bin, 30 bits",
      "plot": {
       "kind": "curve",
       "v": [
