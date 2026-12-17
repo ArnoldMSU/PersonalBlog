@@ -52,6 +52,10 @@ for _t in ("cifar_vit", "chargpt"):
     GRIDS[_t].update(
         adamw_hold=[1e-4, 3e-4, 1e-3, 3e-3], blur_adam_hold=[0.003, 0.01, 0.03, 0.1]
     )
+# One blur method for every task: the per-tensor rule with the held schedule, run on the
+# MLP and convolutional tasks too (5% warmup, as on the transformers).
+for _t in ("mnist", "fmnist", "cifar_resnet"):
+    GRIDS[_t].update(blur_adam_hold=[0.003, 0.01, 0.03, 0.1])
 SEEDS = [1, 2, 3]
 HIGHER_IS_BETTER = {"chargpt": False}
 
