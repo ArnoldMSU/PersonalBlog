@@ -8,6 +8,7 @@ import PostCard from '../../components/PostCard.astro';
 import PaperRow from '../../components/PaperRow.astro';
 import PatentCard from '../../components/PatentCard.astro';
 import Newsletter from '../../components/Newsletter.astro';
+import Toc from '../../components/Toc.astro';
 import CitePost from '../../components/CitePost.astro';
 import { postMeta, postJsonLd } from '../../lib/citation';
 import { mdxComponents } from '../../components/mdx';
@@ -22,7 +23,6 @@ interface Props { post: Post; all: Post[] }
 const { post, all } = Astro.props;
 const d = post.data;
 const { Content, headings } = await render(post);
-const toc = headings.filter((h) => h.depth === 2 && h.slug !== 'footnote-label');
 const next = related(all, post, 3);
 const papers = await getEntries(d.papers);
 const patents = await getEntries(d.patents);
@@ -65,10 +65,7 @@ const share = {
 
     <div class="wrap body">
       <div class="agrid">
-        <nav class="toc" aria-label="Contents">
-          {toc.length > 0 && <span class="eyebrow">Contents</span>}
-          {toc.map((h) => <a href={`#${h.slug}`} data-spy="toc" data-spy-link={h.slug}><span></span>{h.text}</a>)}
-        </nav>
+        <Toc headings={headings} />
         <div class="prose">
           <Content components={mdxComponents} />
 
@@ -130,12 +127,6 @@ const share = {
   .share { display: flex; gap: 8px; flex-wrap: wrap; }
   .body { padding-top: 96px; }
   .agrid { display: grid; grid-template-columns: 220px minmax(0, 700px) 1fr; gap: 64px; }
-  .toc { position: sticky; top: 120px; align-self: start; display: flex; flex-direction: column; }
-  .toc .eyebrow { margin-bottom: 12px; }
-  .toc a { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--muted); transition: color .3s; }
-  .toc a span { flex: 0 0 16px; width: 16px; height: 1px; background: currentColor; transition: width .3s, flex-basis .3s; }
-  .toc a:hover, .toc a:global(.active) { color: var(--ink); }
-  .toc a:global(.active) span { flex-basis: 28px; width: 28px; }
   .refs { margin-top: 64px; display: flex; flex-direction: column; gap: 8px; }
   .refs .eyebrow { margin-bottom: 8px; }
   .refs :global(.pr) { padding: 24px; }
@@ -157,7 +148,7 @@ const share = {
     .sub { font-size: 19px; }
     .body { padding-top: 56px; }
     .agrid { display: block; }
-    .toc, .side { display: none; }
+    .side { display: none; }
     .after { padding-top: 72px; gap: 72px; }
     .author { padding: 24px; border-radius: 32px; gap: 20px; }
     .author img { width: 88px; height: 88px; border-radius: 22px; }
