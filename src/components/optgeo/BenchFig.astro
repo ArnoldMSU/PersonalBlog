@@ -1,0 +1,183 @@
+---
+/**
+ * Fig. 10: the blur schedule against SGD with momentum, SAM and AdamW on five tasks.
+ * Mean and standard deviation over 3 test seeds at the value picked on held-out data.
+ * Numbers from code/optimizer-geometry/experiments/bench_results.json.
+ */
+import bench from '../../../code/optimizer-geometry/experiments/bench_results.json';
+
+const R = bench.results as Record<
+  string,
+  Record<string, { mean: number; std: number; value: number }>
+>;
+const methods = [
+  { key: 'sgdm', name: 'SGD + mom.' },
+  { key: 'sam', name: 'SAM' },
+  { key: 'adamw', name: 'AdamW' },
+  { key: 'blur', name: 'Blur', accent: true },
+];
+const tasks = [
+  { key: 'mnist', name: 'MNIST', sub: 'MLP · 10 epochs' },
+  { key: 'fmnist', name: 'Fashion-MNIST', sub: 'CNN · 15 epochs' },
+  { key: 'cifar_resnet', name: 'CIFAR-10', sub: 'ResNet-18 · 50 epochs' },
+  { key: 'cifar_vit', name: 'CIFAR-10', sub: 'ViT, 3M · 50 epochs' },
+  { key: 'chargpt', name: 'Shakespeare', sub: 'char-GPT · loss ↓', lower: true },
+];
+const rows = tasks.map((t) => {
+  const cells = methods.map((m) => R[t.key][m.key]);
+  const best = t.lower
+    ? Math.min(...cells.map((c) => c.mean))
+    : Math.max(...cells.map((c) => c.mean));
+  const d = t.lower ? 3 : 2;
+  return {
+    ...t,
+    cells: cells.map((c, i) => ({
+      mean: c.mean.toFixed(d),
+      std: c.std.toFixed(d),
+      best: c.mean === best,
+      accent: methods[i].accent,
+    })),
+  };
+});
+---
+
+<figure class="rv acard bf">
+  <div
+    class="grid"
+    role="table"
+    aria-label="Test results of four optimizers on five tasks"
+  >
+    <div class="hd" role="row">
+      <span class="pl" role="columnheader">
+        Task
+      </span>
+      {methods.map((m) => (
+        <span class:list={['pl', 'num', { acc: m.accent }]} role="columnheader">
+          {m.name}
+        </span>
+      ))}
+    </div>
+    {rows.map((r) => (
+      <div class="tr" role="row">
+        <span class="task" role="cell">
+          <span class="tn">{r.name}</span>
+          <span class="ts mono">{r.sub}</span>
+        </span>
+        {r.cells.map((c) => (
+          <span class:list={['num', 'cell', { best: c.best, acc: c.accent }]} role="cell">
+            <span class="m">{c.mean}</span>
+            <span class="sd mono">± {c.std}</span>
+          </span>
+        ))}
+      </div>
+    ))}
+  </div>
+  <p class="mono s">
+    test accuracy, % (Shakespeare: validation loss, lower is better) · 3 seeds · bold:
+    best
+  </p>
+  <figcaption class="cap">
+    Fig. 10 — Four optimizers, each tuned on held-out data with the same budget of four
+    step sizes. The blur schedule is best on the MLP and the two convolutional networks,
+    clearly so on ResNet-18. AdamW is best on the two transformers.
+  </figcaption>
+</figure>
+
+<style>
+  .bf {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .hd,
+  .tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+    padding: 12px 4px;
+  }
+  .tr {
+    border-top: 1px solid #e8e8ed;
+  }
+  .pl {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .pl.acc {
+    color: #e8682a;
+  }
+  .num {
+    text-align: right;
+  }
+  .task {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .tn {
+    font-size: 15px;
+    color: var(--ink);
+  }
+  .ts,
+  .sd,
+  .s {
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .m {
+    font-size: 15px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .cell.acc .m {
+    color: #e8682a;
+  }
+  .cell.best .m {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .cell.best.acc .m {
+    color: #e8682a;
+  }
+  .s {
+    margin: 0 4px;
+  }
+  @media (max-width: 600px) {
+    .bf {
+      padding: 16px;
+    }
+    .hd,
+    .tr {
+      grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      padding: 10px 0;
+    }
+    .pl {
+      font-size: 9px;
+      letter-spacing: 0.02em;
+    }
+    .tn,
+    .m {
+      font-size: 13px;
+    }
+    .ts,
+    .sd {
+      font-size: 9px;
+    }
+  }
+</style>

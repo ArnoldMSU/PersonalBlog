@@ -11,7 +11,7 @@ coverAlt: A rippled loss curve with a ball stuck in its first well, and a smooth
 tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 ---
 
-import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig, Glance } from '../../../components/optgeo';
+import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, AdamFig, ScheduleFig, BenchFig, Glance } from '../../../components/optgeo';
 
 <p class="lead">Drop two balls on the same bumpy loss. The one without momentum stops in the first small dent. The one with momentum rolls to the bottom. The usual explanation is inertia. There is a more geometric one: the balls roll on two different surfaces, and the surface of the second ball is the loss seen through a blur that sharpens as the ball slows down.</p>
 
@@ -24,7 +24,7 @@ import { Hero, NormalsFig, FromArrows, BlurLab, Intuition2D, Recon2D, Golf, Adam
   build={[
     'A solver that rebuilds an optimizer\'s surface from its logged steps (Poisson equation, in PyTorch)',
     '1D and 2D experiments that compare the rebuilt surface with the predicted one',
-    'A blur schedule set directly through normalized momentum steps, tested on the 1D loss and on a Fashion-MNIST network (Fig. 9)',
+    'A blur schedule set directly through normalized momentum steps, tested on the 1D loss, a Fashion-MNIST network (Fig. 9) and five tasks against SGD with momentum, AdamW and SAM',
   ]}
   fresh={[
     'Momentum descends the loss blurred over $\\ell \\approx$ step$/(1-\\beta)$ (Proposition 4, tested in Fig. 6), with exact thresholds for ripples (Proposition 5)',
@@ -352,7 +352,7 @@ Adam's own momentum still blurs. Its step is about $\eta$ per coordinate however
 - Standard training sets $\ell$ only indirectly, through learning rate, momentum and gradient size.
 - A step of fixed length makes $\ell$ a schedule we choose.
 - On the loss of Fig. 4, shrinking $\ell$ from 2 to 0 takes 91% of starts to the global minimum, against 27% for heavy ball.
-- On a small network, with steps picked on held-out data, it matches SGD with momentum: 0.1 points ahead over 10 seeds, within the noise.
+- With every method tuned on held-out data, it is best on an MLP and two convolutional networks (clearly so on ResNet-18 for CIFAR-10), while AdamW wins on two small transformers.
 </Gist>
 
 Heavy ball's blur length $\ell \approx s/(1-\beta)$ follows the step length $s$, and $s$ follows the gradients. A learning-rate schedule therefore controls the blur only loosely. To control it exactly, we fix the step length.
@@ -374,7 +374,13 @@ The second test is a 784-256-256-10 ReLU network on Fashion-MNIST: batch 128, 8 
 
 <ScheduleFig />
 
-One small network for 8 epochs cannot separate the two methods, so this needs a larger test. The code is in `experiments/ball.py` and `experiments/mlp.py`.
+One small network for 8 epochs cannot separate the two methods, so we ran a larger test against SGD with momentum, AdamW and SAM.[^sam] Each method gets the same budget: four values of its step size (for the schedule, $\ell_0$), tried on a tenth of the training set held out, with the grid shifted until the best value had a worse one on each side. The chosen value is then retrained on the full training set with three seeds. All methods share the cosine decay, $\beta = 0.9$, the batch size and the weight decay of the task.
+
+<BenchFig />
+
+Fig. 10 shows test accuracy (for char-GPT, validation loss in nats per character) as mean ± standard deviation over three seeds. On the MLP and the two convolutional networks the schedule comes first. Only on ResNet-18 is the gap over SGD with momentum clear, 0.5 points against a spread of about 0.15; the other gaps are within one or two standard deviations. On the two transformers AdamW wins, and the schedule is second on char-GPT and third on the ViT. So a fixed step length with a shrinking blur competes with tuned SGD with momentum and SAM on convolutional networks, at the cost of one plain momentum step (SAM needs two gradients). It does not replace Adam's per-coordinate scaling on transformers, which fits Fig. 8: Adam follows a different surface, with swirl. All runs took 2.7 GPU-hours.
+
+The code is in `experiments/ball.py`, `experiments/mlp.py` and `experiments/bench.py`, with the results in `experiments/bench_results.json`.
 
 ## Exact statements in low dimensions
 
@@ -475,10 +481,10 @@ The egg crate of Fig. 5 has $\lVert\xi\rVert = 6$. At $\ell = 0.4$ its amplitude
 <Gist>
 - The fixed surface rests on two assumptions: balanced directions and one blur length.
 - The coarse-to-fine picture has no theorem yet for how slowly $\ell$ must shrink.
-- The direct schedule ties tuned SGD with momentum on one small network. Next: ResNet-18 on CIFAR-10.
+- The direct schedule was tested on five small tasks with three seeds each. Larger models and longer runs are next.
 </Gist>
 
-The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on one small network for 8 epochs. The next experiment is ResNet-18 on CIFAR-10, which needs a GPU.
+The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ assumes that balls cross each point from all directions equally and with one blur length. In high dimensions a ball crosses each point from very few directions, and the one-sided blur of Proposition 4 matters more than the symmetric one. The coarse-to-fine picture rests on Fig. 4 and Fig. 5: we have no condition on the schedule that guarantees the ball reaches the wide basin. The next step is to rebuild the surface for SGD with momentum on a small network, where noise adds its own blur, and to track $\ell$ along the run. The direct $\ell$ schedule has been tested on five small tasks with three seeds each. Whether its lead on ResNet-18 holds for larger models and longer runs is the next experiment.
 
 [^poincare]: The Poincaré lemma: on a star-shaped open set every closed form is exact (M. Spivak, *Calculus on Manifolds*, 1965, Theorem 4-11). For 1-forms, which is our case, a simply connected domain is enough.
 [^hhd]: H. Bhatia, G. Norgard, V. Pascucci, P.-T. Bremer, [The Helmholtz-Hodge Decomposition: A Survey](https://doi.org/10.1109/TVCG.2012.316), IEEE TVCG, 2013.
@@ -488,5 +494,6 @@ The theory here is deterministic and low-dimensional. The surface $k_\ell * L$ a
 [^gh]: H. Mobahi, J. Fisher, [A Theoretical Analysis of Optimization by Gaussian Continuation](https://ojs.aaai.org/index.php/AAAI/article/view/9356), AAAI 2015.
 [^kly]: R. Kleinberg, Y. Li, Y. Yuan, [An Alternative View: When Does SGD Escape Local Minima?](https://proceedings.mlr.press/v80/kleinberg18a.html), ICML 2018.
 [^cs]: M. Cattaneo, B. Shigida, [How Memory in Optimization Algorithms Implicitly Modifies the Loss](https://arxiv.org/abs/2502.02132), 2025.
+[^sam]: P. Foret, A. Kleiner, H. Mobahi, B. Neyshabur, [Sharpness-Aware Minimization for Efficiently Improving Generalization](https://arxiv.org/abs/2010.01412), ICLR 2021.
 [^nsgdm]: A. Cutkosky, H. Mehta, [Momentum Improves Normalized SGD](https://arxiv.org/abs/2002.03305), ICML 2020.
 [^rbo]: M. Belgoumri et al., [Rolling Ball Optimizer: Learning by ironing out loss landscape wrinkles](https://arxiv.org/abs/2505.19527), 2025.
