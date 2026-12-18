@@ -1,6 +1,7 @@
 """Modal entry points for the denoiser. Public data only. Volume "speech-codec" (shared with the
 codec: LibriTTS-R FLACs are already in /vol/raw/libritts_r), our files under /vol/denoise.
 
+    modal run --detach modal_app.py::go              # cloud pipeline: all preps, then M and S
     modal run --detach modal_app.py::prep_all        # every source in parallel (CPU)
     modal run --detach modal_app.py::train_both      # sizes M and S, one GPU each
     modal run --detach modal_app.py::gan --size M    # GAN fine-tune from runs/M/last.pt
@@ -41,7 +42,8 @@ def prep(source: str):
 
 @app.local_entrypoint()
 def prep_all():
-    list(prep.map(SOURCES))
+    for s in SOURCES:
+        print(s, prep.spawn(s).object_id)
 
 
 def _train(run, args, hours):
@@ -78,6 +80,23 @@ def gan(size: str = "M", steps: int = 20000, hours: float = 3.0):
     args = (f"--size {size} --steps {steps} --init {RUNS}/{size}/last.pt --gan --lr 1e-4 "
             f"--ladder 4 --batch 32")
     print(train.spawn(f"{size}-gan", args, hours).object_id)
+
+
+@app.function(volumes={V: vol}, cpu=0.25, memory=1024, timeout=24 * 3600)
+def pipeline(steps: int = 60000, hours: float = 5.5):
+    """Runs in the cloud (survives the laptop sleeping): every prep in parallel, then sizes M
+    and S on one GPU each. A failed source is reported and skipped."""
+    for s, r in zip(SOURCES, prep.map(SOURCES, return_exceptions=True)):
+        print(s, "FAILED" if isinstance(r, Exception) else "ok", r if isinstance(r, Exception) else "", flush=True)
+    calls = [train.spawn(z, f"--size {z} --steps {steps}", hours) for z in ("M", "S")]
+    for c in calls:
+        c.get()
+
+
+@app.local_entrypoint()
+def go(steps: int = 60000, hours: float = 5.5):
+    """modal run --detach modal_app.py::go"""
+    print("pipeline call:", pipeline.spawn(steps, hours).object_id)
 
 
 @app.function(volumes={V: vol}, cpu=0.5, memory=2048, scaledown_window=600, timeout=24 * 3600)
