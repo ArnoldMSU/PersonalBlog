@@ -191,7 +191,10 @@ function onMic({ mic, ref }) {
 // Receive: packets of every other person -> their own decoder -> the mixer
 // --------------------------------------------------------------------------------------
 const peers = new Map(); // id -> decoder state of that person's stream
-let usePost = true;
+// What the receiver runs after the decoder. The post-filter costs 20 ms of delay; the
+// mastering of the write-up (smoothing, de-hiss, harmonics, level) about 200 ms, which is
+// too much for a conversation, so it is off unless picked.
+const post = { filter: true, master: false };
 const pcmBuf = () => (pcmBuf.b = pcmBuf.b || scratch(4 * 1024));
 const wireBuf = () => (wireBuf.b = wireBuf.b || scratch(4096));
 
@@ -226,8 +229,8 @@ function openDecoder(r, kind, bps) {
   const learned = { // each MDCT-LPC coder with the post-filter that scored best on it
     [KIND.pulses]: 0, [KIND.bins]: POST_BINS, [KIND.pulses2]: POST_PLAIN, [KIND.pulsesfb]: POST_PLAIN,
   }[kind];
-  if (learned !== undefined && usePost) {
-    const flags = POST_FILTER | POST_MASTER | learned;
+  if (learned !== undefined && (post.filter || post.master)) {
+    const flags = (post.filter ? POST_FILTER : 0) | (post.master ? POST_MASTER : 0) | learned;
     r.post = w.vc_post_create(rate, flags, r.frame);
     r.postDelay = w.vc_post_delay(r.post);
   }
@@ -313,7 +316,7 @@ onmessage = async ({ data: m }) => {
   } else if (m.type === 'peer-gone') {
     dropPeer(m.id);
   } else if (m.type === 'post') {
-    usePost = m.enabled;
+    post.filter = m.filter, post.master = m.master;
     for (const r of peers.values()) r.key = ''; // reopen on the next packet
   }
 };

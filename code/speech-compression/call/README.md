@@ -131,16 +131,10 @@ microphone, which has a little noise added). It costs about 0.1 ms per 10 ms. At
 
 ## Delay
 
-MDCT-LPC: 20 ms frame + 20 ms MDCT overlap; the post-filter adds 20 ms and mastering
-about 140 ms (its 64 ms frames and look-ahead), about 200 ms at 24 kHz, where its longest
-frame is 85 ms. WAX: 20 ms frame + 40 ms for the wavelet
-tree's look-ahead. The jitter buffer holds 60 ms. Turning post-processing off brings
-MDCT-LPC to about the delay of a phone call.
-
-## TURN
-
-Most calls connect directly. When a network between two people blocks that (some
-mobile carriers, strict firewalls), a TURN relay is needed: create a TURN key in the
-Cloudflare dashboard (Realtime → TURN) and set the Worker secrets `TURN_KEY_ID` and
-`TURN_KEY_API_TOKEN`. The first 1,000 GB a month are free; a 16 kbps call uses about
-7 MB an hour.
+MDCT-LPC: 20 ms frame + 20 ms MDCT overlap, and the post-filter adds 20 ms. Mastering
+(the write-up's smoothing, de-hiss, harmonics and level) adds about 140 ms at 16 kHz and
+200 ms at 24 kHz (its 64 ms frames and look-ahead), which makes a conversation hard:
+with the network and the jitter buffer (60 ms), mouth to ear passes the 400 ms that
+ITU-T G.114 calls the limit. So the call runs the post-filter alone by default; mastering
+can be switched on under Sound. WAX: 20 ms frame + 40 ms for the wavelet tree's
+look-ahead.

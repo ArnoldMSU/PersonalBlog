@@ -76,7 +76,8 @@ const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/'
         <label class="check"><input type="radio" name="clean" value="browser" /> The browser’s built-in processing</label>
       </div>
       <div class="toggles">
-        <label class="check"><input id="post" type="checkbox" checked /> Post-filter and mastering on what you hear (MDCT-LPC)</label>
+        <label class="check"><input id="post" type="checkbox" checked /> Post-filter on what you hear (MDCT-LPC, +20 ms)</label>
+        <label class="check"><input id="master" type="checkbox" /> Studio mastering (MDCT-LPC, +200 ms delay: sounds better, harder to talk)</label>
       </div>
     </section>
 
