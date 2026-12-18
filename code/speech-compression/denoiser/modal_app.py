@@ -69,17 +69,18 @@ def train(run: str, args: str, hours: float = 5.5):
 
 
 @app.local_entrypoint()
-def train_both(steps: int = 60000, hours: float = 5.5):
-    calls = [train.spawn(s, f"--size {s} --steps {steps}", hours) for s in ("M", "S")]
+def train_both(steps: int = 60000, hours: float = 5.5, tag: str = ""):
+    """Runs go to runs/M<tag>, runs/S<tag>; a new tag starts fresh instead of resuming."""
+    calls = [train.spawn(s + tag, f"--size {s} --steps {steps}", hours) for s in ("M", "S")]
     for c in calls:
         print(c.object_id)
 
 
 @app.local_entrypoint()
-def gan(size: str = "M", steps: int = 20000, hours: float = 3.0):
-    args = (f"--size {size} --steps {steps} --init {RUNS}/{size}/last.pt --gan --lr 1e-4 "
+def gan(size: str = "M", steps: int = 20000, hours: float = 3.0, tag: str = ""):
+    args = (f"--size {size} --steps {steps} --init {RUNS}/{size}{tag}/last.pt --gan --lr 1e-4 "
             f"--ladder 4 --batch 32")
-    print(train.spawn(f"{size}-gan", args, hours).object_id)
+    print(train.spawn(f"{size}{tag}-gan", args, hours).object_id)
 
 
 @app.local_entrypoint()
@@ -90,7 +91,7 @@ def prep_some(sources: str = "ears,demand,wham"):
 
 
 @app.function(volumes={V: vol}, gpu="L4", cpu=4, memory=16384, timeout=1800)
-def diag(run: str = "M"):
+def diag(run: str = "M-v2"):
     """Data + model sanity check on the real shards; wavs to /vol/denoise/diag/<run>."""
     ck = f"{RUNS}/{run}/last.pt"
     sh(f"python diag.py --data {ROOT} --out {ROOT}/diag/{run}" + (f" --ckpt {ck}" if Path(ck).exists() else ""))
