@@ -4,22 +4,24 @@
  * which section covers it. Encoder stages sit left of the wire, decoder stages right.
  * Stacks vertically on phones. Plain HTML, so text never overlaps.
  *   <CodecScheme caption="Fig. 2 — …" neural />
- * `neural` replaces the decoder's excitation box with the planned small network.
+ * `neural` puts the planned small network before the rebuild, in place of the post-filter.
  */
 interface Props { caption?: string; neural?: boolean }
 const { caption, neural = false } = Astro.props;
 const enc = [
   { k: 'Frame', t: '20 ms of speech', s: '160 samples at 8 kHz' },
-  { k: 'Filter', t: 'LPC → 10 line spectral frequencies', s: '30 bits', a: true },
-  { k: 'Excitation', t: 'divide the MDCT by the envelope, code what is left', s: 'bins or pulses', a: true },
+  { k: 'Filter', t: 'LPC → 10 line spectral frequencies, best of 8 tried', s: '30 bits', a: true },
+  { k: 'Excitation', t: 'divide the MDCT by the envelope, compand, search sparse pulses', s: 'gain + pulses', a: true },
 ];
-const dec = [
-  { k: 'Rebuild', t: 'envelope × excitation, inverse MDCT', s: '' },
-  neural
-    ? { k: 'Network', t: 'a small streaming net predicts the missing excitation', s: 'planned', a: true }
-    : { k: 'Post-filter', t: 'deepen formant valleys, sharpen harmonics', s: 'no bits' },
-  { k: 'Mastering', t: 'EQ, compressor, limiter', s: 'no bits' },
-];
+const rebuild = { k: 'Rebuild', t: 'expand the pulse spectrum, × gain × envelope, inverse MDCT', s: '' };
+const mastering = { k: 'Mastering', t: 'de-hiss, low cut, compressor, limiter', s: 'no bits' };
+const dec = neural
+  ? [
+      { k: 'Network', t: 'a small streaming net adds the excitation lost in quantization', s: 'planned', a: true },
+      rebuild,
+      mastering,
+    ]
+  : [rebuild, { k: 'Post-filter', t: 'deepen formant valleys, sharpen harmonics', s: 'no bits' }, mastering];
 ---
 <figure class="rv cs">
   <div class="card dots white row">
