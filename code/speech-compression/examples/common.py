@@ -16,7 +16,7 @@ CLIPS = HERE / "data" / "clips"
 
 
 def books(name="nb-30"):
-    """Trained LSF codebooks (make_lsf.py): 3 + 3 + 4 LSFs, 10 bits each."""
+    """Trained LSF codebooks: 3 + 3 + 4 LSFs, 10 bits each."""
     return [
         b.double()
         for b in torch.load(

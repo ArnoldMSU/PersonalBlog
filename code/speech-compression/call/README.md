@@ -55,7 +55,6 @@ both directions of every pair.
 | `codec/api.c` | what the WebAssembly module exports |
 | `web/` | the page's scripts (`call.js`, `codec-worker.js`, `audio-worklet.js`) and `codecs.wasm` |
 | `signaling/worker.ts` | the Cloudflare Worker: `/call/ws` (rooms of up to 6 named people, signaling) and `/call/ice` (STUN/TURN) |
-| `tools/parity.py` | C against PyTorch on the write-up's clips |
 | `tools/wasm_check.mjs` | WebAssembly against the native build |
 | `tools/aec_check.py` | the echo canceller on a simulated call |
 
@@ -70,7 +69,6 @@ The page itself is `src/pages/call.astro`; `npm run build` copies `web/` to `/ca
 ## Same numbers as the PyTorch code
 
 ```bash
-python tools/parity.py ..                      # imports ../codecflow and ../experiments
 node tools/wasm_check.mjs clip.f32 6 16000 24000  # kind, bps, rate: 1 μ-law, 2 WAX,
                                                   # 3 pulses v1, 4 Opus, 5 bins, 6 pulses
 ```
