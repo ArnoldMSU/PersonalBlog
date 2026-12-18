@@ -178,7 +178,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
   // ------------------------------------------------------------------------------------------
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const canvas = $<HTMLCanvasElement>('map');
-  const ctx = canvas.getContext('2d')!;
+  let ctx = canvas.getContext('2d')!;
   let lossKey = 'wide';
   let start: V = [...losses.wide.start] as V;
   let paths: Record<string, V[]> = {};
@@ -240,11 +240,25 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
     return Array.from({ length: count }, (_, k) => lo + (hi - lo) * ((k + 0.5) / count) ** 2);
   };
   let baseGrid = grid(losses.wide.f);
-  const draw = (upto = Infinity) => {
+  // The contour map is drawn once into an offscreen canvas and copied on every frame.
+  const bg = document.createElement('canvas');
+  let bgKey = '';
+  const background = () => {
+    const key = `${lossKey}|${W}|${dpr}|${smoothGrid ? params().ell : '-'}`;
+    if (key === bgKey) return;
+    bgKey = key; bg.width = canvas.width; bg.height = canvas.height;
+    const main = ctx;
+    ctx = bg.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
     contours(baseGrid, N, levelsOf(baseGrid, 26), smoothGrid ? '#e8e8ed' : '#d2d2d7', 1);
     if (smoothGrid) contours(smoothGrid, SN, levelsOf(smoothGrid, 18), 'rgba(29,29,31,.5)', 1.25);
+    ctx = main;
+  };
+  const draw = (upto = Infinity) => {
+    background();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(bg, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // global minimum
     const L = losses[lossKey], [mx, my] = toPx(...L.min);
     ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1.25; ctx.beginPath();
@@ -276,11 +290,50 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
   // ------------------------------------------------------------------------------------------
   // Smoothed loss k_ℓ * L with the radial kernel of the post, by direct summation on a grid
   // ------------------------------------------------------------------------------------------
-  const SN = 90;
+  // FFT convolution: the loss is sampled once on a padded grid, so the cost no longer grows
+  // with the kernel width (direct summation took seconds for large ℓ).
+  const SN = 128;
+  const fft = (re: Float64Array, im: Float64Array, inv: boolean) => {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = ((inv ? 2 : -2) * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const a = i + k, b = a + len / 2;
+          const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+          const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+        }
+      }
+    }
+  };
+  const fft2 = (re: Float64Array, im: Float64Array, n: number, inv: boolean) => {
+    const r = new Float64Array(n), c = new Float64Array(n);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let a = 0; a < n; a++) {
+        for (let b = 0; b < n; b++) { const q = pass ? b * n + a : a * n + b; r[b] = re[q]; c[b] = im[q]; }
+        fft(r, c, inv);
+        for (let b = 0; b < n; b++) { const q = pass ? b * n + a : a * n + b; re[q] = r[b]; im[q] = c[b]; }
+      }
+    }
+  };
   const smooth = () => {
     const L = losses[lossKey], [a, b] = L.ext, ell = params().ell, h = (b - a) / (SN - 1);
-    const R = Math.min(Math.ceil((4 * ell) / h), SN), taps: [number, number, number][] = [];
+    const R = Math.min(Math.ceil((4 * ell) / h), SN);
+    let n = 1; while (n < SN + 2 * R) n <<= 1;
+    // loss on the padded grid, index (j, i) is the point a + (i - R) h
+    const fr = new Float64Array(n * n), fi = new Float64Array(n * n);
+    for (let j = 0; j < SN + 2 * R; j++) for (let i = 0; i < SN + 2 * R; i++)
+      fr[j * n + i] = L.f(a + (i - R) * h, a + (j - R) * h);
     // 2D kernel e^{-r/ℓ}/(2π ℓ r), integrated over each cell by sub-sampling (r = 0 is integrable)
+    const kr = new Float64Array(n * n), ki = new Float64Array(n * n);
     let total = 0;
     for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
       let w = 0;
@@ -288,14 +341,16 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
         const r = Math.hypot((di + si) * h, (dj + sj) * h);
         w += Math.exp(-r / ell) / r;
       }
-      if (w > 1e-9) { taps.push([di, dj, w]); total += w; }
+      kr[((dj + n) % n) * n + ((di + n) % n)] = w; total += w;
     }
-    const out = new Float64Array(SN * SN);
-    for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
-      let acc = 0;
-      for (const [di, dj, w] of taps) acc += w * L.f(a + (i + di) * h, a + (j + dj) * h);
-      out[j * SN + i] = acc / total;
+    fft2(fr, fi, n, false); fft2(kr, ki, n, false);
+    for (let q = 0; q < n * n; q++) {
+      const xr = fr[q] * kr[q] - fi[q] * ki[q]; fi[q] = fr[q] * ki[q] + fi[q] * kr[q]; fr[q] = xr;
     }
+    fft2(fr, fi, n, true);
+    // circular convolution; outputs R..R+SN-1 only read samples inside the padded grid
+    const out = new Float64Array(SN * SN), scale = 1 / (total * n * n);
+    for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) out[j * SN + i] = fr[(j + R) * n + i + R] * scale;
     smoothGrid = out;
   };
 
