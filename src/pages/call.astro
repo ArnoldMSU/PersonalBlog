@@ -7,13 +7,16 @@
 import Base from '../layouts/Base.astro';
 import { site } from '../site.config';
 import BackToPost from '../components/BackToPost.astro';
+import { demoLd } from '../lib/seo';
 
 const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`;
+const description = 'Talk to up to six people in the browser through low-bitrate speech codecs compiled to WebAssembly, peer to peer, and switch codecs mid-call to hear the difference.';
+const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/', post: '/writing/speech-compression/', code });
 ---
 <Base
   title="Call through our codecs"
-  description="Talk to someone in the browser through the speech codecs of the write-up, compiled to WebAssembly, and switch codecs during the call."
-  noindex
+  description={description}
+  jsonLd={ld}
 >
   <main class="wrap call">
     <header class="head">

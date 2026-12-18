@@ -14,6 +14,8 @@ export const site = {
   role: 'CEO, TheStage AI',
   status: 'Building TheStage AI',
   portrait: '/images/portrait.jpg',
+  /** The same portrait as WebP (77 KB instead of 174 KB), shown on the home page. */
+  portraitWeb: '/images/portrait-1200.webp',
 
   /** GitHub repository that holds this site and the code linked from posts. */
   repo: 'https://github.com/ArnoldMSU/PersonalBlog',

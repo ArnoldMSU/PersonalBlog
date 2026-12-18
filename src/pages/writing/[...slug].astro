@@ -12,8 +12,9 @@ import Toc from '../../components/Toc.astro';
 import CitePost from '../../components/CitePost.astro';
 import { postMeta, postJsonLd } from '../../lib/citation';
 import { mdxComponents } from '../../components/mdx';
-import { getPosts, related, readingTime, fmtMonth, categoryLabel, topicUrl, type Post } from '../../lib/content';
+import { getPosts, related, readingTime, fmtMonth, categoryLabel, topicUrl, fullTitle, type Post } from '../../lib/content';
 import { site } from '../../site.config';
+import { ogPathFor, ogVersion } from '../../og/routes';
 
 export async function getStaticPaths() {
   const posts = await getPosts({ unlisted: true });
@@ -28,17 +29,19 @@ const next = related(all, post, 3);
 const papers = await getEntries(d.papers);
 const patents = await getEntries(d.patents);
 const url = new URL(Astro.url.pathname, Astro.site ?? site.url).toString();
-const title = d.titleMuted ? `${d.title} ${d.titleMuted}` : d.title;
+const title = fullTitle(post);
+const ogImage = new URL(`${ogPathFor(Astro.url.pathname)}?v=${await ogVersion(Astro.url.pathname)}`, site.url).toString();
+const imageAlt = d.coverAlt ? `${title}. ${d.coverAlt}` : undefined;
 const share = {
   x: `https://x.com/intent/post?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
   li: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
 };
 const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 ---
-<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.unlisted || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
+<Base title={title} description={d.subtitle ?? d.excerpt} imageAlt={imageAlt} type="article" current="writing" progress noindex={d.draft || d.unlisted || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
   <Fragment slot="head">
     {postMeta(post).map((m) => <meta name={m.name} content={m.content} />)}
-    <script type="application/ld+json" set:html={postJsonLd(post)} />
+    <script type="application/ld+json" set:html={postJsonLd(post, ogImage)} />
   </Fragment>
   <article id="top">
     <div class="wrap head">
@@ -50,7 +53,7 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
         {d.doi && <a class="tg dim" href={`https://doi.org/${d.doi}`} target="_blank" rel="noopener">DOI {d.doi}</a>}
         {d.draft && <span class="tg dim">Draft</span>}
       </div>
-      <h1 class="in d1 t">{d.title}{d.titleMuted && <> <span class="muted">{d.titleMuted}</span></>}</h1>
+      <h1 class="in d1 t">{d.title}{d.titleMuted && <>{title.startsWith(`${d.title}:`) && <span class="sr-only">:</span>} <span class="muted">{d.titleMuted}</span></>}</h1>
       {d.subtitle && <p class="in d2 sub">{d.subtitle}</p>}
       <div class="in d3 by">
         <span class="au">

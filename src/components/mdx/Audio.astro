@@ -8,8 +8,33 @@
  * Group rows in one card with <Clips label="One sentence, 256 kbps down to 2.4 kbps">…</Clips>;
  * mark the row this post is about with `accent` (orange).
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 interface Props { src: string; label: string; meta?: string; note?: string; accent?: boolean }
 const { src, label, meta, note, accent = false } = Astro.props;
+
+/**
+ * Length of a WAV in public/, read from its header at build time, so the row shows it
+ * without the browser downloading the clip (preload="none" keeps page loads light).
+ */
+function wavSeconds(path: string): number | undefined {
+  if (!path.startsWith('/') || !path.endsWith('.wav')) return undefined;
+  try {
+    const buf = readFileSync(join(process.cwd(), 'public', path));
+    let off = 12, rate = 0;
+    while (off + 8 <= buf.length) {
+      const id = buf.toString('ascii', off, off + 4);
+      const size = buf.readUInt32LE(off + 4);
+      if (id === 'fmt ') rate = buf.readUInt32LE(off + 16);
+      if (id === 'data' && rate) return Math.min(size, buf.length - off - 8) / rate;
+      off += 8 + size + (size & 1);
+    }
+  } catch {}
+  return undefined;
+}
+const seconds = wavSeconds(src);
+const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 ---
 <div class:list={['rv', 'au', { accent }]} data-au>
   <button type="button" class="play" aria-label={`Play ${label}`}>
@@ -19,8 +44,8 @@ const { src, label, meta, note, accent = false } = Astro.props;
   <span class="txt"><span class="lab">{label}</span>{note && <span class="note">{note}</span>}</span>
   {meta && <span class="meta">{meta}</span>}
   <span class="track" aria-hidden="true"><span class="wave"></span><span class="fill"></span></span>
-  <span class="mono time">0:00</span>
-  <audio preload="metadata" src={src}></audio>
+  <span class="mono time">{seconds ? fmt(seconds) : '0:00'}</span>
+  <audio preload={seconds ? 'none' : 'metadata'} src={src}></audio>
 </div>
 <script>
   const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;

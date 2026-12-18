@@ -45,8 +45,25 @@ export function readingTime(p: Post): number {
   return Math.max(1, Math.round(words / 220));
 }
 
+/**
+ * The title as one line of plain text (page title, search results, feeds, citations). The
+ * grey part follows a colon unless the first part already ends in punctuation, so
+ * "Speech compression, part 1" + "from a vocal tract…" reads as one sentence.
+ */
 export function fullTitle(p: Post): string {
-  return p.data.titleMuted ? `${p.data.title} ${p.data.titleMuted}` : p.data.title;
+  const { title, titleMuted } = p.data;
+  if (!titleMuted) return title;
+  return /[.:;,?!—–-]$/.test(title.trim()) ? `${title} ${titleMuted}` : `${title}: ${titleMuted}`;
+}
+
+/** Words of prose in a post (MDX imports, code blocks and tags left out). */
+export function wordCount(p: Post): number {
+  return (p.body ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^(import|export) .*$/gm, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .split(/\s+/)
+    .filter((w) => /[A-Za-z]/.test(w)).length;
 }
 
 export const fmtMonth = (d: Date) =>

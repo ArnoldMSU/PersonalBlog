@@ -1,7 +1,7 @@
 /** Citation formats for posts: BibTeX, APA 7 text, and Google Scholar (Highwire) meta tags. */
 import { site } from '../site.config';
 import type { Post } from './content';
-import { fullTitle, postUrl } from './content';
+import { fullTitle, postUrl, categoryLabel, readingTime, wordCount } from './content';
 
 const STOP = new Set(['a', 'an', 'the', 'on', 'of', 'in', 'and', 'to', 'for', 'why', 'how', 'what', 'is', 'are']);
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -74,24 +74,44 @@ export function postMeta(p: Post): { name: string; content: string }[] {
 }
 
 /** schema.org JSON-LD (ScholarlyArticle + BlogPosting). */
-export function postJsonLd(p: Post): string {
+/**
+ * schema.org BlogPosting for a post. `image` is the page's social card URL (with its ?v=
+ * version), so search engines and the Open Graph tags point at the same picture.
+ */
+export function postJsonLd(p: Post, image?: string): string {
   const author: Record<string, unknown> = { '@type': 'Person', '@id': `${site.url}/#person`, name: site.name, givenName: site.author.given, familyName: site.author.family, url: site.url };
   if (site.author.orcid) author.sameAs = `https://orcid.org/${site.author.orcid}`;
+  const d = p.data;
+  const series = d.series;
   return JSON.stringify({
     '@context': 'https://schema.org',
     '@type': ['BlogPosting', 'ScholarlyArticle'],
     headline: clean(fullTitle(p)),
-    description: p.data.subtitle ?? p.data.excerpt,
-    datePublished: p.data.date.toISOString(),
-    ...(p.data.updated ? { dateModified: p.data.updated.toISOString() } : {}),
+    name: clean(fullTitle(p)),
+    description: d.subtitle ?? d.excerpt,
+    ...(d.excerpt && d.subtitle ? { abstract: d.excerpt } : {}),
+    datePublished: d.date.toISOString(),
+    dateModified: (d.updated ?? d.date).toISOString(),
     author,
     publisher: { '@id': `${site.url}/#person` },
     url: absUrl(p),
     mainEntityOfPage: { '@type': 'WebPage', '@id': absUrl(p) },
-    image: new URL(`/og/writing/${p.id}.png`, site.url).toString(),
+    isPartOf: { '@id': `${site.url}/#website` },
+    image: {
+      '@type': 'ImageObject',
+      url: image ?? new URL(`/og/writing/${p.id}.png`, site.url).toString(),
+      width: 1200,
+      height: 630,
+      ...(d.coverAlt ? { caption: d.coverAlt } : {}),
+    },
     inLanguage: 'en',
-    articleSection: p.data.category,
-    keywords: p.data.tags.join(', ') || undefined,
-    ...(p.data.doi ? { identifier: { '@type': 'PropertyValue', propertyID: 'DOI', value: p.data.doi }, sameAs: doiUrl(p.data.doi) } : {}),
+    articleSection: categoryLabel(d.category),
+    keywords: d.tags.join(', ') || undefined,
+    ...(d.tags.length ? { about: d.tags.map((t) => ({ '@type': 'Thing', name: t })) } : {}),
+    wordCount: wordCount(p),
+    timeRequired: `PT${readingTime(p)}M`,
+    isAccessibleForFree: true,
+    ...(series ? { position: series.part, isPartOf: [{ '@id': `${site.url}/#website` }, { '@type': 'CreativeWorkSeries', name: series.name }] } : {}),
+    ...(d.doi ? { identifier: { '@type': 'PropertyValue', propertyID: 'DOI', value: d.doi }, sameAs: doiUrl(d.doi) } : {}),
   });
 }

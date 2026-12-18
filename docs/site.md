@@ -60,6 +60,12 @@ output `dist`, variable `NODE_VERSION = 22`.
 - Every page gets a 1200×630 preview card at `/og/<page path>.png` (home: `/og/index.png`), drawn at build time from `src/og/` (wireframe Klein bottle, torus with a winding orbit, Hopf fibration or INN surface, plus the page title). Fonts for the cards are in `src/og/fonts` (OFL). To change which figure a page uses, edit `src/og/routes.ts`; a page can still pass its own `image` to `Base`.
 - `Base.astro` writes canonical, Open Graph, Twitter, `article:*` and robots tags, plus BreadcrumbList JSON-LD. The home page adds WebSite + Person, posts BlogPosting, papers ScholarlyArticle, patents CreativeWork (`src/lib/seo.ts`).
 - `robots.txt` points to the sitemap. Drafts, the 404 page and placeholder posts (title or excerpt in `[brackets]`) are `noindex` and left out of the sitemap.
+- Titles: a post's `title` and `titleMuted` join with a colon in the page title, feeds, citations and structured data (`fullTitle` in `src/lib/content.ts`). The `<title>` drops the " — Kirill Solodskikh" suffix when the whole line would pass 70 characters; Open Graph and Twitter titles never carry it (`og:site_name` does).
+- A post's preview `og:image:alt` is its title plus `coverAlt`. Its BlogPosting carries the versioned card image, `dateModified`, word count, reading time, topics and the series. Set `updated:` in the frontmatter after a real revision; it also becomes the post's `<lastmod>` in the sitemap.
+- Demo pages (`/call/`, `/codec/`) are indexed and describe themselves as WebApplication (`demoLd` in `src/lib/seo.ts`). Give a new demo page the same.
+- Audio rows (`<Audio>`) read a WAV's length from its header at build time and load nothing until played (`preload="none"`), so a post with many clips stays light.
+- `public/_headers` caches hashed `/_astro/` files for a year and `/audio/`, `/og/`, `/images/` for a day.
+- The `.in` entrance animation starts at opacity 0.01, not 0: fully transparent headlines would push the measured Largest Contentful Paint to the end of the animation.
 - Once the X handle is set in `src/site.config.ts`, it is added to `twitter:creator` and the profile links automatically.
 
 ## Cover images
