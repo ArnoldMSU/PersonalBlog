@@ -22,7 +22,7 @@ a = ap.parse_args()
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
 ck = torch.load(a.ckpt, map_location="cpu")
 net = ExcitationNet(ck["arch"], ck["mastering"], ck["cfg"]["hop"], ck.get("postnet", False),
-                    ck.get("feedback", False))
+                    ck.get("feedback", False), ck.get("head", "linear"))
 net.load_state_dict(ck["net"]); net.eval()
 from pesq import pesq
 from pystoi import stoi

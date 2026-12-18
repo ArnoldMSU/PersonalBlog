@@ -255,11 +255,46 @@ class PostNet(nn.Module):
 SIZES = {
     "gru": dict(d=992, layers=2),
     "gru-S": dict(d=640, layers=2),
+    "gru-XS": dict(d=512, layers=2),
     "gru-L": dict(d=1024, layers=3),
     "transformer": dict(d=384, layers=8, heads=6, window=64),
     "transformer-S": dict(d=288, layers=6, heads=4, window=64),
     "transformer-L": dict(d=512, layers=10, heads=8, window=64),
 }
+
+
+class ConvHead(nn.Module):
+    """Frame vector -> the 2N-sample excitation residual through upsampling convs, with the
+    sent pulses as an extra input channel at full resolution (the net shapes the excitation
+    around each pulse, as an LPCNet-style excitation model does, but a frame at a time)."""
+
+    def __init__(self, d, n2, ch=128, start=16, ups=(5, 8)):
+        super().__init__()
+        assert start * math.prod(ups) == n2
+        self.ch, self.start = ch, start
+        self.lin = nn.Linear(d, ch * start)
+        self.ups = ups
+        self.blocks = nn.ModuleList()
+        c = ch
+        for u in ups:
+            self.blocks.append(nn.ModuleList([nn.Conv1d(c, c // 2, 7, padding=3),
+                                              nn.Conv1d(c // 2, c // 2, 7, padding=3)]))
+            c //= 2
+        self.inp_p = nn.Conv1d(1, c, 7, padding=3)
+        self.mix = nn.Conv1d(c, c, 7, padding=3)
+        self.out = nn.Conv1d(c, 1, 7, padding=3)
+        nn.init.zeros_(self.out.weight); nn.init.zeros_(self.out.bias)
+
+    def forward(self, h, p):
+        B, T, _ = h.shape
+        x = self.lin(h).reshape(B * T, self.ch, self.start)
+        for u, (c1, c2) in zip(self.ups, self.blocks):
+            x = F.interpolate(x, scale_factor=u, mode="nearest")
+            x = F.gelu(c1(x))
+            x = x + F.gelu(c2(x))
+        x = x + self.inp_p(p.reshape(B * T, 1, -1))
+        x = x + F.gelu(self.mix(x))
+        return self.out(x).reshape(B, T, -1)
 
 
 class ExcitationNet(nn.Module):
@@ -268,7 +303,8 @@ class ExcitationNet(nn.Module):
     detach_feedback=True cuts the gradient through that loop (pretraining), as the 2023
     code did, and False is full backprop through the rollout."""
 
-    def __init__(self, arch="gru", mastering=True, n=N, postnet=False, feedback=False):
+    def __init__(self, arch="gru", mastering=True, n=N, postnet=False, feedback=False,
+                 head="linear"):
         super().__init__()
         cfg = SIZES[arch]
         d = cfg["d"]
@@ -281,8 +317,12 @@ class ExcitationNet(nn.Module):
         self.fb = nn.Sequential(nn.LayerNorm(n), nn.Linear(n, d)) if feedback else None
         if feedback:
             nn.init.zeros_(self.fb[1].weight); nn.init.zeros_(self.fb[1].bias)
-        self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 2 * n))
-        nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
+        if head == "conv":
+            self.head = ConvHead(d, 2 * n)
+        else:
+            self.head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 2 * n))
+            nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
+        self.head_kind = head
         self.master = Mastering(d, n) if mastering else None
         self.post = PostNet() if postnet else None
         win, C = mdct_mats(n)
@@ -298,7 +338,8 @@ class ExcitationNet(nn.Module):
     def excitation(self, feats, h):
         """Flat spectrum V (B, T, n) from pulses + predicted residual, and the bins X_hat."""
         logGE, p = self.split(feats)
-        V = (p + self.head(h)) @ self.B.T             # residual in the pulse (time) domain
+        r = self.head(h, p) if self.head_kind == "conv" else self.head(h)
+        V = (p + r) @ self.B.T                        # residual in the pulse (time) domain
         X = torch.exp(logGE) * V
         if self.master is not None:
             X = self.master.spectral(X, h)

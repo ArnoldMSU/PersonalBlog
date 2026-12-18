@@ -129,6 +129,11 @@ def main():
     ap.add_argument("--arch", default="gru", help="gru, gru-M, gru-L, transformer, transformer-M, transformer-L")
     ap.add_argument("--no-mastering", action="store_true")
     ap.add_argument("--postnet", action="store_true")
+    ap.add_argument("--head", default="linear", choices=["linear", "conv"],
+                    help="conv: upsampling conv decoder per frame, sees the pulses")
+    ap.add_argument("--periods", default="", help="HiFi-GAN period discriminators, e.g. 2,3,5,7,11")
+    ap.add_argument("--adv-weight", type=float, default=0.1)
+    ap.add_argument("--fm-weight", type=float, default=0.1)
     ap.add_argument("--switch-warmup", type=int, default=1000,
                     help="LR warmup steps after the pretraining -> waveform loss switch")
     ap.add_argument("--fb-handover", type=int, default=3000,
@@ -178,8 +183,9 @@ def main():
     coder = OnTheFlyCoder(ds.kbps, dev) if a.on_the_fly else None
     N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
-    net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet, a.feedback).to(dev)
-    disc = MultiScaleSTFTDiscriminator().to(dev)
+    net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet, a.feedback, a.head).to(dev)
+    disc = MultiScaleSTFTDiscriminator(
+        periods=tuple(int(p) for p in a.periods.split(",")) if a.periods else ()).to(dev)
     gen_fwd, disc_fwd = net, disc
     if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
         torch._dynamo.config.cache_size_limit = 64     # default 8 is hit by the curriculum
@@ -274,7 +280,9 @@ def main():
                 logs["loss/d"] = last_d          # D runs on even steps; log its latest loss
                 with torch.autocast(**amp):
                     d_real, d_fake = disc_fwd(target), disc_fwd(y)
-                loss = loss_rec + 0.1 * (lsgan_g_loss(d_fake) + feature_matching(d_real, d_fake))
+                loss_adv, loss_fm = lsgan_g_loss(d_fake), feature_matching(d_real, d_fake)
+                loss = loss_rec + a.adv_weight * loss_adv + a.fm_weight * loss_fm
+                logs["loss/g_adv"], logs["loss/fm"] = loss_adv, loss_fm
         opt_g.zero_grad(set_to_none=True); loss.backward()
         gnorm = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         if torch.isfinite(loss) and torch.isfinite(gnorm):
@@ -320,7 +328,7 @@ def main():
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
                             opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet,
-                            feedback=a.feedback), out / "last.pt")
+                            feedback=a.feedback, head=a.head, periods=a.periods), out / "last.pt")
             tb.flush()
 
 

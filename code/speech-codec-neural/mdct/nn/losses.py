@@ -45,10 +45,38 @@ class STFTDiscriminator(nn.Module):
         return self.post(h), feats
 
 
-class MultiScaleSTFTDiscriminator(nn.Module):
-    def __init__(self, scales=((128, 32), (256, 64), (512, 128))):
+class PeriodDiscriminator(nn.Module):
+    """HiFi-GAN style: the waveform folded into (T/p, p), 2-D convs along time. Sees the
+    fine periodic structure (pitch pulses, phase) that magnitude-STFT losses ignore."""
+
+    def __init__(self, period, ch=(32, 64, 128, 256)):
         super().__init__()
-        self.discs = nn.ModuleList([STFTDiscriminator(n, h) for n, h in scales])
+        self.p = period
+        chans = (1,) + ch
+        self.layers = nn.ModuleList(
+            nn.Conv2d(a, b, (5, 1), (3, 1), padding=(2, 0)) for a, b in zip(chans[:-1], chans[1:]))
+        self.layers.append(nn.Conv2d(ch[-1], ch[-1], (5, 1), padding=(2, 0)))
+        self.post = nn.Conv2d(ch[-1], 1, (3, 1), padding=(1, 0))
+
+    def forward(self, x):
+        B, L = x.shape
+        if L % self.p:
+            x = F.pad(x, (0, self.p - L % self.p), mode="reflect")
+        h = x.view(B, 1, -1, self.p)
+        feats = []
+        for l in self.layers:
+            h = F.leaky_relu(l(h), 0.1)
+            feats.append(h)
+        return self.post(h), feats
+
+
+class MultiScaleSTFTDiscriminator(nn.Module):
+    """STFT discriminators (2023 codec) plus, with periods, HiFi-GAN period discriminators."""
+
+    def __init__(self, scales=((128, 32), (256, 64), (512, 128)), periods=()):
+        super().__init__()
+        self.discs = nn.ModuleList([STFTDiscriminator(n, h) for n, h in scales]
+                                   + [PeriodDiscriminator(p) for p in periods])
 
     def forward(self, x):
         return [d(x) for d in self.discs]
