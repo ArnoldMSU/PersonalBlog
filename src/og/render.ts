@@ -60,9 +60,55 @@ export interface OgInput {
   footer?: string;
   /** Cover photo as a data: URI. Shown in the right panel instead of the figure. */
   photo?: string;
+  /**
+   * 'centered' puts the figure and title in a square panel in the middle, for cards that apps
+   * often show as a square thumbnail (Slack, iMessage, Linear crop the centre 630×630).
+   */
+  layout?: 'split' | 'centered';
+}
+
+/** Centre-square card: everything that matters sits in the middle 630×630, side columns are extras. */
+function centeredSvg(o: OgInput): string {
+  const { sans, mono } = F();
+  const S = 570, PX = (OG_W - S) / 2, PY = (OG_H - S) / 2, PAD = 64;
+  const tracking = -0.045;
+  let size = 56;
+  const full = [o.title, o.titleMuted].filter(Boolean).join(' ');
+  while (size > 30 && measure(sans, full, size, tracking) > S - 96) size -= 2;
+  const a = textPath(sans, o.title, 0, 0, size, tracking);
+  const space = measure(sans, ' ', size, tracking);
+  const mw = o.titleMuted ? measure(sans, o.titleMuted, size, tracking) + space : 0;
+  const tx = OG_W / 2 - (a.w + mw) / 2, ty = PY + S - 64;
+  const t1 = textPath(sans, o.title, tx, ty, size, tracking);
+  const t2 = o.titleMuted ? textPath(sans, o.titleMuted, tx + a.w + space, ty, size, tracking) : null;
+  const geo = toSvg(shape(o.shape, OG_W / 2, PY + (S - 110) / 2 + 8, S - 110));
+
+  const eyeLines = o.eyebrow.toUpperCase().split(/\s+[—·]\s+/);
+  const eyebrow = eyeLines.map((l, i) => textPath(mono, l, PAD, 92 + i * 26, 15, 0.02).d).join('');
+  const name1 = textPath(sans, 'Kirill', PAD + 22, OG_H - 104, 24, -0.02);
+  const name2 = textPath(sans, 'Solodskikh', PAD + 22, OG_H - 74, 24, -0.02);
+  const footW = measure(mono, o.footer ?? 'solodskikh.dev', 15, 0.02);
+  const foot = textPath(mono, o.footer ?? 'solodskikh.dev', OG_W - PAD - footW, OG_H - 78, 15, 0.02);
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_W}" height="${OG_H}" viewBox="0 0 ${OG_W} ${OG_H}">
+<defs>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse" x="${PX}" y="${PY}"><circle cx="12" cy="12" r="1.1" fill="#d2d2d7"/></pattern>
+  <clipPath id="panel"><rect x="${PX}" y="${PY}" width="${S}" height="${S}" rx="40"/></clipPath>
+</defs>
+<rect width="100%" height="100%" fill="#f5f5f7"/>
+<rect x="${PX}" y="${PY}" width="${S}" height="${S}" rx="40" fill="#ffffff"/>
+<rect x="${PX}" y="${PY}" width="${S}" height="${S}" rx="40" fill="url(#dots)"/>
+<g clip-path="url(#panel)">${geo}</g>
+<path d="${t1.d}" fill="${INK}"/>${t2 ? `<path d="${t2.d}" fill="${MUTED}"/>` : ''}
+<path d="${eyebrow}" fill="${INK2}"/>
+<circle cx="${PAD + 6}" cy="${OG_H - 113}" r="6" fill="#34c759"/>
+<path d="${name1.d}${name2.d}" fill="${INK}"/>
+<path d="${foot.d}" fill="${INK2}"/>
+</svg>`;
 }
 
 export function ogSvg(o: OgInput): string {
+  if (o.layout === 'centered') return centeredSvg(o);
   const { sans, mono } = F();
   const PAD = 64, PANEL_X = 656, PANEL_Y = 40, PANEL_W = OG_W - PANEL_X - 40, PANEL_H = OG_H - 80;
   const maxW = PANEL_X - PAD - 40;
