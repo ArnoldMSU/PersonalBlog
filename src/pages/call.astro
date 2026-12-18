@@ -84,7 +84,8 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
 
     <section class="notes in d3">
       <p>
-        All audio runs at 16 kHz. MDCT-LPC, WAX and μ-law are the codecs of the write-up, written in C and
+        The codecs run at 16 kHz, except MDCT-LPC pulses at 24 kHz, which also carries 8–12 kHz, where
+        s, f and th live. MDCT-LPC, WAX and μ-law are the codecs of the write-up, written in C and
         compiled to WebAssembly; their output is identical, sample for sample, to the PyTorch code of the post.
         Opus (libopus, compiled the same way) is the reference. WebRTC cannot carry a codec it doesn’t know, so
         the packets travel over a WebRTC data channel that drops late packets instead of resending them, like
