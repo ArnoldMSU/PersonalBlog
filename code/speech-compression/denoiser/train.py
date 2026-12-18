@@ -145,6 +145,10 @@ def main():
     ap.add_argument("--fm", type=float, default=2.0)
     ap.add_argument("--rec", type=float, default=1.0)
     ap.add_argument("--adv-ramp", type=int, default=2000)
+    ap.add_argument("--cond-d", action="store_true", help="discriminator also sees the noisy input")
+    ap.add_argument("--d-lr", type=float, default=2e-4)
+    ap.add_argument("--d-ch", type=int, default=32, help="discriminator width (64 = ~4x params)")
+    ap.add_argument("--d-max-steps", type=int, default=2, help="D steps per G step when D is behind")
     ap.add_argument("--max-hours", type=float, default=0)
     a = ap.parse_args()
 
@@ -158,8 +162,11 @@ def main():
     print(f"denoiser {a.size}: {model.n_params(net) / 1e6:.2f}M params on {dev}", flush=True)
     opt = torch.optim.AdamW(net.parameters(), a.lr, betas=(0.9, 0.99), weight_decay=1e-4)
     D = gan.MultiScaleSTFTDiscriminator(scales=((256, 64), (512, 128), (1024, 256)),
-                                        periods=(2, 3, 5, 7, 11)).to(dev) if a.gan else None
-    opt_d = torch.optim.AdamW(D.parameters(), 2e-4, betas=(0.8, 0.99)) if a.gan else None
+                                        periods=(2, 3, 5, 7, 11), cond=a.cond_d,
+                                        ch=a.d_ch).to(dev) if a.gan else None
+    opt_d = torch.optim.AdamW(D.parameters(), a.d_lr, betas=(0.8, 0.99)) if a.gan else None
+    if D is not None:
+        print(f"discriminator: {model.n_params(D) / 1e6:.2f}M params, conditional={a.cond_d}", flush=True)
     step = 0
     if (out / "last.pt").exists():
         ck = torch.load(out / "last.pt", map_location=dev)
@@ -196,7 +203,8 @@ def main():
             bs = max(8, int(a.batch * 2.0 / sec)) if sec > 2 else a.batch
             it = iter(data.loader(a.data, sec, bs, workers=a.workers, seed=step))
             print(f"step {step}: segments {sec:g} s, batch {bs}", flush=True)
-        X, tgt, rates, _ = prepare(next(it), aug, g, dev, rate_p)
+        X, tgt, rates, noisy = prepare(next(it), aug, g, dev, rate_p)
+        cnd = dsp.istft(X, tgt.shape[-1]) if a.cond_d else None      # band-limited noisy input
         for pg in opt.param_groups:
             pg["lr"] = lr_at(step)
         logs = {}
@@ -207,17 +215,18 @@ def main():
         logs["loss/spectral_total"] = rec.detach()
 
         if a.gan:
-            n_d = 1 if d_warm_left > 0 else (2 if d_acc < a.d_acc_lo else (0 if d_acc > a.d_acc_hi else 1))
+            n_d = 1 if d_warm_left > 0 else (a.d_max_steps if d_acc < a.d_acc_lo else (0 if d_acc > a.d_acc_hi else 1))
             for _ in range(n_d):
-                ro, fo = D(tgt), D(y.detach())
+                ro, fo = D(tgt, cnd), D(y.detach(), cnd)
                 ld = gan.lsgan_d_loss(ro, fo)
                 opt_d.zero_grad(set_to_none=True)
                 ld.backward()
                 opt_d.step()
-                acc = sum(((r.detach() > 0.5).float().mean() + (f.detach() < 0.5).float().mean()) / 2
-                          for (r, _), (f, _) in zip(ro, fo)) / len(ro)
-                d_acc = 0.95 * d_acc + 0.05 * float(acc)
+                acc_r = sum((r.detach() > 0.5).float().mean() for r, _ in ro) / len(ro)
+                acc_f = sum((f.detach() < 0.5).float().mean() for f, _ in fo) / len(fo)
+                d_acc = 0.95 * d_acc + 0.05 * float((acc_r + acc_f) / 2)
                 logs["gan/d_loss"] = ld.detach()
+                logs["gan/d_acc_real"], logs["gan/d_acc_fake"] = acc_r, acc_f
             logs["gan/d_accuracy"] = torch.tensor(d_acc)
             logs["gan/d_steps"] = torch.tensor(float(n_d))
             if d_warm_left > 0:
@@ -233,7 +242,7 @@ def main():
                 continue                                            # G frozen during warm-up
             g_start = step if g_start is None else g_start
             ramp = min(1.0, (step - g_start + 1) / a.adv_ramp) if a.adv_ramp else 1.0
-            ro, fo = D(tgt), D(y)
+            ro, fo = D(tgt, cnd), D(y, cnd)
             adv, fm = gan.lsgan_g_loss(fo), gan.feature_matching(ro, fo)
             loss = a.rec * rec + ramp * (a.adv * adv + a.fm * fm)
             logs["gan/adv"], logs["gan/fm"] = adv.detach(), fm.detach()

@@ -79,10 +79,12 @@ def train_both(steps: int = 60000, hours: float = 5.5, tag: str = ""):
 
 
 @app.local_entrypoint()
-def gan(size: str = "M", steps: int = 20000, hours: float = 3.0, tag: str = ""):
+def gan(size: str = "M", steps: int = 20000, hours: float = 3.0, tag: str = "", extra: str = "",
+        name: str = "gan"):
+    """e.g. --tag=-v3 --extra="--cond-d --d-lr 5e-4" --name gan-cond"""
     args = (f"--size {size} --steps {steps} --init {RUNS}/{size}{tag}/last.pt --gan --lr 1e-4 "
-            f"--ladder 4 --batch 32")
-    print(train.spawn(f"{size}{tag}-gan", args, hours).object_id)
+            f"--ladder 4 --batch 32 {extra}")
+    print(train.spawn(f"{size}{tag}-{name}", args, hours).object_id)
 
 
 @app.local_entrypoint()
