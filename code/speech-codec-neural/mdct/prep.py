@@ -33,6 +33,9 @@ def work(args):
     if len(x) < FS:
         return None
     x = (0.5 * x / (np.abs(x).max() + 1e-6)).astype(np.float64)
+    if not kbps_list:                      # audio only: the trainer codes on the GPU
+        n = len(x) // HOP
+        return {}, x[: n * HOP].astype(np.float16)
     out = {}
     for k in kbps_list:
         st = _stages.setdefault(k, coder(k))
@@ -51,10 +54,16 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--shard", type=int, default=2000)
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--audio-only", action="store_true",
+                    help="store 16 kHz audio shards only (for train.py --on-the-fly --extra-audio)")
     a = ap.parse_args()
     files = sorted(str(p) for s in a.src for e in ("*.flac", "*.wav") for p in Path(s).rglob(e))
     files = files[: a.limit] if a.limit else files
     out = Path(a.out)
+    if a.audio_only:
+        a.kbps = []
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "config.json").write_text(json.dumps({"fs": FS, "hop": HOP, "audio_only": True}))
     for k in a.kbps:
         (out / f"{k}k").mkdir(parents=True, exist_ok=True)
         (out / f"{k}k" / "config.json").write_text(json.dumps({"fs": FS, "hop": HOP, "kbps": k}))
@@ -62,15 +71,16 @@ def main():
     with Pool(a.workers) as pool:
         for si, i0 in enumerate(range(0, len(files), a.shard)):
             name = f"shard_{si:03d}"
-            if all((out / f"{k}k" / f"{name}_index.npy").exists() for k in a.kbps):
+            dirs = [out / f"{k}k" for k in a.kbps] or [out]
+            if all((d / f"{name}_index.npy").exists() for d in dirs):
                 continue
             res = [r for r in pool.map(work, [(p, a.kbps) for p in files[i0 : i0 + a.shard]]) if r]
             n = np.array([len(x) // HOP for _, x in res])
             index = np.stack([np.cumsum(n) - n, n], 1)
             audio = np.concatenate([x for _, x in res])
-            for k in a.kbps:
-                d = out / f"{k}k"
-                np.save(d / f"{name}_feats.npy", np.concatenate([f[k] for f, _ in res]))
+            for k, d in zip(a.kbps or [None], dirs):
+                if k is not None:
+                    np.save(d / f"{name}_feats.npy", np.concatenate([f[k] for f, _ in res]))
                 np.save(d / f"{name}_audio.npy", audio)   # same audio in every folder (small)
                 np.save(d / f"{name}_index.npy", index)
             print(f"{name}: {len(res)} utts, {n.sum() / 50 / 3600:.2f} h", flush=True)

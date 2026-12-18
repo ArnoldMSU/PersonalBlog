@@ -19,7 +19,8 @@ VAL_UTTS = 128  # the first utterances of shard_000 are held out for validation
 class Segments(torch.utils.data.IterableDataset):
     """audio_only=True: yield audio segments only, the trainer codes them on the GPU."""
 
-    def __init__(self, root, frames, kbps=None, gain_db=(-12, 0), audio_only=False):
+    def __init__(self, root, frames, kbps=None, gain_db=(-12, 0), audio_only=False,
+                 extra_audio=()):
         dirs = sorted(d for d in Path(root).iterdir() if (d / "config.json").exists())
         cfgs = [json.loads((d / "config.json").read_text()) for d in dirs]
         keep = [i for i, c in enumerate(cfgs) if kbps is None or c["kbps"] in kbps]
@@ -29,6 +30,10 @@ class Segments(torch.utils.data.IterableDataset):
         self.frames, self.gain_db, self.audio_only = frames, gain_db, audio_only
         self.shards = {d: sorted(str(p)[: -len("_index.npy")] for p in Path(d).glob("shard_*_index.npy"))
                        for d in self.dirs}
+        # audio-only shard folders (prep.py --audio-only), pooled with the first folder's audio
+        extra = sorted(str(p)[: -len("_index.npy")] for r in extra_audio
+                       for p in Path(r).glob("shard_*_index.npy"))
+        self.shards[self.dirs[0]] = self.shards[self.dirs[0]] + extra if audio_only else self.shards[self.dirs[0]]
 
     def __iter__(self):
         wi = torch.utils.data.get_worker_info()

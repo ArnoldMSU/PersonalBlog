@@ -158,6 +158,9 @@ def main():
     ap.add_argument("--ckpt-every", type=int, default=5000)
     ap.add_argument("--val-every", type=int, default=1000)
     ap.add_argument("--val-clips", type=int, default=8)
+    ap.add_argument("--extra-audio", default="",
+                    help="comma-separated audio-only shard folders (prep.py --audio-only), "
+                         "added to the training pool with --on-the-fly")
     ap.add_argument("--on-the-fly", action="store_true",
                     help="code the pulses on the GPU in the training loop (random bitrate per segment)")
     ap.add_argument("--resume", default="")
@@ -179,7 +182,8 @@ def main():
     if a.on_the_fly:     # float64 coder (= reference bits); only the train ranking is float32
         from gpu_coder import OnTheFlyCoder
     ds = Segments(a.data, t_max, [int(k) for k in a.kbps.split(",")] if a.kbps else None,
-                  audio_only=a.on_the_fly)
+                  audio_only=a.on_the_fly,
+                  extra_audio=[r for r in a.extra_audio.split(",") if r] if a.on_the_fly else ())
     coder = OnTheFlyCoder(ds.kbps, dev) if a.on_the_fly else None
     N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)

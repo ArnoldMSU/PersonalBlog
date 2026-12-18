@@ -136,6 +136,25 @@ for _ in range(5):
 " """)
 
 
+@app.function(volumes={V: vol}, cpu=32, memory=65536, timeout=8 * 3600)
+def prep_more(split: str = "train.clean.360"):
+    """More LibriTTS-R (CC BY 4.0) as audio-only shards for on-the-fly training:
+    train.clean.360 (~190 h), train.other.500 (~310 h). -> /vol/mdct/audio/<split>"""
+    raw = f"{V}/raw/libritts_r"
+    sh(f"python scripts/fetch_libritts_r.py --splits {split} --out {raw}")
+    vol.commit()
+    sh(f"python prep.py --audio-only --src {raw}/{split} --out {V}/mdct/audio/{split} --workers 32")
+    sh(f"touch {V}/mdct/audio/{split}/DONE")
+    vol.commit()
+
+
+@app.local_entrypoint()
+def more_data():
+    """modal run --detach modal_app.py::more_data  -> both splits in parallel."""
+    for split in ("train.clean.360", "train.other.500"):
+        print(split, prep_more.spawn(split).object_id)
+
+
 @app.local_entrypoint()
 def prep_only():
     """modal run --detach modal_app.py::prep_only  -> the full data prep alone (resumes)."""
