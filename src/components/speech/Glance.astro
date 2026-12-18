@@ -1,0 +1,208 @@
+---
+/**
+ * A small static picture next to a stated result, so the idea reads at a glance.
+ *   <Glance kind="delta" caption="…" />
+ * kinds:
+ *   delta      Proposition 1: step + old error stays inside the quantizer's range,
+ *              so the new error is at most Δ/2
+ *   lipschitz  the gain L/N: one 200 Hz sine sampled finely (small steps) and coarsely
+ *   waterfill  reverse water-filling: bits above the level θ, noise min(σ², θ) below
+ *   slope      noise shape E^{2(1−γ)} for γ = 0, 1, 1.6
+ *   lsf        roots of P and Q alternate on the unit circle (line spectral frequencies)
+ *   lagrange   one frame's options as (bits, distortion) points; a line of slope −λ picks one
+ *   tdac       Princen–Bradley: squared sine windows of consecutive frames sum to 1
+ * Vector SVG drawn at the box's real width; labels sit on their own rows.
+ */
+interface Props { kind: 'delta' | 'lipschitz' | 'waterfill' | 'slope' | 'tdac' | 'lsf' | 'lagrange'; caption?: string }
+const { kind, caption } = Astro.props;
+---
+<figure class="rv gl">
+  <div class="plot" data-glance={kind} role="img" aria-label={caption ?? kind}></div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, text, canvas, path, mount, INK, INK2, LINE, SOFT, ACCENT, W_SOFT } from './svg';
+
+  const line = (g: Element, x1: number, y1: number, x2: number, y2: number, a: Record<string, string | number> = {}) =>
+    el('line', { x1, y1, x2, y2, stroke: INK, 'stroke-width': 1.4, ...a }, g);
+  function arrow(g: Element, x1: number, x2: number, y: number, color = INK, dash = '') {
+    line(g, x1, y, x2, y, { stroke: color, 'stroke-width': 2, 'stroke-dasharray': dash });
+    const s = Math.sign(x2 - x1) || 1;
+    el('path', { d: `M${x2} ${y}l${-7 * s} -4v8z`, fill: color }, g);
+  }
+
+  // Proposition 1, b = 2: range [−2Δ, 2Δ], levels ±Δ/2, ±3Δ/2.
+  function delta(host: HTMLElement) {
+    const { svg, w } = canvas(host, 160, 'Proposition 1 as a number line');
+    const pad = 8, X = (u: number) => pad + ((u + 2) / 4) * (w - 2 * pad);
+    text(svg, pad, 14, 'signal step |xₙ − xₙ₋₁| ≤ (2ᵇ⁻¹ − ½)Δ', { fill: INK });
+    arrow(svg, X(0), X(1.5), 28);
+    text(svg, w - pad, 50, '+ old error |εₙ₋₁| ≤ Δ/2', { 'text-anchor': 'end' });
+    arrow(svg, X(1.5), X(2), 62, INK2);
+    line(svg, X(2), 66, X(2), 92, { stroke: INK2, 'stroke-width': 1, 'stroke-dasharray': '3 3' });
+    line(svg, X(-2), 96, X(2), 96, { stroke: LINE, 'stroke-width': 6, 'stroke-linecap': 'round' });
+    [-1.5, -0.5, 0.5, 1.5].forEach((u) => el('circle', { cx: X(u), cy: 96, r: 4, fill: INK }, svg));
+    text(svg, X(-2), 116, '−2ᵇ⁻¹Δ');
+    text(svg, X(0), 116, '0', { 'text-anchor': 'middle' });
+    text(svg, X(2), 116, '2ᵇ⁻¹Δ', { 'text-anchor': 'end' });
+    const y = 128;
+    el('path', { d: `M${X(1.5)} ${y - 4}V${y}H${X(2)}V${y - 4}`, fill: 'none', stroke: ACCENT, 'stroke-width': 2.5 }, svg);
+    text(svg, pad, 148, 'dots: levels of Q (b = 2)');
+    text(svg, w - pad, 148, 'new error ≤ Δ/2', { 'text-anchor': 'end', fill: ACCENT });
+  }
+
+  // L/N: a 200 Hz sine of amplitude 1, finely (8 kHz) and coarsely (1 kHz band) sampled.
+  function lipschitz(host: HTMLElement) {
+    const two = host.clientWidth >= 520;
+    const ph = 120, gap = 20;
+    const { svg, w } = canvas(host, two ? ph + 40 : 2 * (ph + 40) + gap, 'A sine sampled finely and coarsely');
+    const pw = two ? (w - gap) / 2 : w;
+    const panel = (x0: number, y0: number, n: number, title: string, note: string) => {
+      const Y = (v: number) => y0 + 26 + (1 - v) * (ph - 36) / 2;
+      const T = (t: number) => x0 + 4 + t * (pw - 8);
+      text(svg, x0, y0 + 12, title, { fill: INK });
+      const ts = Array.from({ length: 101 }, (_, i) => i / 100);
+      el('path', { d: path(ts.map(T), ts.map((t) => Y(Math.sin(2 * Math.PI * t)))), fill: 'none', stroke: SOFT, 'stroke-width': W_SOFT }, svg);
+      const ph0 = -Math.PI / n; // puts the largest step around the zero crossing
+      const xs = Array.from({ length: n + 1 }, (_, i) => i / n);
+      const vs = xs.map((t) => Math.sin(2 * Math.PI * t + ph0));
+      el('path', { d: path(xs.map(T), vs.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 2 }, svg);
+      xs.forEach((t, i) => el('circle', { cx: T(t), cy: Y(vs[i]), r: n > 20 ? 1.8 : 3, fill: INK }, svg));
+      let k = 1;
+      for (let i = 1; i <= n; i++) if (Math.abs(vs[i] - vs[i - 1]) > Math.abs(vs[k] - vs[k - 1])) k = i;
+      const xb = T(xs[k]) + 6;
+      el('path', { d: `M${xb - 3} ${Y(vs[k - 1])}H${xb}V${Y(vs[k])}H${xb - 3}`, fill: 'none', stroke: ACCENT, 'stroke-width': 2.5 }, svg);
+      text(svg, x0, y0 + ph + 18, note);
+    };
+    panel(0, 0, 40, '200 Hz at 8 kHz', 'largest step 0.16 = L/N: 16 dB gain');
+    if (two) panel(pw + gap, 0, 5, '200 Hz in the 1 kHz band', 'largest step 1.18, L/N = 1.26: none');
+    else panel(0, ph + 40 + gap, 5, '200 Hz in the 1 kHz band', 'largest step 1.18, L/N = 1.26: none');
+  }
+
+  // Reverse water-filling on a log axis: the height above θ is proportional to the bits.
+  function waterfill(host: HTMLElement) {
+    const { svg, w } = canvas(host, 190, 'Reverse water-filling');
+    const n = 19, top = 34, bot = 170, pad = 8;
+    const db = Array.from({ length: n }, (_, k) => {
+      const f = k / (n - 1);
+      return 46 - 40 * f + 10 * Math.exp(-((f - 0.12) ** 2) / 0.004) + 7 * Math.exp(-((f - 0.4) ** 2) / 0.006);
+    });
+    const th = 18, lo = 0, hi = 60;
+    const Y = (v: number) => bot - ((v - lo) / (hi - lo)) * (bot - top);
+    const bw = (w - 2 * pad) / n;
+    db.forEach((v, k) => {
+      const x = pad + k * bw + 1.5, ww = bw - 3;
+      const under = Math.min(v, th);
+      el('rect', { x, y: Y(under), width: ww, height: bot - Y(under), fill: INK, 'fill-opacity': 0.12 }, svg);
+      if (v > th) el('rect', { x, y: Y(v), width: ww, height: Y(th) - Y(v), fill: INK }, svg);
+    });
+    line(svg, pad, Y(th), w - pad, Y(th), { stroke: ACCENT, 'stroke-width': 2.5 });
+    text(svg, w - pad, Y(th) - 6, 'water level θ', { 'text-anchor': 'end', fill: ACCENT });
+    const last = db.findIndex((v) => v < th);
+    if (last > 0) text(svg, w - pad, bot + 14, 'these bands: no bits, only noise ↑', { 'text-anchor': 'end' });
+    text(svg, w - pad, 12, 'dark: bits, ½ log₂(σ²/θ)', { 'text-anchor': 'end', fill: INK });
+    text(svg, w - pad, 26, 'light: noise, min(σ², θ)', { 'text-anchor': 'end' });
+    line(svg, pad, bot, w - pad, bot, { stroke: LINE, 'stroke-width': 1 });
+  }
+
+  // Noise E^{2(1−γ)} (dB) against the envelope E² (dB), capped at the envelope (0 bits).
+  function slope(host: HTMLElement) {
+    const three = host.clientWidth >= 560, ph = 110, gap = 16;
+    const rows = three ? 1 : 3;
+    const { svg, w } = canvas(host, rows * (ph + 22) + (rows - 1) * gap, 'Noise shape for three slopes');
+    const pw = three ? (w - 2 * gap) / 3 : w;
+    const fs = Array.from({ length: 121 }, (_, i) => i / 120);
+    const env = fs.map((f) => -30 * f + 18 * Math.exp(-((f - 0.15) ** 2) / 0.004) + 12 * Math.exp(-((f - 0.45) ** 2) / 0.006));
+    const mean = env.reduce((a, b) => a + b, 0) / env.length;
+    [[0, 'γ = 0: noise parallel'], [1, 'γ = 1: noise white'], [1.6, 'γ = 1.6: our codec']].forEach(([g, title], i) => {
+      const x0 = three ? i * (pw + gap) : 0, y0 = three ? 0 : i * (ph + 22 + gap);
+      const Y = (v: number) => y0 + 22 + ((22 - v) / 74) * ph;
+      const T = (f: number) => x0 + 2 + f * (pw - 4);
+      text(svg, x0, y0 + 12, title as string, { fill: INK });
+      const noise = env.map((e) => Math.min(e, (1 - (g as number)) * (e - mean) + mean - 14));
+      el('path', { d: path(fs.map(T), env.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 2 }, svg);
+      el('path', { d: path(fs.map(T), noise.map(Y)), fill: 'none', stroke: ACCENT, 'stroke-width': 2.5, 'stroke-dasharray': '5 4' }, svg);
+    });
+  }
+
+  // Princen–Bradley: w_n² + w_{n+N}² = 1. Four frames of 2N samples, hop N.
+  function tdac(host: HTMLElement) {
+    const { svg, w } = canvas(host, 168, 'Squared windows of consecutive frames add up to one');
+    const pad = 8, top = 30, bot = 122, frames = 4, span = frames + 1; // in units of N
+    const X = (u: number) => pad + (u / span) * (w - 2 * pad);
+    const Y = (v: number) => bot - v * (bot - top);
+    for (let f = 0; f < frames; f++) {
+      const us = Array.from({ length: 201 }, (_, i) => f + (2 * i) / 200);
+      const vs = us.map((u) => Math.sin((Math.PI * (u - f)) / 2) ** 2);
+      el('path', { d: path(us.map(X), vs.map(Y)), fill: 'none', stroke: f % 2 ? INK : INK2, 'stroke-width': 2 }, svg);
+    }
+    line(svg, X(1), Y(1), X(frames), Y(1), { stroke: ACCENT, 'stroke-width': 2.5 });
+    line(svg, pad, bot, w - pad, bot, { stroke: LINE, 'stroke-width': 1 });
+    text(svg, X(1), Y(1) - 8, 'sum of the squared windows = 1', { fill: ACCENT });
+    text(svg, pad, 144, 'one curve per frame: w²(n)');
+    text(svg, pad, 162, 'where two meet: w²(n) + w²(n + N) = 1');
+  }
+
+  // LSFs: roots of P (ink) and Q (orange) alternate on the upper unit circle; A's roots inside.
+  function lsf(host: HTMLElement) {
+    const H = 180;
+    const { svg, w } = canvas(host, H, 'Roots of P and Q alternate on the unit circle');
+    const R = Math.min(130, (w - 40) / 2), cx = w / 2, cy = H - 34;
+    const P = (a: number, r = R) => [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+    const arc = Array.from({ length: 181 }, (_, i) => (Math.PI * i) / 180);
+    el('path', { d: path(arc.map((a) => P(a)[0]), arc.map((a) => P(a)[1])), fill: 'none', stroke: LINE, 'stroke-width': 1.5 }, svg);
+    line(svg, cx - R - 12, cy, cx + R + 12, cy, { stroke: LINE, 'stroke-width': 1 });
+    // ten angles in pairs around three formants, alternating P, Q
+    const w10 = [0.2, 0.34, 0.62, 0.78, 1.15, 1.32, 1.9, 2.25, 2.62, 2.9];
+    w10.forEach((a, i) => {
+      const [x, y] = P(a);
+      el('circle', { cx: x, cy: y, r: 4.5, fill: i % 2 ? ACCENT : INK, stroke: '#fff', 'stroke-width': 1.5 }, svg);
+    });
+    // roots of A: inside, near the close pairs
+    [[0.27, 0.86], [0.7, 0.82], [1.24, 0.8]].forEach(([a, r]) => {
+      const [x, y] = P(a, r * R);
+      el('path', { d: `M${x - 4} ${y - 4}l8 8M${x + 4} ${y - 4}l-8 8`, stroke: INK2, 'stroke-width': 1.5 }, svg);
+    });
+    text(svg, cx + R, cy + 16, 'ω = 0', { 'text-anchor': 'middle' });
+    text(svg, cx - R, cy + 16, 'π', { 'text-anchor': 'middle' });
+    text(svg, 4, 14, '● P   ', { fill: INK });
+    text(svg, 34, 14, '● Q', { fill: ACCENT });
+    text(svg, w - 4, 14, '× roots of A, inside', { 'text-anchor': 'end' });
+  }
+
+  // Lagrangian choice: options as (R, D) points, the lower hull, a line of slope −λ touching it.
+  function lagrange(host: HTMLElement) {
+    const H = 204;
+    const { svg, w } = canvas(host, H, 'Options of one frame and the line of slope minus lambda');
+    const pad = 10, top = 44, bot = H - 30, left = pad, right = w - pad;
+    const X = (r: number) => left + r * (right - left);
+    const Y = (d: number) => bot - d * (bot - top);
+    const D = (r: number) => 0.06 + 0.9 * Math.exp(-3.2 * r);
+    const pts = [[0.08, 0.04], [0.16, 0.1], [0.25, 0.02], [0.33, 0.12], [0.42, 0.05], [0.5, 0.15], [0.6, 0.03], [0.7, 0.11], [0.82, 0.06], [0.93, 0.02]]
+      .map(([r, up]) => [r, D(r) + up]);
+    const rs = Array.from({ length: 201 }, (_, i) => 0.05 + (0.9 * i) / 200);
+    el('path', { d: path(rs.map(X), rs.map((r) => Y(D(r) + 0.02))), fill: 'none', stroke: SOFT, 'stroke-width': 1.25, 'stroke-dasharray': '4 4' }, svg);
+    const lam = 1.3; // the line D + λR = c touching the hull
+    let best = 0;
+    pts.forEach((p, i) => { if (p[1] + lam * p[0] < pts[best][1] + lam * pts[best][0]) best = i; });
+    const c = pts[best][1] + lam * pts[best][0];
+    line(svg, X(0.02), Y(c - lam * 0.02), X(Math.min(0.98, c / lam)), Y(Math.max(0, c - lam * Math.min(0.98, c / lam))), { stroke: ACCENT, 'stroke-width': 2 });
+    pts.forEach((p, i) => el('circle', { cx: X(p[0]), cy: Y(p[1]), r: i === best ? 5.5 : 3.5, fill: i === best ? ACCENT : INK, stroke: '#fff', 'stroke-width': 2 }, svg));
+    line(svg, left, bot, right, bot, { stroke: LINE, 'stroke-width': 1 });
+    text(svg, left, 14, 'dots: the options of one frame', { fill: INK });
+    text(svg, left, 32, '↑ distortion D');
+    text(svg, right, 32, 'line: slope −λ', { 'text-anchor': 'end', fill: ACCENT });
+    text(svg, left, H - 8, 'fewer bits');
+    text(svg, right, H - 8, 'more bits R →', { 'text-anchor': 'end' });
+  }
+
+  const draw: Record<string, (h: HTMLElement) => void> = { delta, lipschitz, waterfill, slope, tdac, lsf, lagrange };
+  document.querySelectorAll<HTMLElement>('[data-glance]').forEach((host) => {
+    mount(host, () => draw[host.dataset.glance!](host));
+  });
+</script>
+<style>
+  .gl { margin: 28px 0; display: flex; flex-direction: column; gap: 10px; }
+  .plot { width: 100%; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+</style>

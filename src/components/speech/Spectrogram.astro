@@ -1,0 +1,84 @@
+---
+/**
+ * Spectrogram of a sentence (ink on white) with LPC formants (dots), the pitch track on its
+ * own 0–400 Hz scale (line, bottom band) and a playhead. All vector, drawn at the box's real
+ * size. Data: data/spectrogram.json (make_assets.py) and the grid from make_visuals.py.
+ */
+interface Props {
+  data: { seconds: number; fmax: number; hop: number; f0: number[]; formants: (number[] | null)[]; audio: string };
+  grid: string;
+  caption?: string;
+}
+import { rateText } from '../../lib/bitrate';
+const { data, grid, caption } = Astro.props;
+const overlay = { seconds: data.seconds, fmax: data.fmax, hop: data.hop, f0: data.f0, formants: data.formants };
+---
+<figure class="rv sg">
+  <div class="card white">
+    <div class="top">
+      <button type="button" class="pl" data-src={data.audio} aria-label="Play the sentence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg></button>
+      <span class="mono rt">original · {rateText(data.audio)}</span>
+      <div class="lg mono"><span><i class="d" /> formants F₁ F₂ F₃ (LPC poles)</span><span><i class="ln" /> pitch F₀, 0–400 Hz</span></div>
+    </div>
+    <div class="plot" data-sgplot={JSON.stringify(overlay)} data-grid={grid} role="img" aria-label="Spectrogram of a spoken sentence"></div>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, axis, canvas, mount, loadSpec, drawSpec, INK, ACCENT, W_MAIN } from './svg';
+
+  interface Overlay { seconds: number; fmax: number; hop: number; f0: number[]; formants: (number[] | null)[] }
+
+  document.querySelectorAll<HTMLElement>('.sg').forEach((fig) => {
+    const host = fig.querySelector<HTMLElement>('[data-sgplot]')!;
+    const ov = JSON.parse(host.dataset.sgplot!) as Overlay;
+    let head: SVGLineElement | null = null;
+
+    loadSpec(host.dataset.grid!).then((s) => mount(host, () => {
+      const w0 = Math.max(240, host.clientWidth);
+      const h = Math.round(w0 * (w0 < 520 ? 0.62 : 0.3));
+      const { svg, w } = canvas(host, h, 'Spectrogram of a spoken sentence');
+      drawSpec(svg, s, 0, 0, w, h);
+      const X = (i: number) => ((i * ov.hop + 0.01) / ov.seconds) * w;
+      const Y = (hz: number) => h - (hz / ov.fmax) * h;
+      const g = el('g', { fill: ACCENT, stroke: '#fff', 'stroke-width': 1.2 }, svg);
+      const r = w < 520 ? 2 : 2.8;
+      ov.formants.forEach((fs, i) => fs?.forEach((hz) => el('circle', { cx: X(i), cy: Y(hz), r }, g)));
+      let d = '';
+      ov.f0.forEach((f, i) => {
+        if (f > 0) d += `${ov.f0[i - 1] > 0 ? 'L' : 'M'}${X(i).toFixed(1)} ${(h - (f / 400) * h * 0.23).toFixed(1)}`;
+      });
+      el('path', { d, fill: 'none', stroke: INK, 'stroke-width': W_MAIN }, svg);
+      axis(svg, 6, 14, `${ov.fmax / 1000} kHz`);
+      axis(svg, 6, h - 6, '0');
+      head = el('line', { x1: 0, x2: 0, y1: 0, y2: h, stroke: INK, 'stroke-width': 1.5, opacity: 0 }, svg);
+    }));
+
+    const btn = fig.querySelector<HTMLButtonElement>('.pl')!;
+    let a: HTMLAudioElement | null = null, raf = 0;
+    const put = (v: number) => { head?.setAttribute('x1', String(v)); head?.setAttribute('x2', String(v)); };
+    const stop = () => { a?.pause(); a = null; cancelAnimationFrame(raf); put(0); head?.setAttribute('opacity', '0'); };
+    btn.addEventListener('click', () => {
+      if (a) return stop();
+      a = new Audio(btn.dataset.src);
+      head?.setAttribute('opacity', '.8');
+      const tick = () => { if (a?.duration) put((host.clientWidth * a.currentTime) / a.duration); raf = requestAnimationFrame(tick); };
+      a.addEventListener('ended', stop); a.play(); tick();
+    });
+  });
+</script>
+<style>
+  .sg { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 24px; padding: 16px; background: #fff; }
+  .top { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+  .pl { all: unset; cursor: pointer; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  .pl svg { width: 20px; height: 20px; fill: #fff; }
+  .rt { font-size: 11px; color: var(--ink); }
+  .lg { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11px; color: var(--ink-2); }
+  .lg span { display: inline-flex; align-items: center; gap: 6px; }
+  .d { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); border: 1.5px solid #fff; box-shadow: 0 0 0 0.5px var(--accent); display: inline-block; }
+  .ln { width: 18px; height: 2px; background: #1d1d1f; display: inline-block; }
+  .plot { border-radius: 12px; overflow: hidden; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) { .card { padding: 12px 8px; } }
+</style>

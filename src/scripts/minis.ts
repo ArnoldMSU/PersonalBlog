@@ -1,6 +1,7 @@
 /**
  * 2D canvas visuals: Hopf fibration ("hopf"), winding orbit on an invariant torus ("wind"),
- * Integral Neural Network ("inn": permuted weights → smooth surface → resample). They tilt with the pointer.
+ * Integral Neural Network ("inn": permuted weights → smooth surface → resample), speech spectra over time
+ * ("speech": harmonics × vocal tract → envelope → a few numbers). They tilt with the pointer.
  */
 import { ptr } from './pointer';
 import { animate } from './loop';
@@ -13,6 +14,7 @@ interface Mini {
 }
 
 export const INN_LABELS = ['discrete weights · permuted', 'continuous W(x_in, x_out)', 'resample: any size'];
+export const SPEECH_LABELS = ['spectrum · harmonics × vocal tract', 'vocal tract · the envelope', 'parameters · 54 bits a frame'];
 
 function proj(p: V3, g: Mini, sc: number): V3 {
   const ay = g.ay, ax = g.ax;
@@ -90,6 +92,37 @@ function draw(g: Mini, m: ReturnType<typeof ptr>, t: number) {
       c.fillStyle = 'rgba(29,29,31,' + (0.9 * dz(b[2])).toFixed(3) + ')'; c.beginPath(); c.arc(b[0], b[1], 2.6, 0, 6.2832); c.fill();
     });
     if (g.lab !== ph) { g.lab = ph; if (g.label) g.label.textContent = INN_LABELS[ph]; }
+  } else if (g.kind === 'speech') {
+    // A waterfall of speech spectra: x = frequency, z = time (scrolling), y = level.
+    g.ay = -0.5 + Math.sin(T * 0.15) * 0.12 + g.ry; g.ax = 0.6 + g.rx; const sc = S * 0.3;
+    const P = (T % 15) / 5; const ph = Math.floor(P), fr = P - ph; const ease = (x: number) => x * x * (3 - 2 * x);
+    const comb = ph === 0 ? 1 : ph === 1 ? 1 - ease(Math.min(1, fr * 2)) : 0;   // harmonics fade out
+    const dots = ph === 2 ? ease(Math.min(1, fr * 2)) : 0;                       // parameters fade in
+    const rows = 26, cols = 150, speed = 0.9;
+    for (let r = 0; r < rows; r++) {
+      const u = (r + (T * speed) % 1) / rows;          // 0 = far, 1 = near
+      const t = T * speed - (rows - r);                 // time of this frame
+      const z = 1.6 - 3.2 * u;
+      const F = [520 + 260 * Math.sin(t * 0.37), 1500 + 500 * Math.sin(t * 0.23 + 1), 2550 + 250 * Math.sin(t * 0.19 + 2)];
+      const f0 = 120 + 40 * Math.sin(t * 0.29) + 15 * Math.sin(t * 0.83);
+      const voiced = Math.sin(t * 0.41) > -0.75 ? 1 : 0;
+      const env = (f: number) => F.reduce((a, c, i) => a + (1.0 - i * 0.2) / (1 + ((f - c) / (90 + 40 * i)) ** 2), 0) * Math.exp(-f / 4200);
+      const fade = Math.min(1, u * 3) * Math.min(1, (1 - u) * 6);
+      let prev: V3 | null = null;
+      for (let k = 0; k <= cols; k++) {
+        const f = (k / cols) * 4000, x = -1.6 + 3.2 * k / cols;
+        const h = voiced ? Math.pow(Math.abs(Math.cos(Math.PI * f / f0)), 14) : 0.35 + 0.25 * Math.sin(k * 7.3 + t * 13);
+        const y = -0.5 + 0.9 * env(f) * ((1 - comb) + comb * h);
+        const p = proj([x, y, z], g, sc);
+        if (prev) line(g, prev, p, 0.5 * fade * dz(p[2] * 0.4));
+        prev = p;
+      }
+      if (dots > 0) F.forEach((fc) => {
+        const p = proj([-1.6 + 3.2 * fc / 4000, -0.5 + 0.9 * env(fc), z], g, sc);
+        c.fillStyle = 'rgba(29,29,31,' + (0.9 * dots * fade * dz(p[2] * 0.4)).toFixed(3) + ')'; c.beginPath(); c.arc(p[0], p[1], 2.6, 0, 6.2832); c.fill();
+      });
+    }
+    if (g.lab !== ph) { g.lab = ph; if (g.label) g.label.textContent = SPEECH_LABELS[ph]; }
   }
 }
 

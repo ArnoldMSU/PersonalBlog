@@ -1,0 +1,48 @@
+---
+/**
+ * Vector figure drawn in the browser with src/lib/plot.ts: sharp at any zoom, text at real size,
+ * labels that never overlap. Legend and caption are HTML under the plot.
+ *   <Plot caption="Fig. 3 — …" legend={[{ label: 'loss', style: 'solid' }, { label: 'blurred', style: 'dashed' }]}
+ *     spec={{ x: [-5, 3], y: [-0.4, 1.2], series: [{ x: xs, y: ys }], labels: [{ x: -2, y: 0, text: 'wide well', sub: 'survives every blur' }] }} />
+ * Full spec: docs/writing-template.md → Figures.
+ */
+import type { PlotSpec, LineStyle } from '../../lib/plot';
+interface Props { spec: PlotSpec; caption?: string; legend?: { label: string; style?: LineStyle | 'point'; accent?: boolean }[]; size?: 'body' | 'wide'; /** no card: for use inside <Panel>, <Tabs> or another card */ bare?: boolean; /** fixed height in px (desktop, phone) instead of an aspect ratio */ height?: number; heightPhone?: number }
+const { spec, caption, legend, bare = false, height, heightPhone } = Astro.props;
+const a = spec.aspect ?? 2, ap = spec.aspectPhone ?? 1.1;
+---
+<figure class:list={['plot', { rv: !bare, acard: !bare, bare }]}>
+  {legend && (
+    <ul class="legend mono">
+      {legend.map((l) => {
+        const c = l.accent ? '#E8682A' : '#1d1d1f';
+        return (
+          <li class:list={{ ac: l.accent }}>
+            {l.style === 'point'
+              ? <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill={c} /></svg>
+              : <svg width="24" height="10" aria-hidden="true"><line x1="1" y1="5" x2="23" y2="5" stroke={c} stroke-width={l.accent ? 3 : l.style && l.style !== 'solid' ? 1.5 : 2} stroke-dasharray={l.style === 'dashed' ? '5 4' : l.style === 'dotted' ? '1.5 4' : undefined} stroke-linecap="round" /></svg>}
+            {l.label}
+          </li>
+        );
+      })}
+    </ul>
+  )}
+  <div class:list={['host', { fixed: !!height }]} data-plot={JSON.stringify(spec)} style={`--a:${a};--ap:${ap};${height ? `--h:${height}px;--hp:${heightPhone ?? height}px` : ''}`}></div>
+  {caption && <figcaption class="cap">{caption}</figcaption>}
+</figure>
+<script>
+  import { mountAll } from '../../lib/plot';
+  mountAll();
+</script>
+<style>
+  .plot { padding: 24px; display: flex; flex-direction: column; }
+  .host { width: 100%; min-width: 0; aspect-ratio: var(--a); }
+  .host.fixed { aspect-ratio: auto; height: var(--h); }
+  .bare { margin: 0; padding: 0; }
+  .host :global(svg) { width: 100%; height: 100%; }
+  .legend { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+  .legend li { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+  .legend li.ac { color: var(--accent); }
+  @media (max-width: 599px) { .host { aspect-ratio: var(--ap); } .host.fixed { aspect-ratio: auto; height: var(--hp); } }
+  @media (max-width: 900px) { .plot.acard { padding: 20px 12px; } }
+</style>

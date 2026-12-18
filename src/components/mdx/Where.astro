@@ -1,0 +1,25 @@
+---
+/**
+ * Notation card for the formula that follows: what each symbol means.
+ * Desktop: in the notes column next to the formula. Phones: a compact list under the text.
+ *   <Where items={{ '\\beta': 'momentum, 0.9', '\\eta': 'effective learning rate $h/(1-\\beta)$' }} />
+ *
+ *   $$ v_{k+1} = \beta v_k + \nabla L(x_k) $$
+ * <Formula where={…}> does the same for formula cards.
+ */
+import { tex, inlineTex } from '../../lib/tex';
+interface Props { items: Record<string, string> | [string, string][]; label?: string }
+const { items, label = 'Where' } = Astro.props;
+const entries = Array.isArray(items) ? items : Object.entries(items);
+---
+<aside class="mn where" aria-label="Notation">
+  <span class="mn-label">{label}</span>
+  <dl>
+    {entries.map(([sym, text]) => (
+      <Fragment>
+        <dt set:html={tex(sym)} />
+        <dd set:html={inlineTex(text)} />
+      </Fragment>
+    ))}
+  </dl>
+</aside>

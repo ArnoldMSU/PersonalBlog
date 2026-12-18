@@ -6,6 +6,7 @@
  */
 import Base from '../layouts/Base.astro';
 import { site } from '../site.config';
+import BackToPost from '../components/BackToPost.astro';
 
 const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`;
 ---
@@ -16,6 +17,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
 >
   <main class="wrap call">
     <header class="head">
+      <BackToPost post="/writing/speech-compression/" title="Speech compression" />
       <span class="eyebrow in">Live demo · speech codecs</span>
       <h1 class="h1 in d1">Call through <span class="muted">our codecs.</span></h1>
       <p class="lead in d2">

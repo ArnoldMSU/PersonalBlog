@@ -1,0 +1,130 @@
+---
+/**
+ * One 20 ms frame inside a transform coder. Top: the frame's MDCT spectrum (thin), the level
+ * the coder sends or derives (thick), and the coding noise (dashed), in dB over 0–4 kHz.
+ * Bottom: bits spent on each bin; bins with 0 bits are noise-filled. Tabs switch the coder
+ * (MDCT with band levels / MDCT-domain LPC with the LPC envelope) and the frame (vowel / hiss).
+ * Data: visuals.json → frames (make_visuals.py).
+ */
+interface Props { data: unknown; caption?: string }
+const { data, caption } = Astro.props;
+---
+<figure class="rv tf" data-tf={JSON.stringify(data)}>
+  <div class="card panel dots white">
+    <div class="ctl">
+      <div class="grp" role="group" aria-label="Coder">
+        <span class="mono k">coder</span>
+        <button type="button" class="chip on" data-coder="mdct">MDCT</button>
+        <button type="button" class="chip" data-coder="dctlpc">MDCT-domain LPC</button>
+      </div>
+      <div class="grp" role="group" aria-label="Frame">
+        <span class="mono k">frame</span>
+        <button type="button" class="chip on" data-frame="0">vowel</button>
+        <button type="button" class="chip" data-frame="1">hiss</button>
+      </div>
+    </div>
+    <div class="plot" data-tplot role="img" aria-label="Spectrum, level, coding noise and bits per frequency bin"></div>
+    <ul class="legend mono" aria-hidden="true">
+      <li><i class="ln thin"></i>frame spectrum |Xₖ|</li>
+      <li><i class="ln solid"></i><span data-lvname>band level</span></li>
+      <li><i class="ln dashed"></i>coding noise</li>
+    </ul>
+    <div class="nums">
+      <div><span class="mono k">bits in this frame</span><span class="v" data-bv>–</span></div>
+      <div><span class="mono k">bins with 0 bits</span><span class="v" data-zv>–</span></div>
+      <div><span class="mono k">SNR, 0–2 kHz</span><span class="v" data-nv>–</span></div>
+    </div>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, text, axis, canvas, path, steps, mount, INK, INK2, LINE, SOFT, ACCENT, W_MAIN, W_SOFT } from './svg';
+
+  interface Frame { X: number[]; Xq: number[]; level: number[]; noise: number[]; bits: number[] }
+
+  document.querySelectorAll<HTMLElement>('[data-tf]').forEach((fig) => {
+    const data = JSON.parse(fig.dataset.tf!) as Record<string, Frame[]>;
+    const host = fig.querySelector<HTMLElement>('[data-tplot]')!;
+    const st = { coder: 'mdct', frame: '0' };
+    const out = (k: string) => fig.querySelector<HTMLElement>(`[data-${k}]`)!;
+
+    function draw() {
+      const f = data[st.coder][Number(st.frame)];
+      const n = f.X.length;
+      const w0 = Math.max(240, host.clientWidth), phone = w0 < 520;
+      const specH = phone ? 190 : 220, bitH = 64;
+      const { svg, w } = canvas(host, specH + bitH + 46, '');
+      const x0 = 34, x1 = w - 4;
+      const K = (k: number) => x0 + (k / n) * (x1 - x0);
+      const hi = Math.ceil((Math.max(...f.X) + 4) / 10) * 10, lo = hi - 70;
+      const Y = (v: number) => 8 + ((hi - Math.min(hi, lo + 3 * Math.log1p(Math.exp((v - lo) / 3)))) / (hi - lo)) * (specH - 16);
+
+      axis(svg, x0 - 6, Y(hi) + 10, '0 dB', { 'text-anchor': 'end' });
+      axis(svg, x0 - 6, Y(lo), String(lo - hi), { 'text-anchor': 'end' });
+      const ks = f.X.map((_, k) => K(k + 0.5));
+      el('path', { d: path(ks, f.X.map(Y)), fill: 'none', stroke: SOFT, 'stroke-width': W_SOFT }, svg);
+      el('path', { d: path(ks, f.noise.map(Y)), fill: 'none', stroke: ACCENT, 'stroke-width': 2.5, 'stroke-dasharray': '6 4' }, svg);
+      const lvl = st.coder === 'mdct' ? steps(n, K, (k) => Y(f.level[k])) : path(ks, f.level.map(Y));
+      el('path', { d: lvl, fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round' }, svg);
+
+      // bits per bin
+      const b0 = specH + 34, bh = bitH - 6, maxb = 6;
+      text(svg, x0, b0 - 8, 'bits per bin', { fill: INK, 'font-size': 12 });
+      el('line', { x1: x0, x2: x1, y1: b0 + bh, y2: b0 + bh, stroke: LINE }, svg);
+      const g = el('g', { fill: INK }, svg);
+      const bw = (x1 - x0) / n;
+      f.bits.forEach((b, k) => {
+        if (b > 0) el('rect', { x: K(k) + 0.25, y: b0 + bh - (b / maxb) * bh, width: Math.max(0.6, bw - 0.5), height: (b / maxb) * bh }, g);
+        else el('rect', { x: K(k) + 0.25, y: b0 + bh + 2, width: Math.max(0.6, bw - 0.5), height: 3, fill: SOFT }, g);
+      });
+      axis(svg, x0, b0 + bh + 15, '0');
+      axis(svg, x1, b0 + bh + 15, '4 kHz', { 'text-anchor': 'end' });
+      axis(svg, x0 - 6, b0 + 4, String(maxb), { 'text-anchor': 'end' });
+      axis(svg, x0 - 6, b0 + bh, '0', { 'text-anchor': 'end' });
+
+      out('lvname').textContent = st.coder === 'mdct' ? 'band level (sent)' : 'LPC envelope (from 10 numbers)';
+      out('bv').textContent = String(f.bits.reduce((s, b) => s + b, 0));
+      out('zv').textContent = `${f.bits.filter((b) => b === 0).length} of ${n}`;
+      const half = Math.floor(n / 2);
+      // signal-to-noise ratio in power over the lower half of the band
+      let ps = 0, pn = 0;
+      for (let k = 0; k < half; k++) { ps += 10 ** (f.X[k] / 10); pn += 10 ** (f.noise[k] / 10); }
+      out('nv').textContent = `${(10 * Math.log10(ps / pn)).toFixed(0)} dB`;
+    }
+
+    const redraw = mount(host, draw);
+    fig.querySelectorAll<HTMLButtonElement>('.chip').forEach((b) => b.addEventListener('click', () => {
+      const [k, v] = Object.entries(b.dataset)[0];
+      (st as Record<string, string>)[k] = v!;
+      b.parentElement!.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
+      redraw();
+    }));
+  });
+</script>
+<style>
+  .tf { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .ctl { display: flex; gap: 12px 20px; flex-wrap: wrap; }
+  .grp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .k { font-size: 12px; color: var(--ink-2); }
+  .chip { all: unset; cursor: pointer; font: 400 13px var(--mono); padding: 8px 14px; border-radius: 999px; background: var(--chip); }
+  .chip.on { background: var(--ink); color: #fff; }
+  .plot { width: 100%; }
+  .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .tf .legend li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font: 400 12px var(--mono); color: var(--ink-2); }
+  .tf .legend li::before { content: none; }
+  .ln { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ink); }
+  .ln.thin { border-top: 1.25px solid #b8b8bd; }
+  .ln.dashed { border-top: 2.5px dashed var(--accent); }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .nums div { display: flex; flex-direction: column; gap: 4px; }
+  .v { font: 400 20px var(--mono); color: var(--ink); }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) {
+    .card { padding: 16px; }
+    .chip { padding: 7px 11px; font-size: 12px; }
+    .nums { grid-template-columns: 1fr; }
+    .nums div { flex-direction: row; justify-content: space-between; align-items: baseline; }
+    .v { font-size: 16px; }
+  }
+</style>

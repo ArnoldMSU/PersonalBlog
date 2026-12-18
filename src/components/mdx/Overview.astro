@@ -1,0 +1,58 @@
+---
+/**
+ * The opening card of every write-up, right under the lead: what the reader will learn, what we build,
+ * and what is new compared with the literature (what we prove or connect that wasn't there before).
+ *
+ *   <Overview
+ *     learn={['Why gradient arrows are the normals of the loss surface']}
+ *     build={['A solver that rebuilds a surface from optimizer steps']}
+ *     fresh={['Momentum descends a blurred loss (proved, Proposition 1)']}
+ *     materials={[{ kind: 'demo', label: 'Playground', href: '/playground/' }, { kind: 'code', label: 'Solver', href: 'code/<slug>/' }]}
+ *   />
+ *
+ * Items are plain text; `$…$` becomes math. One to three items per row, one line each if possible.
+ */
+import { inlineTex } from '../../lib/tex';
+import Materials, { type Material } from './Materials.astro';
+interface Props { learn: string[]; build?: string[]; fresh: string[]; label?: string; /** code, live demos, data: see Materials.astro */ materials?: Material[] }
+const { learn, build = [], fresh, label = 'In this write-up', materials = [] } = Astro.props;
+const rows = [
+  { k: 'We learn', items: learn },
+  { k: 'We build', items: build },
+  { k: "What's new", items: fresh },
+].filter((r) => r.items.length);
+---
+<aside class="rv overview acard">
+  <span class="eyebrow">{label}</span>
+  <dl>
+    {rows.map((r) => (
+      <div class="row">
+        <dt class="mono">{r.k}</dt>
+        <dd><ul>{r.items.map((i) => <li set:html={inlineTex(i)} />)}</ul></dd>
+      </div>
+    ))}
+    {materials.length > 0 && (
+      <div class="row">
+        <dt class="mono">Materials</dt>
+        <dd><Materials items={materials} card={false} /></dd>
+      </div>
+    )}
+  </dl>
+</aside>
+<style>
+  .overview { padding: 28px 32px; display: flex; flex-direction: column; gap: 6px; }
+  dl { margin: 0; }
+  .row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid rgba(29, 29, 31, .1); }
+  .row:first-child { border-top: 0; padding-top: 10px; }
+  .row:last-child { padding-bottom: 0; }
+  dt { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); padding-top: .35em; }
+  dd { margin: 0; }
+  .overview ul { margin: 0; padding-left: 1.1em; }
+  .overview li { font-size: 17px; line-height: 1.5; margin: 0 0 6px; color: var(--ink); }
+  .overview li:last-child { margin-bottom: 0; }
+  @media (max-width: 600px) {
+    .overview { padding: 22px 20px; }
+    .row { grid-template-columns: 1fr; gap: 6px; padding: 14px 0; }
+    .overview li { font-size: 16px; }
+  }
+</style>

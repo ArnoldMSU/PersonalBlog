@@ -1,0 +1,6 @@
+# Examples are shown in the write-up: keep them narrow enough for a phone.
+extend = "../../pyproject.toml"
+line-length = 44
+
+[lint.per-file-ignores]
+"common.py" = ["E501"]  # not shown in the post

@@ -1,10 +1,10 @@
 /**
  * Wireframe geometry for social preview images, drawn as SVG line segments.
  * Same surfaces and projection as the live visuals in src/scripts (Klein bottle, torus with a winding
- * orbit, Hopf fibration, Integral Neural Network surface), frozen at a pleasing angle.
+ * orbit, Hopf fibration, Integral Neural Network surface, a waterfall of speech spectra), frozen at a pleasing angle.
  */
 
-export type OgShape = 'klein' | 'torus' | 'hopf' | 'inn';
+export type OgShape = 'klein' | 'torus' | 'hopf' | 'inn' | 'speech';
 export interface Seg { a: [number, number]; b: [number, number]; o: number; w: number }
 export interface Dot { p: [number, number]; r: number; o: number }
 type V3 = [number, number, number];
@@ -85,6 +85,30 @@ function inn(cx: number, cy: number, S: number): { segs: Seg[]; dots: Dot[] } {
   return { segs, dots };
 }
 
+/** Speech spectra over time: harmonics under a moving formant envelope, with formant dots. */
+function speech(cx: number, cy: number, S: number): { segs: Seg[]; dots: Dot[] } {
+  const pr = projector(-0.3, 0.55, cx, cy + S * 0.04, S * 0.17);
+  const segs: Seg[] = []; const dots: Dot[] = []; const rows = 26, cols = 160;
+  for (let r = 0; r < rows; r++) {
+    const u = r / (rows - 1), t = r * 0.9, z = 1.6 - 3.2 * u;
+    const F = [520 + 260 * Math.sin(t * 0.37), 1500 + 500 * Math.sin(t * 0.23 + 1), 2550 + 250 * Math.sin(t * 0.19 + 2)];
+    const f0 = 120 + 40 * Math.sin(t * 0.29) + 15 * Math.sin(t * 0.83);
+    const env = (f: number) => F.reduce((a, c, i) => a + (1.0 - i * 0.2) / (1 + ((f - c) / (90 + 40 * i)) ** 2), 0) * Math.exp(-f / 4200);
+    const fade = Math.min(1, u * 3 + 0.2) * Math.min(1, (1 - u) * 6 + 0.2);
+    const comb = r % 2 === 0 ? 1 : 0.35;
+    let prev: V3 | null = null;
+    for (let k = 0; k <= cols; k++) {
+      const f = (k / cols) * 4000, x = -1.6 + 3.2 * k / cols;
+      const h = Math.pow(Math.abs(Math.cos(Math.PI * f / f0)), 14);
+      const P = pr([x, -0.5 + 0.9 * env(f) * ((1 - comb) + comb * h), z]);
+      if (prev) segs.push({ a: [prev[0], prev[1]], b: [P[0], P[1]], o: 0.5 * fade * dz(P[2] * 0.4), w: 1 });
+      prev = P;
+    }
+    if (r % 3 === 0) F.forEach((fc) => { const P = pr([-1.6 + 3.2 * fc / 4000, -0.5 + 0.9 * env(fc), z]); dots.push({ p: [P[0], P[1]], r: 3, o: 0.85 * fade * dz(P[2] * 0.4) }); });
+  }
+  return { segs, dots };
+}
+
 /** The classic "bottle" immersion of the Klein bottle (neck passing through the side). */
 function klein(cx: number, cy: number, S: number, a: number[] = []): { segs: Seg[]; dots: Dot[] } {
   const [ay = -0.5, ax = -0.25, sc = 0.42, dist = 4, NU = 64, NV = 28] = a;
@@ -119,7 +143,7 @@ function klein(cx: number, cy: number, S: number, a: number[] = []): { segs: Seg
 
 export function shape(kind: OgShape, cx: number, cy: number, S: number, a?: number[]) {
   if (kind === 'klein') return klein(cx, cy, S, a);
-  return { torus, hopf, inn }[kind](cx, cy, S);
+  return { torus, hopf, inn, speech }[kind](cx, cy, S);
 }
 
 /** Segments as a few <path> elements, bucketed by opacity and width (keeps the SVG small). */

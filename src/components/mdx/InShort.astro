@@ -1,0 +1,22 @@
+---
+/**
+ * The "In short" card under the lead paragraph: three or four findings a reader keeps if they stop here.
+ *   <InShort>
+ *   - Momentum descends a blurred copy of the loss.
+ *   - The blur fades as the ball slows down.
+ *   </InShort>
+ */
+interface Props { label?: string }
+const { label = 'In short' } = Astro.props;
+---
+<aside class="rv inshort acard">
+  <span class="eyebrow">{label}</span>
+  <div class="b"><slot /></div>
+</aside>
+<style>
+  .inshort { padding: 28px 32px; display: flex; flex-direction: column; gap: 12px; }
+  .b :global(ul), .b :global(ol) { margin: 0; }
+  .b :global(li), .b :global(p) { font-size: 18px; line-height: 1.55; }
+  .b :global(li:last-child), .b :global(p:last-child) { margin-bottom: 0; }
+  @media (max-width: 900px) { .inshort { padding: 22px 20px; } .b :global(li), .b :global(p) { font-size: 17px; } }
+</style>

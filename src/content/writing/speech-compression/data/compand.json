@@ -1,0 +1,250 @@
+{
+ "ear": {
+  "compand": 16.0,
+  "bark": 1.0,
+  "mask": 0.5
+ },
+ "rows": [
+  {
+   "rate": "nb",
+   "kbps": 16,
+   "variant": "bins",
+   "pesq_post": 3.73,
+   "pesq_master": 3.62,
+   "dnsmos": 3.31
+  },
+  {
+   "rate": "nb",
+   "kbps": 16,
+   "variant": "bins-ear",
+   "pesq_post": 3.81,
+   "pesq_master": 3.68,
+   "dnsmos": 3.34
+  },
+  {
+   "rate": "nb",
+   "kbps": 16,
+   "variant": "pulses",
+   "pesq_post": 3.73,
+   "pesq_master": 3.59,
+   "dnsmos": 3.24
+  },
+  {
+   "rate": "nb",
+   "kbps": 16,
+   "variant": "pulses-mulaw",
+   "pesq_post": 3.74,
+   "pesq_master": 3.59,
+   "dnsmos": 3.28
+  },
+  {
+   "rate": "nb",
+   "kbps": 16,
+   "variant": "pulses-ear",
+   "pesq_post": 3.76,
+   "pesq_master": 3.63,
+   "dnsmos": 3.26
+  },
+  {
+   "rate": "nb",
+   "kbps": 12,
+   "variant": "bins",
+   "pesq_post": 3.49,
+   "pesq_master": 3.37,
+   "dnsmos": 3.28
+  },
+  {
+   "rate": "nb",
+   "kbps": 12,
+   "variant": "bins-ear",
+   "pesq_post": 3.61,
+   "pesq_master": 3.47,
+   "dnsmos": 3.31
+  },
+  {
+   "rate": "nb",
+   "kbps": 12,
+   "variant": "pulses",
+   "pesq_post": 3.56,
+   "pesq_master": 3.4,
+   "dnsmos": 3.19
+  },
+  {
+   "rate": "nb",
+   "kbps": 12,
+   "variant": "pulses-mulaw",
+   "pesq_post": 3.52,
+   "pesq_master": 3.37,
+   "dnsmos": 3.23
+  },
+  {
+   "rate": "nb",
+   "kbps": 12,
+   "variant": "pulses-ear",
+   "pesq_post": 3.52,
+   "pesq_master": 3.39,
+   "dnsmos": 3.18
+  },
+  {
+   "rate": "nb",
+   "kbps": 8,
+   "variant": "bins",
+   "pesq_post": 3.04,
+   "pesq_master": 2.92,
+   "dnsmos": 3.08
+  },
+  {
+   "rate": "nb",
+   "kbps": 8,
+   "variant": "bins-ear",
+   "pesq_post": 3.19,
+   "pesq_master": 3.05,
+   "dnsmos": 3.2
+  },
+  {
+   "rate": "nb",
+   "kbps": 8,
+   "variant": "pulses",
+   "pesq_post": 3.1,
+   "pesq_master": 2.98,
+   "dnsmos": 2.83
+  },
+  {
+   "rate": "nb",
+   "kbps": 8,
+   "variant": "pulses-mulaw",
+   "pesq_post": 3.07,
+   "pesq_master": 2.95,
+   "dnsmos": 2.86
+  },
+  {
+   "rate": "nb",
+   "kbps": 8,
+   "variant": "pulses-ear",
+   "pesq_post": 3.06,
+   "pesq_master": 2.98,
+   "dnsmos": 2.93
+  },
+  {
+   "rate": "wb",
+   "kbps": 16,
+   "variant": "bins",
+   "pesq_post": 2.85,
+   "pesq_master": 2.59,
+   "dnsmos": 3.26
+  },
+  {
+   "rate": "wb",
+   "kbps": 16,
+   "variant": "bins-ear",
+   "pesq_post": 3.15,
+   "pesq_master": 2.81,
+   "dnsmos": 3.32
+  },
+  {
+   "rate": "wb",
+   "kbps": 16,
+   "variant": "pulses",
+   "pesq_post": 2.92,
+   "pesq_master": 2.68,
+   "dnsmos": 3.13
+  },
+  {
+   "rate": "wb",
+   "kbps": 16,
+   "variant": "pulses-mulaw",
+   "pesq_post": 2.87,
+   "pesq_master": 2.66,
+   "dnsmos": 3.17
+  },
+  {
+   "rate": "wb",
+   "kbps": 16,
+   "variant": "pulses-ear",
+   "pesq_post": 2.94,
+   "pesq_master": 2.73,
+   "dnsmos": 3.09
+  },
+  {
+   "rate": "wb",
+   "kbps": 12,
+   "variant": "bins",
+   "pesq_post": 2.42,
+   "pesq_master": 2.21,
+   "dnsmos": 3.2
+  },
+  {
+   "rate": "wb",
+   "kbps": 12,
+   "variant": "bins-ear",
+   "pesq_post": 2.76,
+   "pesq_master": 2.46,
+   "dnsmos": 3.29
+  },
+  {
+   "rate": "wb",
+   "kbps": 12,
+   "variant": "pulses",
+   "pesq_post": 2.55,
+   "pesq_master": 2.37,
+   "dnsmos": 3.1
+  },
+  {
+   "rate": "wb",
+   "kbps": 12,
+   "variant": "pulses-mulaw",
+   "pesq_post": 2.49,
+   "pesq_master": 2.3,
+   "dnsmos": 3.02
+  },
+  {
+   "rate": "wb",
+   "kbps": 12,
+   "variant": "pulses-ear",
+   "pesq_post": 2.57,
+   "pesq_master": 2.39,
+   "dnsmos": 3.05
+  },
+  {
+   "rate": "wb",
+   "kbps": 8,
+   "variant": "bins",
+   "pesq_post": 1.93,
+   "pesq_master": 1.81,
+   "dnsmos": 2.82
+  },
+  {
+   "rate": "wb",
+   "kbps": 8,
+   "variant": "bins-ear",
+   "pesq_post": 2.15,
+   "pesq_master": 1.99,
+   "dnsmos": 3.04
+  },
+  {
+   "rate": "wb",
+   "kbps": 8,
+   "variant": "pulses",
+   "pesq_post": 2.06,
+   "pesq_master": 1.94,
+   "dnsmos": 2.75
+  },
+  {
+   "rate": "wb",
+   "kbps": 8,
+   "variant": "pulses-mulaw",
+   "pesq_post": 2.02,
+   "pesq_master": 1.91,
+   "dnsmos": 2.66
+  },
+  {
+   "rate": "wb",
+   "kbps": 8,
+   "variant": "pulses-ear",
+   "pesq_post": 2.1,
+   "pesq_master": 1.99,
+   "dnsmos": 2.66
+  }
+ ],
+ "wb_rate": 16000
+}

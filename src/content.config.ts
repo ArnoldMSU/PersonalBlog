@@ -20,6 +20,12 @@ const writing = defineCollection({
       title: z.string(),
       /** Optional: the part of the title shown in grey, e.g. title "Why neural networks", titleMuted "should be continuous". */
       titleMuted: z.string().optional(),
+      /** Optional: the post is part of a series. Shows "Name · Part n of N" in the header and the list of parts above Contents. */
+      series: z.object({
+        name: z.string(),
+        part: z.number().int().positive(),
+        parts: z.array(z.object({ title: z.string(), href: z.string().optional() })),
+      }).optional(),
       subtitle: z.string().optional(),
       excerpt: z.string().optional(),
       category: z.enum(categoryKeys),
@@ -30,10 +36,12 @@ const writing = defineCollection({
       cover: image().optional(),
       coverAlt: z.string().optional(),
       /** A live visual instead of a cover image: inn | hopf | wind | klein */
-      coverVisual: z.enum(['inn', 'hopf', 'wind', 'klein']).optional(),
+      coverVisual: z.enum(['inn', 'hopf', 'wind', 'klein', 'speech']).optional(),
       coverCaption: z.string().optional(),
       featured: z.boolean().default(false),
       draft: z.boolean().default(false),
+      /** Built and reachable by URL, but kept out of lists, feeds, the sitemap and search (e.g. the template demo). */
+      unlisted: z.boolean().default(false),
       tags: z.array(z.string()).default([]),
       /** DOI of an archived version (e.g. from Zenodo), like 10.5281/zenodo.1234567. Shown in "Cite this post". */
       doi: z.string().regex(/^10\.\d{4,9}\/\S+$/, 'DOI must look like 10.5281/zenodo.1234567').optional(),

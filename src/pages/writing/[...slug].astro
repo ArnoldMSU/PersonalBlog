@@ -16,8 +16,9 @@ import { getPosts, related, readingTime, fmtMonth, categoryLabel, topicUrl, type
 import { site } from '../../site.config';
 
 export async function getStaticPaths() {
-  const posts = await getPosts();
-  return posts.map((post) => ({ params: { slug: post.id }, props: { post, all: posts } }));
+  const posts = await getPosts({ unlisted: true });
+  const listed = posts.filter((p) => !p.data.unlisted);
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post, all: listed } }));
 }
 interface Props { post: Post; all: Post[] }
 const { post, all } = Astro.props;
@@ -32,8 +33,9 @@ const share = {
   x: `https://x.com/intent/post?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
   li: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
 };
+const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 ---
-<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
+<Base title={title} description={d.subtitle ?? d.excerpt} type="article" current="writing" progress noindex={d.draft || d.unlisted || d.title.startsWith('[') || !!d.excerpt?.startsWith('[Placeholder')} article={{ published: d.date, modified: d.updated, section: categoryLabel(d.category), tags: d.tags }}>
   <Fragment slot="head">
     {postMeta(post).map((m) => <meta name={m.name} content={m.content} />)}
     <script type="application/ld+json" set:html={postJsonLd(post)} />
@@ -41,31 +43,32 @@ const share = {
   <article id="top">
     <div class="wrap head">
       <div class="in chips">
-        <a class="chip dark" href={topicUrl(d.category)}>{categoryLabel(d.category).toUpperCase()}</a>
-        <span class="chip">{readingTime(post)} MIN READ</span>
-        <span class="chip"><time datetime={d.date.toISOString()}>{fmtMonth(d.date)}</time></span>
-        {d.doi && <a class="chip" href={`https://doi.org/${d.doi}`} target="_blank" rel="noopener">DOI {d.doi}</a>}
-        {d.draft && <span class="chip">DRAFT</span>}
+        <a class="tg" href={topicUrl(d.category)}><i></i>{categoryLabel(d.category)}</a>
+        {d.series && <span class="tg dim">{d.series.name} · Part {d.series.part} of {d.series.parts.length}</span>}
+        <span class="tg dim">{readingTime(post)} min read</span>
+        <span class="tg dim"><time datetime={d.date.toISOString()}>{fmtDay(d.date)}</time></span>
+        {d.doi && <a class="tg dim" href={`https://doi.org/${d.doi}`} target="_blank" rel="noopener">DOI {d.doi}</a>}
+        {d.draft && <span class="tg dim">Draft</span>}
       </div>
-      <h1 class="in d1 h1 t">{d.title}{d.titleMuted && <> <span class="muted">{d.titleMuted}</span></>}</h1>
+      <h1 class="in d1 t">{d.title}{d.titleMuted && <> <span class="muted">{d.titleMuted}</span></>}</h1>
       {d.subtitle && <p class="in d2 sub">{d.subtitle}</p>}
       <div class="in d3 by">
         <span class="au">
-          <img src="/images/portrait-240.jpg" alt="" width="44" height="44" decoding="async" />
-          <span><span class="n">{site.name}</span><span class="mono r">{site.role}</span></span>
+          <img src="/images/portrait-240.jpg" alt="" width="40" height="40" decoding="async" />
+          <span><span class="n">{site.name}</span><span class="r">{site.role}</span></span>
         </span>
         <span class="share">
-          <a class="pill sm" href={share.x} target="_blank" rel="noopener">Share on X</a>
-          <a class="pill sm" href={share.li} target="_blank" rel="noopener">LinkedIn</a>
-          <a class="pill sm" href={url} data-copy-text={url}>Copy link</a>
-          <a class="pill sm" href="#cite">Cite</a>
+          <a class="rb" href={share.x} target="_blank" rel="noopener" title="Share on X" aria-label="Share on X">X</a>
+          <a class="rb" href={share.li} target="_blank" rel="noopener" title="Share on LinkedIn" aria-label="Share on LinkedIn">in</a>
+          <a class="rb" href={url} data-copy-text={url} title="Copy link" aria-label="Copy link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" /><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" /></svg></a>
+          <a class="rb cite" href="#cite">Cite</a>
         </span>
       </div>
     </div>
 
     <div class="wrap body">
       <div class="agrid">
-        <Toc headings={headings} />
+        <Toc headings={headings} series={d.series} />
         <div class="prose">
           <Content components={mdxComponents} />
 
@@ -85,20 +88,6 @@ const share = {
   </article>
 
   <div class="wrap after">
-    <section class="rv author">
-      <img src="/images/portrait-240.jpg" alt={site.name} width="120" height="120" loading="lazy" decoding="async" />
-      <div class="ai">
-        <span class="eyebrow">Written by</span>
-        <span class="an">{site.name}</span>
-        <span class="ad">Mathematician turned founder. CEO of TheStage AI.</span>
-      </div>
-      <div class="al">
-        <a class="pill dark" href={`mailto:${site.email}`}>{site.email}</a>
-        <a class="pill soft" href={site.links.linkedin}>LinkedIn ↗</a>
-        <a class="pill soft" href={site.links.x}>X ↗</a>
-      </div>
-    </section>
-
     {next.length > 0 && (
       <section class="sec">
         <div class="rv sec-head">
@@ -109,49 +98,205 @@ const share = {
       </section>
     )}
 
-    <Newsletter dark />
+    <Newsletter />
   </div>
 </Base>
 
+<script>
+  // Display formulas wider than the column (mostly on phones) are scaled down to fit instead of being cut off.
+  const fit = () => document.querySelectorAll<HTMLElement>('.prose .katex-display > .katex, .prose .formula .f > .katex-display > .katex').forEach((k) => {
+    k.style.fontSize = '';
+    const box = k.parentElement!;
+    const ratio = box.clientWidth / k.scrollWidth;
+    if (ratio < 1) k.style.fontSize = `${Math.max(parseFloat(getComputedStyle(k).fontSize) * ratio * 0.98, 11).toFixed(1)}px`;
+  });
+  fit();
+  addEventListener('resize', fit);
+  document.fonts?.ready.then(fit);
+
+  // Sidenotes: on phones a tap on the number opens the note under the line; on desktop it is already
+  // beside the text, so the tap only highlights it. Hovering a number highlights its note too.
+  const narrow = matchMedia('(max-width: 1079px)');
+  document.querySelectorAll<HTMLAnchorElement>('.prose a[data-footnote-ref]').forEach((a) => {
+    const note = a.parentElement?.nextElementSibling;
+    if (!note?.classList.contains('sn')) return;
+    a.setAttribute('aria-expanded', 'false');
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (narrow.matches) {
+        const open = note.classList.toggle('open');
+        a.setAttribute('aria-expanded', String(open));
+      } else {
+        note.classList.add('hl');
+        setTimeout(() => note.classList.remove('hl'), 1200);
+      }
+    });
+    a.addEventListener('mouseenter', () => note.classList.add('hl'));
+    a.addEventListener('mouseleave', () => note.classList.remove('hl'));
+  });
+
+  // Desktop margin notes are placed by script, each beside the thing it explains:
+  //   numbered note → the line with its number;
+  //   <Where> → the nearest display formula or code block within three blocks (the next one wins a tie),
+  //             otherwise the block after it;
+  //   <Aside>, margin figure → the block after it.
+  // A note that would overlap the one above is pushed down just enough; nothing else moves.
+  const prose = document.querySelector<HTMLElement>('.prose');
+  const MATH = '.katex-display, .formula, .math-display, pre';
+  const isNote = (e: Element | null) => !!e && (e.classList.contains('mn') || e.classList.contains('sn'));
+  const block = (e: Element | null, dir: 'previousElementSibling' | 'nextElementSibling') => {
+    let x = e?.[dir] ?? null;
+    while (x && isNote(x)) x = x[dir];
+    return x;
+  };
+  const mathIn = (e: Element | null) => (e ? (e.matches(MATH) ? e : e.querySelector(MATH)) : null);
+  // The display formula a <Where> card explains: the nearest one within three blocks (next wins a tie).
+  const formulaOf = (n: Element): Element | null => {
+    let best: Element | null = null, bestD = 9;
+    for (const dir of ['nextElementSibling', 'previousElementSibling'] as const) {
+      let x: Element | null = n;
+      for (let d = 1; d <= 3; d++) {
+        x = block(x, dir);
+        if (!x) break;
+        const m = mathIn(x);
+        if (m) { if (d < bestD) { best = m; bestD = d; } break; }
+      }
+    }
+    return best;
+  };
+  // Phones read top to bottom, so a notation card goes right after its formula's block.
+  const whereAfterFormula = () => {
+    if (!prose) return;
+    prose.querySelectorAll<HTMLElement>(':scope > .mn.where').forEach((n) => {
+      const m = formulaOf(n);
+      if (!m) return;
+      let b: Element = m;
+      while (b.parentElement && b.parentElement !== prose) b = b.parentElement;
+      if (b.parentElement !== prose) return;
+      if (n.previousElementSibling !== b) b.after(n);
+    });
+  };
+  const anchorTop = (n: HTMLElement): number => {
+    if (n.classList.contains('sn')) {
+      const sup = n.previousElementSibling as HTMLElement | null;
+      if (sup) {
+        const r = document.createRange();
+        r.setStartBefore(sup); r.collapse(true);
+        const line = r.getClientRects()[0] ?? sup.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(sup.parentElement!).lineHeight) || 28;
+        return line.top + (line.height > 4 ? 0 : -lh / 2) + (lh - 19.5) / 2;
+      }
+    }
+    if (n.classList.contains('where')) {
+      const m = formulaOf(n);
+      if (m) return m.getBoundingClientRect().top;
+    }
+    const next = block(n, 'nextElementSibling');
+    return (next ?? n).getBoundingClientRect().top;
+  };
+  const place = () => {
+    if (!prose) return;
+    const notes = [...prose.querySelectorAll<HTMLElement>('.sn, .mn')].filter((n) => !n.closest('.sn, .mn') || n.parentElement?.closest('.sn, .mn') == null);
+    if (narrow.matches) {
+      whereAfterFormula();
+      prose.classList.remove('notes-js');
+      notes.forEach((n) => { n.style.top = n.style.left = ''; });
+      prose.style.minHeight = '';
+      return;
+    }
+    prose.classList.add('notes-js');
+    const pr = prose.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(prose).getPropertyValue('--gap')) || 48;
+    const want = notes.map((n) => anchorTop(n));
+    // Notation cards, asides and margin figures keep their spot first; numbered notes then take the
+    // first free space at or below their line, so a run of references never pushes a Where card away.
+    const taken: [number, number][] = [];
+    const fit = (y: number, h: number) => {
+      let top = y, moved = true;
+      while (moved) {
+        moved = false;
+        for (const [a, b] of taken) if (top < b && top + h > a) { top = b; moved = true; }
+      }
+      return top;
+    };
+    let bottom = 0;
+    const put = (n: HTMLElement, top: number) => {
+      const op = (n.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? pr;
+      n.style.top = `${(top - op.top).toFixed(1)}px`;
+      n.style.left = `${(pr.right + gap - op.left).toFixed(1)}px`;
+      taken.push([top, top + n.offsetHeight + 16]);
+      bottom = Math.max(bottom, top + n.offsetHeight + 16 - pr.top);
+    };
+    for (const pass of [true, false])
+      notes.forEach((n, i) => { if (n.classList.contains('mn') === pass) put(n, fit(want[i], n.offsetHeight + 16)); });
+    prose.style.minHeight = bottom > prose.scrollHeight ? `${bottom}px` : '';
+  };
+  let raf = 0;
+  const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); };
+  place();
+  addEventListener('resize', schedule);
+  addEventListener('load', schedule);
+  document.fonts?.ready.then(schedule);
+  narrow.addEventListener('change', schedule);
+  if (prose) new ResizeObserver(schedule).observe(prose);
+  document.addEventListener('toggle', schedule, true);
+</script>
+
 <style>
+  /* Header and layout follow the handoff kit "Article v4" (Dec 17). */
   .head { padding-top: 96px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 32px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .t { max-width: 1100px; }
-  .sub { margin: 0; max-width: 680px; font-size: 22px; line-height: 1.45; color: var(--ink-2); }
-  .by { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .tg { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: #fff; font-size: 13px; color: var(--ink); white-space: nowrap; }
+  .tg.dim { color: var(--ink-2); }
+  .tg i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .t { margin: 0; max-width: 1144px; font-weight: 500; font-size: clamp(48px, 6vw, 88px); line-height: .98; letter-spacing: -0.05em; }
+  .t .muted { color: var(--muted); }
+  .sub { margin: 0; max-width: 680px; font-size: 22px; line-height: 30px; color: var(--ink-2); }
+  .by { max-width: 1144px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
   .au { display: flex; align-items: center; gap: 12px; }
-  .au img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
+  .au img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
   .au > span { display: flex; flex-direction: column; gap: 2px; }
   .n { font-size: 15px; }
-  .r { font-size: 12px; color: var(--ink-2); }
-  .share { display: flex; gap: 8px; flex-wrap: wrap; }
-  .body { padding-top: 96px; }
-  .agrid { display: grid; grid-template-columns: 220px minmax(0, 700px) 1fr; gap: 64px; }
-  .refs { margin-top: 64px; display: flex; flex-direction: column; gap: 8px; }
+  .r { font-size: 13px; color: var(--muted); }
+  .share { display: flex; gap: 8px; }
+  .rb { min-width: 40px; height: 40px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: #fff; color: var(--ink); font-size: 13px; transition: transform .3s var(--ease); }
+  .rb:not(.cite) { width: 40px; padding: 0; }
+  .rb.cite { padding: 0 16px; }
+  .rb:hover { transform: translateY(-2px); }
+  .body { padding-top: 48px; }
+  /* Contents | post column 760 (text 640, cards 760) | notes column 220, which holds only references and
+     notes. Notes float out of the text into the third column; see src/styles/prose.css. */
+  .agrid { --gap: 48px; --note-w: 220px; display: grid; grid-template-columns: minmax(160px, 200px) 760px var(--note-w); column-gap: var(--gap); }
+  .prose { grid-column: 2; }
+  .side { grid-column: 3; }
+  .refs, .tags { clear: both; }
+  .refs { max-width: 760px; margin-top: 64px; display: flex; flex-direction: column; gap: 8px; }
   .refs .eyebrow { margin-bottom: 8px; }
   .refs :global(.pr) { padding: 24px; }
   .refs :global(.pr .tags) { flex-basis: 100%; justify-content: flex-start; }
   .pts { display: flex; flex-wrap: wrap; gap: 16px; }
   .tags { margin-top: 32px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .after { padding-top: 120px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 96px; }
-  .author { display: flex; flex-wrap: wrap; gap: 32px; align-items: center; padding: 32px; border-radius: 40px; background: #fff; }
-  .author img { width: 120px; height: 120px; border-radius: 28px; object-fit: cover; }
-  .ai { flex: 1 1 360px; display: flex; flex-direction: column; gap: 12px; }
-  .an { font-size: 28px; letter-spacing: -0.03em; }
-  .ad { font-size: 17px; line-height: 1.5; color: var(--ink-2); }
-  .al { display: flex; gap: 8px; flex-wrap: wrap; }
+  .after { padding-top: 96px; padding-bottom: 0; display: flex; flex-direction: column; gap: 96px; }
   .kr { margin: 0; font-size: clamp(40px, 5vw, 72px); line-height: 1; letter-spacing: -0.05em; font-weight: 500; }
   .sm14 { font-size: 14px; }
   .rel { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-  @media (max-width: 900px) {
-    .head { padding-top: 56px; gap: 24px; }
-    .sub { font-size: 19px; }
-    .body { padding-top: 56px; }
-    .agrid { display: block; }
+  @media (max-width: 1319px) {
+    .agrid { --gap: 32px; --note-w: 200px; grid-template-columns: 760px var(--note-w); justify-content: center; }
+    .prose { grid-column: 1; }
+    .side { grid-column: 2; }
+    .agrid > :global(.toc-m) { grid-column: 1; }
+  }
+  @media (max-width: 1079px) {
+    .agrid { display: block; --note-w: 0px; --gap: 0px; max-width: 760px; margin: 0 auto; }
     .side { display: none; }
-    .after { padding-top: 72px; gap: 72px; }
-    .author { padding: 24px; border-radius: 32px; gap: 20px; }
-    .author img { width: 88px; height: 88px; border-radius: 22px; }
+  }
+  @media (max-width: 900px) {
+    .head { padding-top: 48px; padding-bottom: 32px; gap: 24px; }
+    .t { font-size: 40px; line-height: 1.1; letter-spacing: -0.04em; }
+    .sub { font-size: 18px; line-height: 26px; }
+    .by { flex-direction: column; align-items: flex-start; }
+    .body { padding-top: 0; }
+    .after { padding-top: 72px; gap: 80px; }
     .rel { flex-direction: column; gap: 8px; }
     .rel :global(.v-small) { flex-basis: auto; }
   }

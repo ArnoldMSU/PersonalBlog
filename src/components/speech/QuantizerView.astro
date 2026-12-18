@@ -1,0 +1,205 @@
+---
+/**
+ * Interactive: what a b-bit quantizer does to 60 samples. Left: the staircase Q(u) with the
+ * current step Δ. Right: input x (solid), what the decoder gets x̂ (steps), and below the
+ * error x − x̂ with the band ±Δ/2 it must stay in. Three quantizers:
+ * The scale Δ (the step) is the only thing that differs:
+ *   fixed     one Δ for the whole signal, from its peak; sent once
+ *   adaptive  Δ = c_b·σ, σ the frame's RMS, sent every 20 ms with 5 bits
+ *   delta     closed loop: quantize x_n − x̂_{n−1}; Δ = max|x_n − x_{n−1}| / (2^(b−1) − ½),
+ *             the step of Proposition 1, sent every 20 ms with 5 bits
+ * Data: visuals.json → quant (make_visuals.py). Steps per bit match GAUSS_STEP in stages.py.
+ */
+interface Props { data: unknown; caption?: string }
+const { data, caption } = Astro.props;
+---
+<figure class="rv qv" data-qv={JSON.stringify(data)}>
+  <div class="card panel dots white">
+    <div class="ctl">
+      <div class="grp" role="group" aria-label="Signal">
+        <span class="mono k">signal</span>
+        <button type="button" class="chip on" data-sig="low">low band</button>
+        <button type="button" class="chip" data-sig="high">top band</button>
+      </div>
+      <div class="grp" role="group" aria-label="Quantizer">
+        <span class="mono k">scale</span>
+        <button type="button" class="chip" data-mode="fixed">fixed</button>
+        <button type="button" class="chip on" data-mode="adaptive">adaptive</button>
+        <button type="button" class="chip" data-mode="delta">delta loop</button>
+      </div>
+      <div class="grp" role="group" aria-label="Bits per sample">
+        <span class="mono k">bits</span>
+        <button type="button" class="chip" data-bits="2">2</button>
+        <button type="button" class="chip on" data-bits="3">3</button>
+        <button type="button" class="chip" data-bits="4">4</button>
+      </div>
+    </div>
+    <div class="plot" data-qplot role="img" aria-label="Quantizer staircase, signal and its quantized version, and the error"></div>
+    <ul class="legend mono" aria-hidden="true">
+      <li><i class="ln solid"></i>input x</li>
+      <li><i class="ln step"></i>decoded x̂, held for one sample</li>
+      <li><i class="ln band"></i>±Δ/2</li>
+    </ul>
+    <div class="nums">
+      <div><span class="mono k">scale Δ (× RMS)</span><span class="v" data-dv>–</span></div>
+      <div><span class="mono k">scale costs</span><span class="v" data-cv>–</span></div>
+      <div><span class="mono k">levels used</span><span class="v" data-lv>–</span></div>
+      <div><span class="mono k">SNR</span><span class="v" data-sv>–</span></div>
+    </div>
+    <p class="mono sf" data-sf></p>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, text, canvas, path, poly, mount, INK, LINE, SANS, SOFT, ACCENT, W_MAIN, W_SOFT } from './svg';
+
+  const GAUSS_STEP: Record<number, number> = { 1: 1.596, 2: 0.996, 3: 0.586, 4: 0.335, 5: 0.188 };
+  const rms = (v: number[]) => Math.sqrt(v.reduce((s, u) => s + u * u, 0) / v.length) || 1e-9;
+
+  /** b-bit midrise quantizer with step Δ: levels (k + ½)Δ, k = −2^(b−1) … 2^(b−1) − 1. */
+  function midrise(u: number, bits: number, delta: number) {
+    const top = 2 ** (bits - 1);
+    return delta * (Math.min(top - 1, Math.max(-top, Math.floor(u / delta))) + 0.5);
+  }
+
+  function code(x: number[], bits: number, mode: string, fullScale: number) {
+    const out: number[] = [];
+    const used = new Set<string>();  // quantizer outputs actually used
+    let delta: number;
+    if (mode === 'delta') {
+      // the decoder's last value from the previous frame is taken as exact here
+      const step = Math.max(...x.slice(1).map((u, i) => Math.abs(u - x[i])));
+      delta = step / (2 ** (bits - 1) - 0.5);
+      let prev = x[0];
+      for (const u of x) {
+        const d = midrise(u - prev, bits, delta);
+        used.add(d.toFixed(9));
+        prev += d;
+        out.push(prev);
+      }
+    } else {
+      delta = mode === 'fixed' ? (2 * fullScale) / 2 ** bits : GAUSS_STEP[bits] * rms(x);
+      for (const u of x) {
+        const q = midrise(u, bits, delta);
+        used.add(q.toFixed(9));
+        out.push(q);
+      }
+    }
+    return { out, delta, used: used.size };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-qv]').forEach((fig) => {
+    const data = JSON.parse(fig.dataset.qv!) as Record<string, number[]>;
+    const fullScale = Math.max(...data.low.map(Math.abs), ...data.high.map(Math.abs));
+    const host = fig.querySelector<HTMLElement>('[data-qplot]')!;
+    const st = { sig: 'low', mode: 'adaptive', bits: 3 };
+    const out = (k: string) => fig.querySelector<HTMLElement>(`[data-${k}]`)!;
+
+    function draw() {
+      const x = data[st.sig].slice(0, 36);
+      const { out: xh, delta, used } = code(x, st.bits, st.mode, fullScale);
+      const err = x.map((u, i) => u - xh[i]);
+      const w0 = Math.max(240, host.clientWidth), phone = w0 < 520;
+      const side = phone ? 0 : 150, gap = phone ? 0 : 28;
+      const sigH = phone ? 170 : 180, errH = 70;
+      const { svg, w } = canvas(host, sigH + errH + 30, '');
+      const ys = Math.max(...x.map(Math.abs), ...xh.map(Math.abs)) * 1.08;
+
+      // staircase Q(u) on [−ys, ys]² (desktop only; phones see the levels on the signal)
+      if (!phone) {
+        const S = (u: number) => (u / ys + 1) * (side / 2);
+        const oy = 10, Sy = (u: number) => oy + side - S(u);
+        el('rect', { x: 0, y: oy, width: side, height: side, fill: '#fff', stroke: LINE }, svg);
+        el('line', { x1: 0, x2: side, y1: Sy(0), y2: Sy(0), stroke: LINE }, svg);
+        el('line', { x1: S(0), x2: S(0), y1: oy, y2: oy + side, stroke: LINE }, svg);
+        el('line', { x1: 0, x2: side, y1: oy + side, y2: oy, stroke: SOFT, 'stroke-width': W_SOFT, 'stroke-dasharray': '3 4' }, svg);
+        if (st.mode === 'delta') {
+          text(svg, side / 2, oy + side + 18, 'Q applied to xₙ − x̂ₙ₋₁', { 'text-anchor': 'middle' });
+        } else {
+          text(svg, side / 2, oy + side + 18, 'staircase Q(u)', { 'text-anchor': 'middle' });
+        }
+        const N = 300, us = Array.from({ length: N + 1 }, (_, i) => -ys + (2 * ys * i) / N);
+        el('path', { d: poly(us.map(S), us.map((u) => Sy(midrise(u, st.bits, delta)))), fill: 'none', stroke: INK, 'stroke-width': W_MAIN }, svg);
+      }
+
+      // signal and its decoded version
+      const x0 = side + gap, x1 = w - 4, n = x.length;
+      const T = (i: number) => x0 + (i / n) * (x1 - x0);
+      const mid = 10 + sigH / 2 - 6, amp = sigH / 2 - 14;
+      const Y = (u: number) => mid - (u / ys) * amp;
+      if (st.mode !== 'delta') {
+        const top = 2 ** (st.bits - 1);
+        const g = el('g', { stroke: LINE, 'stroke-dasharray': '2 4' }, svg);
+        for (let k = -top; k < top; k++) {
+          const y = Y((k + 0.5) * delta);
+          if (y > 2 && y < sigH) el('line', { x1: x0, x2: x1, y1: y, y2: y }, g);
+        }
+      }
+      // decoded value: a bar over each sample's cell; input: line with a dot per sample
+      let bars = '';
+      xh.forEach((v, i) => { bars += `M${(T(i) + 1).toFixed(1)} ${Y(v).toFixed(1)}H${(T(i + 1) - 1).toFixed(1)}`; });
+      el('path', { d: bars, fill: 'none', stroke: ACCENT, 'stroke-width': 3.5 }, svg);
+      el('path', { d: path(x.map((_, i) => T(i + 0.5)), x.map(Y)), fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round' }, svg);
+      const dg = el('g', { fill: INK }, svg);
+      x.forEach((v, i) => el('circle', { cx: T(i + 0.5), cy: Y(v), r: 2.2 }, dg));
+
+      // error with the ±Δ/2 band
+      const em = sigH + 10 + errH / 2, ea = errH / 2 - 4;
+      const emax = Math.max(delta, ...err.map(Math.abs)) * 1.05;
+      const E = (u: number) => em - (u / emax) * ea;
+      el('rect', { x: x0, y: E(delta / 2), width: x1 - x0, height: E(-delta / 2) - E(delta / 2), fill: INK, 'fill-opacity': 0.07 }, svg);
+      el('line', { x1: x0, x2: x1, y1: em, y2: em, stroke: LINE }, svg);
+      const g = el('g', { stroke: INK, 'stroke-width': W_MAIN }, svg);
+      err.forEach((u, i) => el('line', { x1: T(i + 0.5), x2: T(i + 0.5), y1: em, y2: E(u) }, g));
+      text(svg, x0, sigH + 4, 'error x − x̂', { fill: INK, 'font-family': SANS, 'font-size': 12 });
+
+      const sig = rms(x), noise = rms(err);
+      out('dv').textContent = `${delta.toFixed(3)} (${(delta / sig).toFixed(2)})`;
+      out('cv').textContent = st.mode === 'fixed' ? '≈ 0' : '0.25 kbps';
+      const c = GAUSS_STEP[st.bits].toFixed(3), h = (2 ** (st.bits - 1) - 0.5).toFixed(1);
+      out('sf').textContent = {
+        fixed: `Δ = 2·peak / 2^b, one value for the whole signal (both bands), sent once.`,
+        adaptive: `Δ = ${c}·σ, σ = RMS of the band in this 20 ms frame, sent with 5 bits: 5 × 50 = 250 bit/s per band.`,
+        delta: `Δ = max|xₙ − xₙ₋₁| / ${h}, the largest step in the frame (Proposition 1), sent with 5 bits every 20 ms.`,
+      }[st.mode]!;
+      out('lv').textContent = `${used} of ${2 ** st.bits}`;
+      out('sv').textContent = `${(20 * Math.log10(sig / noise)).toFixed(1)} dB`;
+    }
+
+    const redraw = mount(host, draw);
+    fig.querySelectorAll<HTMLButtonElement>('.chip').forEach((b) => b.addEventListener('click', () => {
+      const [k, v] = Object.entries(b.dataset)[0];
+      (st as Record<string, string | number>)[k] = k === 'bits' ? Number(v) : v!;
+      b.parentElement!.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
+      redraw();
+    }));
+  });
+</script>
+<style>
+  .qv { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .ctl { display: flex; gap: 12px 20px; flex-wrap: wrap; }
+  .grp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .k { font-size: 12px; color: var(--ink-2); }
+  .chip { all: unset; cursor: pointer; font: 400 13px var(--mono); padding: 8px 14px; border-radius: 999px; background: var(--chip); }
+  .chip.on { background: var(--ink); color: #fff; }
+  .plot { width: 100%; }
+  .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .qv .legend li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font: 400 12px var(--mono); color: var(--ink-2); }
+  .qv .legend li::before { content: none; }
+  .ln { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ink); }
+  .ln.step { border-top: 3.5px solid var(--accent); }
+  .ln.band { height: 10px; border: 0; background: rgba(29, 29, 31, .1); }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .sf { margin: 0; font-size: 12px; color: var(--ink-2); line-height: 1.5; }
+  .nums div { display: flex; flex-direction: column; gap: 4px; }
+  .v { font: 400 20px var(--mono); color: var(--ink); }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) {
+    .card { padding: 16px; }
+    .chip { padding: 7px 11px; font-size: 12px; }
+    .nums { grid-template-columns: 1fr; }
+    .nums div { flex-direction: row; justify-content: space-between; align-items: baseline; }
+    .v { font-size: 16px; }
+  }
+</style>

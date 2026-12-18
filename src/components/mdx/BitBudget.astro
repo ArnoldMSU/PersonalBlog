@@ -1,0 +1,53 @@
+---
+/**
+ * Where the bits of one frame go: capsule bars on a track, the biggest one in orange.
+ *   <BitBudget title="Bit budget" sub="one 22.5 ms frame" total="54 bits = 2,403 bps"
+ *     items={[{ label: 'Vocal tract k', bits: 41, bps: '1,824 bps' }, { label: 'Pitch F₀', bits: 7, bps: '311 bps' }, { label: 'Sync', bits: 1, bps: '44 bps', tone: 'soft' }]} />
+ */
+interface Item { label: string; bits: number; bps?: string; tone?: 'accent' | 'ink' | 'soft' }
+interface Props { title: string; sub?: string; total?: string; items: Item[]; caption?: string }
+const { title, sub, total, items, caption } = Astro.props;
+const max = Math.max(...items.map((i) => i.bits));
+---
+<figure class="rv bb acard">
+  <div class="hd">
+    <span class="t">{title}{sub && <span class="s"> · {sub}</span>}</span>
+    {total && <span class="tot">{total}</span>}
+  </div>
+  <div class="bars">
+    {items.map((it) => {
+      const tone = it.tone ?? (it.bits === max ? 'accent' : 'ink');
+      const h = Math.max(12, (it.bits / max) * 100);
+      return (
+        <div class="col">
+          <div class="track">
+            {tone === 'accent'
+              ? <div class:list={['bar', tone]} style={`height:${h}%`}><span class="v in">{it.bits}</span></div>
+              : <><span class="v" style={`bottom:calc(${h}% + 8px)`}>{it.bits}</span><div class:list={['bar', tone]} style={`height:${h}%`}></div></>}
+          </div>
+          <span class="lb">{it.label}</span>
+          {it.bps && <span class="bps">{it.bps}</span>}
+        </div>
+      );
+    })}
+  </div>
+  {caption && <figcaption class="cap">{caption}</figcaption>}
+</figure>
+<style>
+  .bb { padding: 24px; }
+  .hd { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 16px; }
+  .t, .tot { font-size: 20px; letter-spacing: -0.01em; color: var(--ink); }
+  .s { color: var(--muted); }
+  .bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
+  .col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+  .track { position: relative; width: 100%; height: 200px; border-radius: 24px; background: #f2f2f4; display: flex; align-items: flex-end; margin-bottom: 12px; }
+  .bar { width: 100%; border-radius: 24px; min-height: 24px; }
+  .bar.accent { background: var(--accent); }
+  .bar.ink { background: var(--ink); }
+  .bar.soft { background: #c7c7cc; }
+  .v { position: absolute; left: 0; right: 0; text-align: center; font-size: 15px; color: var(--ink); }
+  .v.in { position: static; display: block; padding-top: 12px; color: #fff; }
+  .lb { font-size: 14px; color: var(--ink); text-align: center; }
+  .bps { font-size: 13px; color: var(--muted); }
+  @media (max-width: 900px) { .bb { padding: 20px 12px; } .hd { flex-direction: column; } .t, .tot { font-size: 18px; } .bars { gap: 8px; } .track { height: 180px; border-radius: 20px; } .bar { border-radius: 20px; } .lb { font-size: 13px; } .bps { font-size: 12px; } }
+</style>

@@ -1,0 +1,75 @@
+{
+ "rows": [
+  {
+   "codec": "μ-law PCM",
+   "family": "waveform",
+   "kbps": 128,
+   "pesq": 3.7,
+   "stoi": 0.997
+  },
+  {
+   "codec": "ADPCM (IMA)",
+   "family": "waveform",
+   "kbps": 64,
+   "pesq": 3.29,
+   "stoi": 0.986
+  },
+  {
+   "codec": "Wavelet + adaptive quantizer",
+   "family": "waveform",
+   "kbps": 48,
+   "pesq": 3.5,
+   "stoi": 0.989
+  },
+  {
+   "codec": "MDCT transform coder",
+   "family": "transform",
+   "kbps": 32,
+   "pesq": 3.6,
+   "stoi": 0.986
+  },
+  {
+   "codec": "MDCT-domain LPC",
+   "family": "transform",
+   "kbps": 32,
+   "pesq": 3.76,
+   "stoi": 0.983
+  }
+ ],
+ "audio": [
+  {
+   "label": "Original, 16 kHz",
+   "src": "/audio/speech-compression/wb-orig.wav"
+  },
+  {
+   "label": "Same clip at 8 kHz",
+   "meta": "telephone band",
+   "src": "/audio/speech-compression/wb-nb.wav"
+  },
+  {
+   "label": "μ-law PCM",
+   "meta": "128 kbps",
+   "src": "/audio/speech-compression/wb-mulaw.wav"
+  },
+  {
+   "label": "ADPCM (IMA)",
+   "meta": "64 kbps",
+   "src": "/audio/speech-compression/wb-adpcm.wav"
+  },
+  {
+   "label": "Wavelet + adaptive quantizer",
+   "meta": "48 kbps",
+   "src": "/audio/speech-compression/wb-wavelet.wav"
+  },
+  {
+   "label": "MDCT transform coder",
+   "meta": "32 kbps",
+   "src": "/audio/speech-compression/wb-mdct.wav"
+  },
+  {
+   "label": "MDCT-domain LPC",
+   "meta": "32 kbps",
+   "src": "/audio/speech-compression/wb-dctlpc.wav"
+  }
+ ]
+}

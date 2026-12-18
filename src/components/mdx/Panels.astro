@@ -1,0 +1,12 @@
+---
+/**
+ * Several <Panel>s side by side, with optional operators between them; stacked on phones.
+ *   <Figure caption="…"><Panels><Panel label="Source">…</Panel><Panel op="×" label="Filter" accent>…</Panel><Panel op="=" label="Speech">…</Panel></Panels></Figure>
+ * Columns shrink (min-width 0): a panel never pushes the card wider than the text column.
+ */
+---
+<div class="panels"><slot /></div>
+<style>
+  .panels { display: flex; align-items: stretch; gap: 16px; min-width: 0; }
+  @media (max-width: 700px) { .panels { flex-direction: column; gap: 8px; } .panels :global(.op) { align-self: center; } }
+</style>

@@ -1,0 +1,103 @@
+---
+/**
+ * One 32 ms frame of speech, three ways: waveform, Fourier spectrum with the LPC envelope,
+ * and DCT coefficients. Tabs switch between a male vowel, a female vowel and an /s/.
+ * Drawn as SVG at the box's real size. Data: make_assets.py -> data/frames.json
+ */
+interface View { label: string; kind: string; f0: number | null; wave: number[]; freqs: number[]; spec: number[]; env: number[]; dct: number[] }
+interface Props { data: { rate: number; n: number; views: View[] }; caption?: string }
+const { data, caption } = Astro.props;
+---
+<figure class="rv fv" data-fv={JSON.stringify(data)}>
+  <div class="tabs" role="tablist">
+    {data.views.map((v, i) => <button type="button" role="tab" class:list={['tab', 'mono', { on: i === 0 }]} data-i={i} aria-selected={i === 0 ? 'true' : 'false'}>{v.label}</button>)}
+  </div>
+  {data.views.map((v, i) => (
+    <div class:list={['pane', { on: i === 0 }]} data-i={i}>
+      <div class="card dots white">
+        <p class="mono h">Waveform · 32 ms{v.f0 ? ` · repeats every ${(1000 / v.f0).toFixed(1)} ms → F₀ ≈ ${v.f0} Hz` : ' · no repetition: noise'}</p>
+        <div class="plot" data-kind="wave" data-v={i} role="img" aria-label={`Waveform of a ${v.label}`} />
+      </div>
+      <div class="card dots white">
+        <p class="mono h">Fourier spectrum (grey) and LPC envelope (orange){v.f0 ? ' · dotted lines are harmonics k·F₀' : ''}</p>
+        <div class="plot" data-kind="spec" data-v={i} role="img" aria-label={`Spectrum of a ${v.label}`} />
+      </div>
+      <div class="card dots white">
+        <p class="mono h">DCT coefficients · energy sits in a few of them</p>
+        <div class="plot" data-kind="dct" data-v={i} role="img" aria-label={`DCT coefficients of a ${v.label}`} />
+      </div>
+    </div>
+  ))}
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, axis, canvas, path, mount, INK, LINE, SOFT, ACCENT, W_MAIN, W_SOFT, W_ACCENT } from './svg';
+
+  interface View { label: string; f0: number | null; wave: number[]; freqs: number[]; spec: number[]; envFreqs: number[]; env: number[]; dct: number[] }
+
+  function draw(host: HTMLElement, v: View, rate: number) {
+    const w0 = Math.max(240, host.clientWidth), phone = w0 < 520;
+    const { svg, w, h } = canvas(host, phone ? 150 : 180);
+    const l = 40, r = 6, t = 8, b = 26, iw = w - l - r, ih = h - t - b;
+    const kind = host.dataset.kind;
+    const ax = (y: number) => el('line', { x1: l, x2: w - r, y1: y, y2: y, stroke: LINE }, svg);
+    if (kind === 'wave') {
+      const Y = (u: number) => t + ih / 2 - (u / 1.05) * (ih / 2);
+      ax(t + ih / 2);
+      axis(svg, l, h - 6, '0');
+      axis(svg, w - r, h - 6, '32 ms', { 'text-anchor': 'end' });
+      el('path', { d: path(v.wave.map((_, i) => l + (i / (v.wave.length - 1)) * iw), v.wave.map(Y)), fill: 'none', stroke: INK, 'stroke-width': W_MAIN, 'stroke-linejoin': 'round' }, svg);
+    } else if (kind === 'spec') {
+      const fmax = rate / 2, top = Math.max(...v.spec, ...v.env) + 3, bot = top - 70;
+      const X = (f: number) => l + (f / fmax) * iw;
+      const Y = (d: number) => t + ((top - Math.max(bot, Math.min(top, d))) / (top - bot)) * ih;
+      if (v.f0) {
+        const g = el('g', { stroke: LINE, 'stroke-dasharray': '3 4' }, svg);
+        for (let f = v.f0; f < fmax; f += v.f0) el('line', { x1: X(f), x2: X(f), y1: t, y2: t + ih }, g);
+      }
+      ax(t + ih);
+      axis(svg, X(0), h - 6, '0');
+      axis(svg, X(fmax), h - 6, `${fmax / 1000} kHz`, { 'text-anchor': 'end' });
+      axis(svg, l - 6, t + 9, '0 dB', { 'text-anchor': 'end' });
+      axis(svg, l - 6, t + ih, '−70', { 'text-anchor': 'end' });
+      const xs = v.freqs.map(X);
+      el('path', { d: path(xs, v.spec.map(Y)), fill: 'none', stroke: SOFT, 'stroke-width': W_SOFT }, svg);
+      el('path', { d: path(v.envFreqs.map(X), v.env.map(Y)), fill: 'none', stroke: ACCENT, 'stroke-width': W_ACCENT, 'stroke-linejoin': 'round' }, svg);
+    } else {
+      const dmax = Math.max(...v.dct.map(Math.abs)), n = v.dct.length, mid = t + ih / 2;
+      ax(mid);
+      const g = el('g', { stroke: INK, 'stroke-width': phone ? 1 : 1.2 }, svg);
+      v.dct.forEach((c, i) => {
+        const x = l + (i / n) * iw;
+        el('line', { x1: x, x2: x, y1: mid, y2: mid - (c / dmax) * (ih / 2) }, g);
+      });
+      axis(svg, l, h - 6, 'k = 0');
+      axis(svg, w - r, h - 6, `${rate / 2000} kHz`, { 'text-anchor': 'end' });
+    }
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-fv]').forEach((fig) => {
+    const data = JSON.parse(fig.dataset.fv!) as { rate: number; views: View[] };
+    fig.querySelectorAll<HTMLElement>('.plot').forEach((host) => {
+      const v = data.views[Number(host.dataset.v)];
+      mount(host, () => { if (host.clientWidth) draw(host, v, data.rate); });
+    });
+    fig.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => b.addEventListener('click', () => {
+      fig.querySelectorAll('.tab').forEach((t) => { t.classList.toggle('on', t === b); t.setAttribute('aria-selected', String(t === b)); });
+      fig.querySelectorAll<HTMLElement>('.pane').forEach((p) => p.classList.toggle('on', p.dataset.i === b.dataset.i));
+    }));
+  });
+</script>
+<style>
+  .fv { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab { all: unset; cursor: pointer; font-size: 12px; padding: 8px 14px; border-radius: 999px; background: var(--chip); color: var(--ink); }
+  .tab.on { background: var(--ink); color: #fff; }
+  .pane { display: none; grid-template-columns: 1fr; gap: 12px; }
+  .pane.on { display: grid; }
+  .card { border-radius: 24px; padding: 16px 16px 10px; }
+  .h { margin: 0 0 8px; font-size: 12px; color: var(--ink); line-height: 1.4; }
+  .plot { width: 100%; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) { .card { padding: 14px 12px 8px; } }
+</style>

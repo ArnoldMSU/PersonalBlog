@@ -1,0 +1,237 @@
+---
+title: How a write-up
+titleMuted: is put together
+subtitle: The standard layout for every long post on this site, shown on a real example. Notes and references sit in the right margin, symbols are explained next to the formulas, and proofs fold away.
+excerpt: The template every write-up follows, with each building block shown once.
+category: research
+date: 2026-12-16
+unlisted: true
+coverVisual: wind
+coverCaption: Fig. 1 — The cover. Every write-up has one, in the site's style; it is also the link preview.
+tags: [Template]
+series:
+  name: Write-up template
+  part: 1
+  parts:
+    - title: How a write-up is put together
+    - title: A second part (example)
+---
+
+import SourceFilter from '../../../components/write-up-template/SourceFilter.astro';
+import original from './audio/original.wav';
+import abs from './audio/abs-4k9.wav';
+import spec from './spectrograms.png';
+import Spectrogram from '../../../components/write-up-template/Spectrogram.astro';
+import { xs, loss, blurred, argmin } from './blur';
+import { voiceFrame, sourceFilter } from './voice';
+export const V = { male: voiceFrame('male'), female: voiceFrame('female'), hiss: voiceFrame('hiss') };
+export const SF = sourceFilter();
+export const b1 = blurred(0.15), b2 = blurred(0.5), b3 = blurred(1.2);
+
+<p class="lead">Gradient descent follows the normals of the loss surface. Momentum follows the normals of a different surface, and if we solve for it, it turns out to be a blurred copy of the loss.</p>
+
+<Overview
+  learn={['Why gradient arrows are the normals of the loss surface', 'How to rebuild a surface from an optimizer\'s steps alone']}
+  build={['A small solver that recovers the surface momentum descends, from logged steps']}
+  fresh={['Heavy-ball momentum descends the loss blurred along its path: proved here (Proposition 1), not only observed', 'This connects momentum to smoothing methods that were studied separately']}
+  materials={[
+    { kind: 'demo', label: 'Call demo', href: '/call/', note: 'Example of a live demo: talk through each codec' },
+    { kind: 'code', label: 'Code for this post', href: 'code/why-neural-networks-should-be-continuous/', note: 'Runs on a laptop CPU' },
+  ]}
+/>
+
+The lead paragraph says what the post shows in two or three sentences. The overview card under it says what the reader will learn, what we build and what is new compared with the literature, and its last row lists the materials: live demos first (in orange), then code, data and papers. After that the post is ordinary prose: paragraphs that each make one point, with bullet lists only where the content really is a list.
+
+## Arrows are normals
+
+<Gist>
+- Gradient descent follows the arrows $-\nabla L$.
+- Those arrows are the normals of the graph $z = L(x)$, dropped onto the floor.
+- So any optimizer's average step defines a surface: the one its arrows are normal to.
+</Gist>
+
+<Aside label="Reading this layout">Short asides like this one live in the margin. On a phone they appear inline as small cards.</Aside>
+
+Gradient descent is the Euler discretization of gradient flow. The graph $z = L(x)$ has normal $n \propto (-\nabla L, 1)$, and dropping that normal onto the floor gives $-\nabla L$, the direction of the flow. Any optimizer gives a field of arrows in the same way, the average step at each point, and the question of this post is which surface those arrows are the normals of.[^ni]
+
+<Where items={{ 'h': 'step size', 'L': 'loss, $\\mathbb{R}^d \\to \\mathbb{R}$', '\\nabla L': 'its gradient' }} />
+
+$$
+\dot x = -\nabla L(x), \qquad x_{k+1} = x_k - h\,\nabla L(x_k).
+$$
+
+A notation card sits next to each important formula and lists only the symbols that formula introduces. Inline references use Markdown footnotes, which become numbered notes beside the line that cites them.[^igr] The full list is repeated at the end of the post for printing and RSS readers.
+
+## Momentum is a moving blur
+
+<Gist>
+- Momentum's velocity is a weighted average of past gradients.
+- An average of gradients along the path is the gradient of a blurred loss.
+- So momentum descends a blurred copy of $L$, and the blur shrinks as the ball slows down.
+</Gist>
+
+Heavy-ball momentum keeps a running sum of past gradients. Unrolled, the velocity is an exact weighted average of the gradients along the path, which already suggests a blur.[^ghosh]
+
+<Formula tex="(1-\beta)\,v_{k+1} = \sum_{j\ge 0} (1-\beta)\beta^{j}\,\nabla L(x_{k-j})" caption="Velocity as an average of past gradients" where={{ '\\beta': 'momentum coefficient, e.g. 0.9', 'v_k': 'velocity after $k$ steps', 'x_{k-j}': 'position $j$ steps ago' }} />
+
+<Theorem title="Momentum descends a blurred loss">
+
+If the last steps lie on a line, $x_{k-j} = x_k - j s\,u$ with $\lVert u\rVert = 1$, then $(1-\beta)\,v_{k+1} = \nabla L_\kappa(x_k)$, where $L_\kappa(x) = \sum_{j\ge0}(1-\beta)\beta^{j}\,L(x - j s\,u)$.
+
+</Theorem>
+<Proof>
+
+The gradient of a weighted sum of shifted copies of $L$ is the weighted sum of the shifted gradients, and $\nabla L(x - jsu) = \nabla L(x_{k-j})$ by the assumption on the path.
+
+</Proof>
+
+Results are stated in a card and numbered automatically. The proof follows right under it, folded, so the main line of the argument reads straight through and a reader who wants the details opens it. Short proofs can be shown open with `<Proof open>`.
+
+<Figure src={spec} alt="Spectrograms of the original clip and the coded versions" caption="Margin figure: small pictures that support a sentence go here." size="margin" />
+
+In the continuum limit $L_\kappa$ is $L$ convolved with a one-sided exponential kernel whose length is the distance travelled during the memory time, $\ell = s/(-\ln\beta) \approx s/(1-\beta)$. Ripples shorter than $\ell$ are smoothed away, and a bowl's minimum appears $\ell$ ahead of the ball, which is overshoot seen as geometry.
+
+<Figure caption="Fig. 2 — Figures, plots, formulas and code are cards across the whole column. Margin notes never sit beside a card." plain>
+  <Visual kind="hopf" height={420} />
+</Figure>
+
+Plots are vector figures drawn in the page. Text stays at its real size on every screen and labels are placed so they never overlap each other or the curves:
+
+<Plot
+  caption="Fig. 3 — Blur keeps what is wide, not what is deep. With enough blur only the wide well is left, although the narrow hole is the global minimum."
+  legend={[{ label: 'loss', style: 'solid' }, { label: 'blurred, ℓ = 0.15, 0.5', style: 'dashed' }, { label: 'blurred, ℓ = 1.2', accent: true }]}
+  spec={{
+    x: [-5, 3], y: [-0.25, 1.0], aspect: 2.1, aspectPhone: 0.8, ref: { y: 0 },
+    xAxis: { ends: ['x = −5', '3'] },
+    series: [
+      { x: xs, y: loss },
+      { x: xs, y: b1, style: 'dashed', opacity: 0.8 },
+      { x: xs, y: b2, style: 'dashed', opacity: 0.55 },
+      { x: xs, y: b3, accent: true },
+    ],
+    points: [...[...argmin(loss), ...argmin(b1), ...argmin(b2)].map((p) => ({ ...p, r: 3.5 })), ...argmin(b3).map((p) => ({ ...p, r: 4, accent: true }))],
+    labels: [
+      { x: -2, y: 0, text: 'wide, shallow well', sub: 'survives every blur', prefer: 'below' },
+      { x: 2, y: Math.min(...loss), text: 'narrow, deep hole', sub: 'global min, blurred away', prefer: 'below' },
+      { x: 2, y: argmin(b1).at(-1).y, text: 'ℓ = 0.15', kind: 'tag', prefer: 'right', phone: false },
+    ],
+    ariaLabel: 'A loss with a wide shallow well and a narrow deep hole; as the blur grows the hole disappears and the wide well stays.',
+  }}
+/>
+
+<KeyIdea>As the ball slows down the blur length goes to zero, so the surface momentum follows sharpens back into the loss itself.</KeyIdea>
+
+## Results and figures from the design kit
+
+<Gist>
+- Results go in a scoreboard card that every part of a series extends.
+- Every figure is a white card with labelled panels and a mono caption inside it.
+- The orange accent marks only the point of each figure and the row this post is about.
+</Gist>
+
+A results table is a `<Scoreboard>`. The row the post is about is orange with a chip, numbers are tabular and right-aligned, and on a phone the headers shorten.
+
+<Scoreboard
+  columns={['Codec', 'kbps', 'segSNR, dB', 'LSD, dB ↓']}
+  short={['Codec', 'kbps', 'segSNR', 'LSD ↓']}
+  rows={[
+    ['PCM, 8 bit', '64', '26.2', '7.1'],
+    ['μ-law, 8 bit (G.711)', '64', '34.9', '2.7'],
+    ['PCM, 4 bit', '32', '3.2', '22.0'],
+    ['LPC vocoder, unquantized', '—', '−3.9', '8.4'],
+    ['LPC vocoder, 2.4 kbps', '2.4', '−4.7', '8.7'],
+  ]}
+  highlight={4}
+  captionPhone="segSNR and LSD in dB."
+  caption="Example data from the speech series: the same 9 FLEURS clips in 5 languages, 8 kHz."
+/>
+
+A few parallel ideas sit side by side in `<Tiles>`; the one this post is about gets the orange badge.
+
+<Tiles>
+  <Tile badge="64 kbps" title="Waveform">Send the samples, rounded. Telephone μ-law is one.</Tile>
+  <Tile badge="Part 2" tone="grey" title="Transform">Send frequencies. Most are near zero, so they are cheap.</Tile>
+  <Tile badge="2.4 kbps · this post" tone="accent" title="Parametric">Send a description of the speaker: pitch and mouth shape.</Tile>
+</Tiles>
+
+One figure shown for several inputs is a `<Tabs>` card. Each tab stacks labelled `<Panel>`s of bare plots: the waveform with its period measured in orange, the spectrum in grey under its envelope in orange (hover to read values), and the DCT coefficients with the largest in orange.
+
+<Tabs
+  labels={['Vowel, male', 'Vowel, female', '/s/ hiss']}
+  meta={['F₀ ≈ 138 Hz · period 7.2 ms', 'F₀ ≈ 220 Hz · period 4.5 ms', 'no period: noise']}
+  caption="Fig. 4 — One 32 ms frame as a waveform, a Fourier spectrum with its envelope, and DCT coefficients. Synthetic signals."
+>
+  {['male', 'female', 'hiss'].map((k) => {
+    const v = V[k];
+    return (
+      <div>
+        <Panel label="Waveform · 32 ms">
+          <Plot bare height={170} spec={{ x: [0, 32], y: [-1.15, 1.25], padLeft: 44, padRight: 12, ref: { y: 0 }, xAxis: { ends: ['0 ms', '32 ms'] }, series: [{ x: v.t, y: v.x }], spans: v.period ? [{ x1: 16, x2: 16 + v.period, y: 1.18, text: `T₀ = ${v.period.toFixed(1)} ms` }] : [], ariaLabel: 'Waveform of the frame' }} />
+        </Panel>
+        <Panel label="Spectrum — Fourier · LPC envelope · hover to read">
+          <Plot bare height={220} heightPhone={260} spec={{ x: [0, 8], y: [-80, 4], yAxis: { ends: ['−80', '0 dB'] }, padRight: 12, ref: { y: -40 }, xAxis: { ends: ['0', '8 kHz'] }, series: [{ x: v.fkHz, y: v.spec, soft: true }, { x: v.fkHz, y: v.env, accent: true }], points: v.formantPts.map((p) => ({ ...p, accent: true })), labels: v.formantPts.map((p, i) => ({ ...p, text: `F${'₁₂₃'[i]}`, accent: true, prefer: 'above' })), readout: { series: 0, xUnit: 'kHz', yUnit: 'dB' }, ariaLabel: 'Spectrum and envelope' }} />
+        </Panel>
+        <Panel label="DCT coefficients · energy sits in a few of them">
+          <Plot bare height={140} spec={{ x: [0, 256], y: [-1.05, 1.05], padLeft: 44, padRight: 12, ref: { y: 0 }, xAxis: { ends: ['k = 0', '256'] }, bars: v.dct, barWidth: 2, ariaLabel: 'DCT coefficients' }} />
+        </Panel>
+      </div>
+    );
+  })}
+</Tabs>
+
+Panels joined by operators sit in a `<Panels>` row inside a `<Figure>`, with a formula panel (`<Formula bare>`) under them. On a phone they stack.
+
+<Figure caption="The source decides the pitch, the filter decides which vowel you hear.">
+  <Panels>
+    <Panel label="Source · glottal pulses">
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, bars: SF.src, barWidth: 4 }} />
+    </Panel>
+    <Panel op="×" label="Filter · vocal tract 1/A(z)" accent>
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, series: [{ x: SF.envX, y: SF.envY, accent: true }] }} />
+    </Panel>
+    <Panel op="=" label="Speech · source × filter">
+      <Plot bare height={130} spec={{ x: [0, 4], y: [0, 1.05], xAxis: { ends: ['0', '4 kHz'] }, bars: SF.out, barWidth: 4, series: [{ x: SF.envX, y: SF.envY, accent: true, style: 'dotted', width: 2 }] }} />
+    </Panel>
+  </Panels>
+  <Formula bare tex="S(z) = \frac{G}{A(z)}\,E(z), \qquad A(z) = 1 - \sum_{k=1}^{p} a_k z^{-k}" caption="Speech = gain × excitation through an all-pole vocal tract" />
+</Figure>
+
+A figure with sound gets a play button and a legend in its header (`<Figure audio legend>`).
+
+<Figure audio={original} legend={[{ label: 'formants F₁ F₂ F₃', accent: true }, { label: 'pitch F₀', style: 'line' }]} caption="Fig. 5 — A sentence. Stripes are harmonics, dots are formants, the line is pitch. Synthetic picture; the button plays a real clip.">
+  <Spectrogram />
+</Figure>
+
+Where the bits go is a `<BitBudget>`: capsule bars on a track, the largest in orange.
+
+<BitBudget title="Bit budget" sub="one 22.5 ms frame" total="54 bits = 2,403 bps" items={[
+  { label: 'Vocal tract k', bits: 41, bps: '1,824 bps' },
+  { label: 'Pitch F₀', bits: 7, bps: '311 bps' },
+  { label: 'Gain', bits: 5, bps: '222 bps' },
+  { label: 'Sync', bits: 1, bps: '44 bps', tone: 'soft' },
+]} />
+
+## Hearing the difference
+
+Audio comparisons go in one card, one row per clip. The original comes first, then each codec at the lowest bitrate where it still sounds good; the row this post is about is orange. Only one clip plays at a time.
+
+<Clips label="One sentence, 64 kbps down to 4.9 kbps">
+  <Audio src={original} label="Original, 8 kHz" note="the recording" meta="64 kbps" />
+  <Audio src={abs} label="Analysis-by-synthesis DCT" note="our codec, quantizer trained on LibriTTS-R" meta="4.9 kbps" accent />
+</Clips>
+
+## Code
+
+Code shown in a post is pulled from the repository, so the post and the repo never drift apart.
+
+<RepoCode path="code/why-neural-networks-should-be-continuous/resample.py" lines="22-33" title="resample.py" />
+
+## Limitations and next steps
+
+Every write-up ends with what the result does not cover and what comes next, in a paragraph or two. The kernel picture is exact only when the path is straight; on curved paths it is an approximation, and the next post measures how far off it gets.
+
+<NextPart label="Next · Part 2" title="A second part (example)">A series post ends with a card that leads to the next part.</NextPart>
+
+[^ni]: The same inverse problem appears in photometric stereo as *normal integration*: a camera measures surface normals and we recover the shape. See Quéau, Durou and Aujol, [Normal integration: a survey](https://arxiv.org/abs/1709.05940), 2018.
+[^igr]: Barrett and Dherin, [Implicit gradient regularization](https://arxiv.org/abs/2009.11162), ICLR 2021.
+[^ghosh]: Ghosh et al., [Implicit regularization in heavy-ball momentum accelerated SGD](https://arxiv.org/abs/2302.00849), ICLR 2023.
