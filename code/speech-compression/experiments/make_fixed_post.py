@@ -28,7 +28,7 @@ from make_assets import DATA, load, numpy
 from make_grid import KBPS, SETUPS, bins, post, pulses, score
 from make_wideband import NAMES
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parents[1]
 TRAIN = HERE / "data" / "train"
 FILTERS = HERE / "filters"
 CODERS = {"bins": bins, "pulses": pulses}

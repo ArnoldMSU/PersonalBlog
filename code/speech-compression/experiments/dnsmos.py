@@ -22,7 +22,7 @@ URL = (
     "https://raw.githubusercontent.com/microsoft/DNS-Challenge/master/"
     "DNSMOS/DNSMOS/sig_bak_ovr.onnx"
 )
-MODEL = Path(__file__).parent / "data" / "train" / "sig_bak_ovr.onnx"
+MODEL = Path(__file__).resolve().parents[1] / "data" / "train" / "sig_bak_ovr.onnx"
 RATE, SECONDS = 16000, 9.01
 POLY = {  # raw network output -> MOS, from the reference script (not personalized)
     "sig": (-0.08397278, 1.22083953, 0.0052439),

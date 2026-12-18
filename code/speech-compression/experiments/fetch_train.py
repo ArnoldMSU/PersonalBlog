@@ -16,7 +16,7 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
-OUT = pathlib.Path(__file__).parent / "data" / "train"
+OUT = pathlib.Path(__file__).resolve().parents[1] / "data" / "train"
 ROWS = (
     "https://datasets-server.huggingface.co/rows?dataset=mythicinfinity/libritts_r"
     "&config=clean&split=train.clean.100&offset={i}&length=1"

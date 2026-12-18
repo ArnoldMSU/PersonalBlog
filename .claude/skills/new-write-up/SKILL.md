@@ -10,7 +10,7 @@ A write-up is three things that share one slug (the URL is `/writing/<slug>/`):
 | What | Where |
 |---|---|
 | The post | `src/content/writing/<slug>/index.mdx`, with its images next to it |
-| The code it shows | `code/<slug>/` (copy `code/_template/`, see `code/README.md`) |
+| The code it shows | `code/<slug>/` (copy `.claude/skills/new-write-up/code-template/`, see `code/README.md`) |
 | Audio or large static assets | `public/audio/<slug>/`, `public/images/<slug>/` |
 
 ## 1. Start on a branch, as a draft

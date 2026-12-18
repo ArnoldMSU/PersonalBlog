@@ -26,7 +26,7 @@ from make_wideband import quality_wb
 
 from codecflow import DCTLPC, BlurDCT, Codec, LogUniform, SplitVQ
 
-BOOKS = pathlib.Path(__file__).parent / "codebooks"
+BOOKS = pathlib.Path(__file__).resolve().parents[1] / "codebooks"
 BANDS = 20
 SPLIT = (7, 7, 6)
 BITS = (10, 10, 10)

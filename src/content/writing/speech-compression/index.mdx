@@ -87,8 +87,8 @@ export const au = (f) => `/audio/speech-compression/${f}`;
     { kind: 'demo', label: 'Call demo', href: '/call/', note: 'Talk through each codec live, in the browser' },
     { kind: 'demo', label: 'Codec demo', href: '/codec/', note: 'Compress your own recording in the browser' },
     { kind: 'code', label: 'C library', href: 'code/speech-compression/mdctlpc/', note: 'Headers, .mlpc files, command line, WebAssembly' },
-    { kind: 'code', label: 'codecflow', href: 'code/codecflow/', note: 'The framework every coder is built with' },
-    { kind: 'code', label: 'Experiments', href: 'code/speech-compression/', note: 'Runnable coders, tables, figures and audio' },
+    { kind: 'code', label: 'codecflow', href: 'code/speech-compression/codecflow/', note: 'The framework every coder is built with' },
+    { kind: 'code', label: 'All code', href: 'code/speech-compression/', note: 'Examples, experiments, codebooks: every number of the post' },
   ]}
 />
 
@@ -446,7 +446,7 @@ $$
 
 The first factor attenuates the valleys between formants, and the comb filter attenuates the gaps between harmonics. The gain is then reset so that each frame keeps its energy. AMR also corrects the spectral tilt; this lowered PESQ in our coder, so we omit it.
 
-<RepoCode path="code/codecflow/codecflow/post.py" region="postfilter" title="The post-filter chain" />
+<RepoCode path="code/speech-compression/codecflow/codecflow/post.py" region="postfilter" title="The post-filter chain" />
 
 Mastering follows, as for a voice recording: a low cut, a compressor, a light low-pass and a limiter. It also smooths the spectrogram, deepens the valleys between harmonics above 2 kHz and shapes the noise above 2.5 kHz in vowels into harmonics, so it is partly an enhancer, not only level control. It lowers PESQ, which penalises any change of timbre, so we report PESQ after the post-filter and DNSMOS after mastering. The clips are the pulse coder at 8 kbps, where the stages are easiest to tell apart.
 
@@ -521,7 +521,7 @@ Part 2 builds on this intuition. It keeps the bitstream of this post and adds a 
 
 **Try it in a call.** Our low-rate coder at 8, 12 and 16 kbps (with post-filter and mastering), WAX and μ-law run in the browser at [solodskikh.dev/call](/call/): the codecflow code ported to C and compiled to WebAssembly; its output matches the PyTorch version to 152 dB SNR, and mastering runs on running levels, so it differs slightly. A WebRTC audio track negotiates only built-in codecs, so each 20 ms frame goes as a packet over an unreliable data channel; Opus is there for comparison. The encoder takes 1 to 2 ms per 20 ms frame on a laptop. Delay is 40 ms for the codec (frame plus MDCT overlap), 20 ms for the post-filter and about 140 ms for mastering, against about 27 ms for Opus. Code: [`code/speech-compression/call`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression/call).
 
-Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression) and the framework [`code/codecflow`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/codecflow).
+Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression) and the framework [`codecflow`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression/codecflow).
 
 <NextPart label="Next · Part 2" title="Neural codecs">A small streaming network on top of this bitstream, trained and compared with LPCNet, SoundStream and EnCodec. Coming soon.</NextPart>
 

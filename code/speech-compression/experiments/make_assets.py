@@ -37,8 +37,8 @@ from codecflow import (
     dsp,
 )
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-CLIPS = pathlib.Path(__file__).parent / "data" / "clips"
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+CLIPS = pathlib.Path(__file__).resolve().parents[1] / "data" / "clips"
 AUDIO = ROOT / "public" / "audio" / "speech-compression"
 DATA = ROOT / "src" / "content" / "writing" / "speech-compression" / "data"
 SR = 8000  # narrowband: the telephone world of the first section
