@@ -309,7 +309,7 @@ function connectSignaling() {
       // a candidate can arrive before its connection or its offer/answer exists: keep it
       const p = state.people.get(m.from) ?? { id: m.from, name: 'Guest', pending: [] };
       state.people.set(m.from, p);
-      (p.pending ??= []).push(m.candidate);
+      if ((p.pending ??= []).length < 64) p.pending.push(m.candidate); // a real setup sends a few
       await flushCandidates(m.from);
     }
   };
