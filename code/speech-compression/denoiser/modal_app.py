@@ -1,0 +1,104 @@
+"""Modal entry points for the denoiser. Public data only. Volume "speech-codec" (shared with the
+codec: LibriTTS-R FLACs are already in /vol/raw/libritts_r), our files under /vol/denoise.
+
+    modal run --detach modal_app.py::prep_all        # every source in parallel (CPU)
+    modal run --detach modal_app.py::train_both      # sizes M and S, one GPU each
+    modal run --detach modal_app.py::gan --size M    # GAN fine-tune from runs/M/last.pt
+    modal deploy modal_app.py                        # TensorBoard page
+"""
+from pathlib import Path
+
+import modal
+
+HERE = Path(__file__).parent
+V = "/vol"
+ROOT = f"{V}/denoise"
+RUNS = f"{ROOT}/runs"
+image = (modal.Image.debian_slim(python_version="3.11")
+         .apt_install("libsndfile1")
+         .pip_install("torch==2.9.1", index_url="https://download.pytorch.org/whl/cu128")
+         .pip_install("numpy<2", "scipy", "soundfile", "tensorboard", "pyarrow<20",
+                      "huggingface_hub", "setuptools>=77")
+         .run_commands("pip install --no-build-isolation pesq")
+         .add_local_dir(HERE, "/app", ignore=["__pycache__", "*.pyc", "runs"]))
+vol = modal.Volume.from_name("speech-codec", create_if_missing=True)
+app = modal.App("speech-denoiser", image=image)
+GPU = "RTX-PRO-6000"
+SOURCES = ("libritts_r", "ears", "dns_noise", "dns_rir", "demand", "wham", "musan")
+
+
+def sh(cmd):
+    import subprocess
+    print("+", cmd, flush=True)
+    subprocess.run(cmd, shell=True, check=True, cwd="/app")
+
+
+@app.function(volumes={V: vol}, cpu=8, memory=32768, timeout=8 * 3600)
+def prep(source: str):
+    sh(f"python prep.py --source {source} --out {ROOT}")
+    vol.commit()
+
+
+@app.local_entrypoint()
+def prep_all():
+    list(prep.map(SOURCES))
+
+
+def _train(run, args, hours):
+    import threading
+    stop = threading.Event()
+
+    def commit_loop():
+        while not stop.wait(120):
+            vol.commit()
+
+    threading.Thread(target=commit_loop, daemon=True).start()
+    try:
+        sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
+        sh(f"python train.py --data {ROOT} --out {RUNS}/{run} --max-hours {hours} {args}")
+    finally:
+        stop.set()
+        vol.commit()
+
+
+@app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=8 * 3600)
+def train(run: str, args: str, hours: float = 5.5):
+    _train(run, args, hours)
+
+
+@app.local_entrypoint()
+def train_both(steps: int = 60000, hours: float = 5.5):
+    calls = [train.spawn(s, f"--size {s} --steps {steps}", hours) for s in ("M", "S")]
+    for c in calls:
+        print(c.object_id)
+
+
+@app.local_entrypoint()
+def gan(size: str = "M", steps: int = 20000, hours: float = 3.0):
+    args = (f"--size {size} --steps {steps} --init {RUNS}/{size}/last.pt --gan --lr 1e-4 "
+            f"--ladder 4 --batch 32")
+    print(train.spawn(f"{size}-gan", args, hours).object_id)
+
+
+@app.function(volumes={V: vol}, cpu=0.5, memory=2048, scaledown_window=600, timeout=24 * 3600)
+@modal.concurrent(max_inputs=50)
+@modal.web_server(6006, startup_timeout=60)
+def tensorboard():
+    import shutil, subprocess, threading, time
+
+    def sync():                     # TensorBoard reads a local copy; the volume is reloaded each minute
+        while True:
+            try:
+                vol.reload()
+                for src in Path(RUNS).glob("*/tb/*"):
+                    dst = Path("/tmp/tb") / src.relative_to(RUNS)
+                    if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(src, dst)
+            except Exception as e:
+                print("sync:", e, flush=True)
+            time.sleep(60)
+
+    threading.Thread(target=sync, daemon=True).start()
+    subprocess.Popen("tensorboard --logdir /tmp/tb --host 0.0.0.0 --port 6006 --reload_interval 30",
+                     shell=True)
