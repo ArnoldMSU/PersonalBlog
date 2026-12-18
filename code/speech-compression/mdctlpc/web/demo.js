@@ -114,18 +114,17 @@ async function open(name, bytesPromise, size) {
     const sourceRate = wavRate(bytes);
     const ctx = new OfflineAudioContext(1, 1, 48000);
     const audio = await ctx.decodeAudioData(bytes.slice(0));
-    useAudio(name, audio, sourceRate || audio.sampleRate, bytes.byteLength, new Blob([bytes]));
+    useAudio(name, audio, sourceRate || audio.sampleRate, bytes.byteLength);
   } catch (e) {
     fail(`Could not read ${name}: ${e.message || 'unknown format'}. Try a WAV, MP3, M4A or FLAC file.`);
   }
 }
 
 /** Makes a decoded recording the source and codes it. */
-function useAudio(name, audio, sourceRate, bytes, blob) {
-  if (state.source) URL.revokeObjectURL(state.source.url);
+function useAudio(name, audio, sourceRate, bytes) {
   state.mlpc = null;
   $('settings').dataset.mode = 'wav';
-  state.source = { name, bytes, audio, sourceRate, pcm: {}, url: URL.createObjectURL(blob) };
+  state.source = { name, bytes, audio, sourceRate, pcm: {} };
   if (sourceRate < 24000) state.rate = 16000, (state.kbps = RATES[16000].includes(state.kbps) ? state.kbps : 12);
   renderChoices();
   run();
@@ -210,7 +209,7 @@ function finishRecording(r) {
   audio.copyToChannel(pcm, 0);
   clearResults();
   const wav = wavBlob(pcm, rate);
-  useAudio(`recording-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.wav`, audio, rate, wav.size, wav);
+  useAudio(`recording-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.wav`, audio, rate, wav.size);
 }
 
 function cleanupRecording(r) {
@@ -287,7 +286,12 @@ function show(m) {
   const wavUrl = url(wavBlob(m.pcm, m.rate));
   $('decoded').src = wavUrl;
   $('original-row').hidden = !state.source;
-  if (state.source) $('original').src = state.source.url;
+  // the original as the encoder got it: mono, resampled to the codec's rate
+  const input = state.source?.pcm[m.rate];
+  $('original-row').hidden = !input;
+  if (input) $('original').src = url(wavBlob(input, m.rate));
+  $('original-rate').textContent = `${m.rate / 1000} kHz, as the encoder gets it`;
+  $('decoded-rate').textContent = `${m.rate / 1000} kHz, ${kbps.toFixed(1)} kbps`;
   $('get-mlpc').href = fileUrl;
   $('get-mlpc').download = `${stem}.mlpc`;
   $('get-mlpc').hidden = !!state.mlpc;

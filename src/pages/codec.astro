@@ -58,11 +58,11 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/mdctl
         <span class="figure"><span id="kbps-now" class="big mono">0.0</span><span class="mono unit">kbps</span></span>
       </div>
       <div id="original-row" class="player">
-        <span class="eyebrow">Original</span>
+        <span class="eyebrow">Original · <span id="original-rate"></span></span>
         <audio id="original" controls preload="metadata"></audio>
       </div>
       <div class="player">
-        <span class="eyebrow">Decoded</span>
+        <span class="eyebrow">Decoded · <span id="decoded-rate"></span></span>
         <audio id="decoded" controls preload="metadata"></audio>
       </div>
       <div class="table-wrap"><table id="stats"></table></div>
