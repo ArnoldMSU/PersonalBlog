@@ -422,3 +422,13 @@ def dsp_decode(feats, win, C):
 
 def count_params(m):
     return sum(p.numel() for p in m.parameters() if p.requires_grad)
+
+
+def build_from_checkpoint(ck):
+    """The network a train.py checkpoint describes (either decoder family)."""
+    if ck["arch"] == "bindec":
+        from .bindec import BinConvDecoder
+        return BinConvDecoder(ck["cfg"]["hop"], mastering=ck["mastering"],
+                              postnet=ck.get("postnet", False))
+    return ExcitationNet(ck["arch"], ck["mastering"], ck["cfg"]["hop"], ck.get("postnet", False),
+                         ck.get("feedback", False), ck.get("head", "linear"))

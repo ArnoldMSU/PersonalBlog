@@ -25,6 +25,8 @@ from torch.utils.tensorboard import SummaryWriter
 from nn.data import Segments
 from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_loss,
                        lsgan_g_loss, multires_stft_loss)
+from nn.bindec import BinConvDecoder
+from nn.losses import wavelet_loss
 from nn.model import ExcitationNet, count_params, dsp_decode, mdct
 
 STFT_8K = ((64, 16), (128, 32), (256, 64), (512, 128))
@@ -36,6 +38,29 @@ def _pesq(fs, ref, deg):
         return float(pesq(fs, ref, deg, "wb"))
     except Exception:     # e.g. a clip with no speech detected
         return float("nan")
+
+
+def augment(x, p_noise, p_reverb, fs):
+    """Coder-input degradations (the decoder learns to clean up): white noise at 10-40 dB SNR,
+    and reverb from an exponentially decaying noise impulse response (RT60 0.15-0.6 s)."""
+    B, L = x.shape
+    dev = x.device
+    if p_reverb:
+        n = int(0.6 * fs)
+        rt = 0.15 + 0.45 * torch.rand(B, 1, device=dev)
+        t = torch.arange(n, device=dev)[None] / fs
+        h = torch.randn(B, n, device=dev) * torch.exp(-6.9 * t / rt)
+        h[:, 0] = 1.0
+        h = h / h.norm(dim=1, keepdim=True)
+        Lf = 1 << (L + n).bit_length()
+        y = torch.fft.irfft(torch.fft.rfft(x, Lf) * torch.fft.rfft(h, Lf), Lf)[:, :L]
+        y = y * (x.norm(dim=1, keepdim=True) / (y.norm(dim=1, keepdim=True) + 1e-8))
+        x = torch.where(torch.rand(B, 1, device=dev) < p_reverb, y, x)
+    if p_noise:
+        snr = 10 + 30 * torch.rand(B, 1, device=dev)
+        noise = torch.randn_like(x) * x.pow(2).mean(1, keepdim=True).sqrt() * 10 ** (-snr / 20)
+        x = torch.where(torch.rand(B, 1, device=dev) < p_noise, x + noise, x)
+    return x
 
 
 class Validator:
@@ -133,6 +158,17 @@ def main():
                     help="conv: upsampling conv decoder per frame, sees the pulses")
     ap.add_argument("--periods", default="", help="HiFi-GAN period discriminators, e.g. 2,3,5,7,11")
     ap.add_argument("--adv-weight", type=float, default=0.1)
+    ap.add_argument("--sparse-target", action="store_true",
+                    help="pretrain on the true excitation with its smaller half zeroed (2023)")
+    ap.add_argument("--wavelet-weight", type=float, default=0.0,
+                    help="weight of the wavelet perceptual loss (2023 codec: 1.0)")
+    ap.add_argument("--aug-noise", type=float, default=0.0,
+                    help="probability of noise on the coder input (target stays clean)")
+    ap.add_argument("--aug-reverb", type=float, default=0.0,
+                    help="probability of reverb on the coder input (target stays clean)")
+    ap.add_argument("--d-scales", default="128:32,256:64,512:128",
+                    help="STFT discriminator n_fft:hop list")
+    ap.add_argument("--d-sn", action="store_true", help="spectral norm in the discriminators")
     ap.add_argument("--fm-weight", type=float, default=0.1)
     ap.add_argument("--switch-warmup", type=int, default=1000,
                     help="LR warmup steps after the pretraining -> waveform loss switch")
@@ -187,9 +223,14 @@ def main():
     coder = OnTheFlyCoder(ds.kbps, dev) if a.on_the_fly else None
     N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
-    net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet, a.feedback, a.head).to(dev)
+    if a.arch == "bindec":   # per-bin conv decoder (the 2023 design on our features)
+        net = BinConvDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
+    else:
+        net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet, a.feedback, a.head).to(dev)
     disc = MultiScaleSTFTDiscriminator(
-        periods=tuple(int(p) for p in a.periods.split(",")) if a.periods else ()).to(dev)
+        tuple(tuple(int(v) for v in sc.split(":")) for sc in a.d_scales.split(",")),
+        periods=tuple(int(p) for p in a.periods.split(",")) if a.periods else (),
+        sn=a.d_sn).to(dev)
     gen_fwd, disc_fwd = net, disc
     if a.compile:   # static shapes: one graph per rollout length (6 compiles in total)
         torch._dynamo.config.cache_size_limit = 64     # default 8 is hit by the curriculum
@@ -241,7 +282,8 @@ def main():
             if dev == "cuda":
                 torch.cuda.synchronize()
             tc = time.time()
-            feats, _ = coder(audio)
+            feats, _ = coder(augment(audio, a.aug_noise, a.aug_reverb, fs) if a.aug_noise or a.aug_reverb
+                             else audio)
             if dev == "cuda":
                 torch.cuda.synchronize()
             t_code += time.time() - tc
@@ -258,7 +300,9 @@ def main():
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
         with torch.autocast(**amp):
-            if a.feedback:   # detached in pretraining, then the gradient ramps in
+            if a.arch == "bindec":   # output feedback detached in pretraining
+                U, y = gen_fwd(feats, detach_feedback=step < a.pretrain_steps)
+            elif a.feedback:   # detached in pretraining, then the gradient ramps in
                 ramp = (step - a.pretrain_steps) / max(1, a.fb_handover)
                 U, y = gen_fwd(feats, detach_feedback=True if ramp <= 0 else
                                (False if ramp >= 1 else 1.0 - ramp))
@@ -268,11 +312,18 @@ def main():
         logs = {}
         if step < a.pretrain_steps:      # 1. supervised: true whitened excitation of each frame
             V_true = mdct(audio[:, : (T + 1) * N], net.win, net.C) / torch.exp(logGE)
-            loss = torch.nn.functional.mse_loss(U, V_true.clamp(-20, 20))
+            V_true = V_true.clamp(-20, 20)
+            if a.sparse_target:      # only the larger half of each frame's excitation
+                thr = V_true.abs().quantile(0.5, dim=-1, keepdim=True)
+                V_true = torch.where(V_true.abs() < thr, torch.zeros_like(V_true), V_true)
+            U = U.float()
+            loss = torch.nn.functional.mse_loss(U, V_true.expand_as(U))   # every block
             logs["loss/excitation_mse"] = loss
         else:                            # 2. regression, 3. + GAN
             gan = step >= a.gan_start
             loss_rec = multires_stft_loss(target, y, scales) + (target - y).abs().mean()
+            if a.wavelet_weight:
+                loss_rec = loss_rec + a.wavelet_weight * wavelet_loss(y, target)
             loss = loss_rec
             logs["loss/rec"] = loss_rec
             if gan:
