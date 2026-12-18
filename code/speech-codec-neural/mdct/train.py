@@ -246,6 +246,9 @@ def main():
     ap.add_argument("--aug-chain", type=float, default=0.0,
                     help="p of each step of gain/EQ/reverb/noise/band-limit on input AND target")
     ap.add_argument("--noise-in", action="store_true", help="bindec: white-noise input channel")
+    ap.add_argument("--bd-attn", default="",
+                    help='bindec: causal attention over past frames, "ctx,d,layers,heads" '
+                         '(e.g. "32,256,2,4" = last 640 ms)')
     ap.add_argument("--noise-synth", action="store_true",
                     help="bindec: add learned per-bin noise to the synthesized excitation "
                          "(starts small, more at high frequencies; gated per frame)")
@@ -309,7 +312,7 @@ def main():
         ch, inner, nb = (int(v) for v in a.bd_size.split(","))
         net = BinConvDecoder(N, ch=ch, inner=inner, blocks=nb, mastering=not a.no_mastering,
                              postnet=a.postnet, noise=a.noise_in,
-                             noise_synth=a.noise_synth).to(dev)
+                             noise_synth=a.noise_synth, attn=a.bd_attn).to(dev)
     elif a.arch == "waxdec":   # octave bands decoded coarse to fine (2023 WAX design)
         net = BandSplitDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
     else:
@@ -575,7 +578,7 @@ def main():
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
                             opt_d=opt_d.state_dict(), step=step, sched_T=sched_T,
                             stage_state=(stage_best, stage_bad, stage_t0), lr_scale=lr_scale,
-                            rollbacks=rollbacks, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, noise_in=a.noise_in, noise_synth=a.noise_synth, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
+                            rollbacks=rollbacks, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, noise_in=a.noise_in, noise_synth=a.noise_synth, attn=a.bd_attn, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet,
                             feedback=a.feedback, head=a.head, periods=a.periods), out / "last.pt")
             tb.flush()
