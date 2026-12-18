@@ -1,7 +1,8 @@
 // The codecs, off the audio thread. This worker loads codecs.wasm (the C codecs and
 // libopus) and runs both directions of the call:
 //
-//   send:    microphone blocks from the audio worklet -> 16 kHz -> echo canceller and
+//   send:    microphone blocks from the audio worklet -> the codec's rate (16 kHz, or
+//            24 kHz for the fullband coder) -> echo canceller and
 //            noise suppression (reference: what the speakers played) -> encoder -> packets
 //   receive: packets of each other person -> that person's decoder (+ post-filter and
 //            mastering) -> the page's sample rate -> the audio worklet, which mixes them
@@ -13,13 +14,15 @@
 // them: a codec and bitrate the page offers, at most MAX_PAYLOAD bytes, at most
 // MAX_PACKETS_PER_S per person (the shortest frame is 10 ms: 100 packets a second).
 
-const RATE = 16000;
 const HEADER = 5;
-const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5, pulses2: 6 };
+// The kind on the wire. pulsesfb is the C coder of pulses2 (kind 6) run at 24 kHz.
+const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5, pulses2: 6, pulsesfb: 7 };
+const C_KIND = (kind) => (kind === KIND.pulsesfb ? KIND.pulses2 : kind);
+const RATE_OF = (kind) => (kind === KIND.pulsesfb ? 24000 : 16000);
 const BITRATES = { // kind -> the bitrates the page offers (call.js CODECS), bits/s
   [KIND.mulaw]: [128000], [KIND.wax]: [48000], [KIND.pulses]: [8000, 12000, 16000],
   [KIND.opus]: [8000, 12000, 16000, 24000], [KIND.bins]: [8000, 12000, 16000],
-  [KIND.pulses2]: [8000, 12000, 16000],
+  [KIND.pulses2]: [8000, 12000, 16000], [KIND.pulsesfb]: [12000, 16000, 24000],
 };
 const MAX_PAYLOAD = 1275; // Opus's largest frame; the receive buffer holds 4096 bytes
 const MAX_PACKETS_PER_S = 150;
@@ -78,12 +81,12 @@ function concat(parts) {
 // Send: microphone -> packets
 // --------------------------------------------------------------------------------------
 const send = {
-  codec: 0, kind: 0, bps: 0, frame: 0, delay: 0,
+  codec: 0, kind: 0, bps: 0, frame: 0, delay: 0, rate: 0,
   pcm: null, wire: null, pending: new Float32Array(0), seq: 0,
   down: null, refDown: null, bytes: 0, frames: 0, level: 0, rawLevel: 0, encodeMs: 0, muted: false,
 };
 
-// Echo canceller + noise suppression + level (speexdsp), 10 ms frames at 16 kHz.
+// Echo canceller + noise suppression + level (speexdsp), 10 ms frames at the codec's rate.
 const CLEAN_ECHO = 1, CLEAN_NOISE = 2, CLEAN_LEVEL = 4;
 const clean = {
   state: 0, flags: 0, frame: 160, mic: null, ref: null, out: null,
@@ -94,7 +97,7 @@ function setCleaner(flags) {
   if (clean.state) w.vc_cleaner_destroy(clean.state), (clean.state = 0);
   clean.flags = flags;
   if (flags) {
-    clean.state = w.vc_cleaner_create(RATE, 300, flags);
+    clean.state = w.vc_cleaner_create(send.rate, 300, flags);
     clean.frame = w.vc_cleaner_frame(clean.state);
     clean.mic = clean.mic || scratch(4 * 1024);
     clean.ref = clean.ref || scratch(4 * 1024);
@@ -108,7 +111,7 @@ const append = (a, b) => {
   return c;
 };
 
-/** 16 kHz microphone (and what the speakers played) -> cleaned microphone. */
+/** Microphone at the codec's rate (and what the speakers played) -> cleaned microphone. */
 function cleanUp(mic, ref) {
   if (!clean.state) return mic;
   clean.micQ = append(clean.micQ, mic), clean.refQ = append(clean.refQ, ref);
@@ -134,8 +137,16 @@ const rms = (x) => {
 
 function setSendCodec(kind, bps) {
   if (send.codec) w.vc_destroy(send.codec);
-  send.codec = w.vc_create(KIND[kind], RATE, bps);
-  send.kind = KIND[kind], send.bps = bps;
+  const k = KIND[kind], rate = RATE_OF(k);
+  send.codec = w.vc_create(C_KIND(k), rate, bps);
+  send.kind = k, send.bps = bps;
+  if (rate !== send.rate) { // the whole send path moves to the new rate
+    send.rate = rate;
+    send.down = resampler(ctxRate, rate);
+    send.refDown = resampler(ctxRate, rate);
+    send.pending = new Float32Array(0);
+    if (clean.flags) setCleaner(clean.flags);
+  }
   send.frame = w.vc_frame(send.codec), send.delay = w.vc_delay(send.codec);
   send.pcm = send.pcm || scratch(4 * 1024);
   send.wire = send.wire || scratch(4096);
@@ -189,7 +200,7 @@ function peer(id) {
   if (!r) {
     r = {
       id, key: '', codec: 0, kind: 0, bps: 0, frame: 320, delay: 0, post: 0, postDelay: 0,
-      expected: -1, up: resampler(RATE, ctxRate),
+      rate: 16000, expected: -1, up: resampler(16000, ctxRate),
       bytes: 0, frames: 0, lost: 0, late: 0, level: 0, decodeMs: 0,
       lastArrival: 0, jitter: 0, // RFC 3550-style interarrival jitter, ms
     };
@@ -206,15 +217,18 @@ function closeDecoder(r) {
 
 function openDecoder(r, kind, bps) {
   closeDecoder(r);
-  r.codec = w.vc_create(kind, RATE, bps);
+  const rate = RATE_OF(kind);
+  if (rate !== r.rate) r.rate = rate, (r.up = resampler(rate, ctxRate));
+  r.codec = w.vc_create(C_KIND(kind), rate, bps);
   r.kind = kind, r.bps = bps, r.key = `${kind}:${bps}`;
   r.frame = w.vc_frame(r.codec), r.delay = w.vc_delay(r.codec);
   r.postDelay = 0;
-  if ((kind === KIND.pulses || kind === KIND.bins || kind === KIND.pulses2) && usePost) {
-    // each coder with the post-filter that scored best on it
-    const learned = { [KIND.pulses]: 0, [KIND.bins]: POST_BINS, [KIND.pulses2]: POST_PLAIN }[kind];
+  const learned = { // each MDCT-LPC coder with the post-filter that scored best on it
+    [KIND.pulses]: 0, [KIND.bins]: POST_BINS, [KIND.pulses2]: POST_PLAIN, [KIND.pulsesfb]: POST_PLAIN,
+  }[kind];
+  if (learned !== undefined && usePost) {
     const flags = POST_FILTER | POST_MASTER | learned;
-    r.post = w.vc_post_create(RATE, flags, r.frame);
+    r.post = w.vc_post_create(rate, flags, r.frame);
     r.postDelay = w.vc_post_delay(r.post);
   }
   r.expected = -1;
@@ -251,7 +265,7 @@ function onPacket(id, buffer) {
   if (`${kind}:${bps}` !== r.key) openDecoder(r, kind, bps);
   const now = performance.now();
   if (r.lastArrival) {
-    const d = Math.abs(now - r.lastArrival - (r.frame / RATE) * 1000);
+    const d = Math.abs(now - r.lastArrival - (r.frame / r.rate) * 1000);
     r.jitter += (Math.min(d, 1000) - r.jitter) / 16;
   }
   r.lastArrival = now;
@@ -281,8 +295,6 @@ onmessage = async ({ data: m }) => {
   if (m.type === 'init') {
     await load(m.wasm);
     ctxRate = m.ctxRate;
-    send.down = resampler(ctxRate, RATE);
-    send.refDown = resampler(ctxRate, RATE);
     audioPort = m.audio;
     audioPort.onmessage = (e) => onMic(e.data);
     setSendCodec(m.kind, m.bps);
@@ -324,7 +336,7 @@ function report() {
   for (const r of peers.values()) {
     recv[r.id] = {
       kind: r.kind, bps: r.bps, kbps: (r.bytes * 8) / dt / 1000,
-      delayMs: ((r.delay + r.postDelay) / RATE) * 1000,
+      delayMs: ((r.delay + r.postDelay) / r.rate) * 1000, rate: r.rate,
       lost: r.lost, late: r.late, jitterMs: r.jitter, decodeMs: r.decodeMs, receiving: r.frames > 0,
     };
     r.bytes = 0, r.frames = 0;
@@ -332,7 +344,7 @@ function report() {
   postMessage({
     type: 'stats',
     sendKbps: (send.bytes * 8) / dt / 1000,
-    sendDelay: (send.delay / RATE) * 1000,
+    sendDelay: (send.delay / send.rate) * 1000, sendRate: send.rate,
     encodeMs: send.encodeMs, cleanMs: clean.ms, cleanFlags: clean.flags,
     rawLevel: send.rawLevel, micLevel: send.level, recv,
   });

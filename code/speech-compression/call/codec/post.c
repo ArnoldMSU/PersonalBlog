@@ -23,13 +23,19 @@
 #include "lpc.h"
 #include "tables.h"
 
-#define MAX_FFT 1024
+#define MAX_FFT 2048 /* the 64 ms STFT at 24 kHz */
 #define MAX_BINS (MAX_FFT / 2 + 1)
 
 /* -------------------------------------------------------------------------------------
  * FFT (radix 2, complex, in place)
  * ------------------------------------------------------------------------------------- */
+#define TW_N 4096 /* the largest FFT: the pitch autocorrelation of a 2048-sample frame */
+static double tw_cos[TW_N / 2], tw_sin[TW_N / 2];
+
 static void fft(double *re, double *im, int n, int inverse) {
+    if (tw_cos[0] == 0) /* twiddles e^{-2 pi i k / TW_N}, once */
+        for (int k = 0; k < TW_N / 2; k++)
+            tw_cos[k] = cos(2 * M_PI * k / TW_N), tw_sin[k] = sin(2 * M_PI * k / TW_N);
     for (int i = 1, j = 0; i < n; i++) { /* bit reversal */
         int bit = n >> 1;
         for (; j & bit; bit >>= 1) j ^= bit;
@@ -40,10 +46,10 @@ static void fft(double *re, double *im, int n, int inverse) {
         }
     }
     for (int len = 2; len <= n; len <<= 1) {
-        double ang = (inverse ? 2 : -2) * M_PI / len;
+        int step = TW_N / len;
         for (int i = 0; i < n; i += len)
             for (int k = 0; k < len / 2; k++) {
-                double wr = cos(ang * k), wi = sin(ang * k);
+                double wr = tw_cos[k * step], wi = inverse ? tw_sin[k * step] : -tw_sin[k * step];
                 double *ar = re + i + k, *ai = im + i + k;
                 double *br = re + i + k + len / 2, *bi = im + i + k + len / 2;
                 double tr = *br * wr - *bi * wi, ti = *br * wi + *bi * wr;
@@ -169,21 +175,25 @@ static void stft_run(Stft *s, double *x, int n) {
  * Pitch of a windowed frame (post.py _pitch): centre-clipped autocorrelation
  * ------------------------------------------------------------------------------------- */
 static void pitch(const double *frame, int n, int rate, int fractional, double *lag_out, double *v_out) {
-    double x[MAX_FFT], mean = 0, top = 0;
+    static double x[TW_N], xi[TW_N];
+    double mean = 0, top = 0;
     for (int i = 0; i < n; i++) mean += frame[i];
     mean /= n;
     for (int i = 0; i < n; i++) x[i] = frame[i] - mean, top = fmax(top, fabs(x[i]));
     double c = 0.3 * top;
     for (int i = 0; i < n; i++) x[i] = fabs(x[i]) > c ? x[i] - (x[i] > 0 ? c : -c) : 0;
 
+    /* autocorrelation through the FFT, zero-padded to 2^ceil(log2(2n - 1)), as post.py */
+    int nf = 1;
+    while (nf < 2 * n - 1) nf <<= 1;
+    for (int i = n; i < nf; i++) x[i] = 0;
+    for (int i = 0; i < nf; i++) xi[i] = 0;
+    fft(x, xi, nf, 0);
+    for (int i = 0; i < nf; i++) x[i] = x[i] * x[i] + xi[i] * xi[i], xi[i] = 0;
+    fft(x, xi, nf, 1);
+    const double *r = x, r0 = x[0];
+
     int lo = (int)(rate / 400.0), hi = (int)(rate / 60.0);
-    double r0 = 0, r[MAX_FFT] = {0};
-    for (int i = 0; i < n; i++) r0 += x[i] * x[i];
-    for (int l = lo - 1; l <= hi + 1 && l < n; l++) {
-        double acc = 0;
-        for (int i = 0; i + l < n; i++) acc += x[i] * x[i + l];
-        r[l] = acc;
-    }
     int lag = lo;
     for (int l = lo + 1; l <= hi; l++)
         if (r[l] > r[lag]) lag = l;
@@ -378,8 +388,6 @@ static void harmonize_change(Stft *s, int si, double *gre, double *gim) {
 /* -------------------------------------------------------------------------------------
  * Mastering, time part: compressor, level, limiter
  * ------------------------------------------------------------------------------------- */
-#define DYN_LOOK 80 /* 5 ms at 16 kHz: the RMS half-window and the limiter look-ahead */
-
 typedef struct {
     int rate, k;                 /* RMS window (10 ms) and its half */
     double *x;                   /* delay line of the input (2 k) */
@@ -467,17 +475,17 @@ Post *post_create(int rate, int flags, int block) {
     Post *p = calloc(1, sizeof *p);
     Chain *c = calloc(1, sizeof *c);
     p->rate = rate, p->flags = flags, p->impl = c;
-    int wb = rate == 16000;
+    int wb = rate == 16000, fb = rate == 24000;
 
     Filter *f = &c->filter;
     int hop = rate / 50, win = 2 * hop;
     stft_init(&f->stft, 1 << (int)ceil(log2(win)), win, hop, 0, block);
     f->stft.user = f, f->stft.change = filter_change;
-    f->rate = rate, f->order = wb ? 16 : 10;
+    f->rate = rate, f->order = wb || fb ? 16 : 10;
     f->mix = wb ? POST_WB_MIX : POST_NB_MIX, f->eq = wb ? POST_WB_EQ : POST_NB_EQ;
     if (wb && (flags & POST_BINS)) f->mix = POST_WB_BINS_MIX, f->eq = POST_WB_BINS_EQ;
-    if (flags & POST_PLAIN) f->mix = NULL, f->eq = NULL; /* the AMR chain alone */
-    f->disp = wb ? POST_WB_DISPERSION : POST_NB_DISPERSION;
+    if ((flags & POST_PLAIN) || fb) f->mix = NULL, f->eq = NULL; /* the AMR chain alone */
+    f->disp = fb ? POST_FB_DISPERSION : wb ? POST_WB_DISPERSION : POST_NB_DISPERSION;
     double e = 0;
     for (int k = 0; k < 32; k++) e += (double)f->disp[k] * f->disp[k];
     f->disp_norm = 1 / sqrt(e);
