@@ -20,7 +20,7 @@ static float *slurp(const char *path, long *n) {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: aec_cli mic.f32 ref.f32 out.f32 [tail_ms] [flags]\n");
+        fprintf(stderr, "usage: aec_cli mic.f32 ref.f32 out.f32 [tail_ms] [flags] [rate]\n");
         return 1;
     }
     long n, m;
@@ -28,7 +28,8 @@ int main(int argc, char **argv) {
     if (m < n) n = m;
     int tail = argc > 4 ? atoi(argv[4]) : 300;
     int flags = argc > 5 ? atoi(argv[5]) : CLEAN_ECHO | CLEAN_NOISE;
-    Cleaner *c = cleaner_create(16000, tail, flags);
+    int rate = argc > 6 ? atoi(argv[6]) : 16000;
+    Cleaner *c = cleaner_create(rate, tail, flags);
     int k = cleaner_frame(c);
     float *out = calloc(n, 4);
     clock_t t0 = clock();

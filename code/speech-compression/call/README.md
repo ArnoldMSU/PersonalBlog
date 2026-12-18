@@ -42,9 +42,9 @@ both directions of every pair.
 
 | Path | What it is |
 |---|---|
-| `codec/pulses.c` | MDCT-domain LPC with sparse pulses, 8/12/16 kbps (`PulseLPC`). Version 2, the default at 12 kbps, compands the flattened spectrum (power 0.7) before the pulse search, places pulses on the MDCT bins directly and weights the error by the Bark scale |
+| `codec/pulses.c` | MDCT-domain LPC with sparse pulses, 8/12/16 kbps (`PulseLPC`). Version 2 compands the flattened spectrum (power 0.7) before the pulse search, places pulses on the MDCT bins directly and weights the error by the Bark scale. It also runs at 24 kHz (12/16/24 kbps, order-16 LPC); 24 kHz at 16 kbps is the call's default |
 | `codec/bins.c` | MDCT-domain LPC, bins with ear-shaped bits and μ-law steps, 8/12/16 kbps (`DCTLPC` with `compand`, `bark`, `mask`) |
-| `codec/envelope.c` | the LPC envelope both MDCT-LPC coders send (LSF split VQ) |
+| `codec/envelope.c` | the LPC envelope both MDCT-LPC coders send (LSF split VQ: order 10 in 30 bits at 16 kHz, order 16 in 40 bits at 24 kHz) |
 | `codec/aec.c` | echo canceller and noise suppression in front of the encoder (speexdsp) |
 | `codec/wax.c` | WAX: wavelet bands with adaptive bits, 48 kbps (`Wavelet` + `AdaptiveDelta`) |
 | `codec/mulaw.c` | μ-law PCM, 8 bits per sample (`MuLaw`) |
@@ -71,21 +71,28 @@ The page itself is `src/pages/call.astro`; `npm run build` copies `web/` to `/ca
 
 ```bash
 python tools/parity.py ..                      # needs codecflow importable
-node tools/wasm_check.mjs clip.f32 5 12000     # 1 μ-law, 2 WAX, 3 pulses v1, 4 Opus, 5 bins, 6 pulses
+node tools/wasm_check.mjs clip.f32 6 16000 24000  # kind, bps, rate: 1 μ-law, 2 WAX,
+                                                  # 3 pulses v1, 4 Opus, 5 bins, 6 pulses
 ```
 
 On the four clips of the write-up, the C codecs give the PyTorch output to float32
 rounding (SNR 152 dB) for μ-law, all three MDCT-LPC coders at 8, 12 and 16 kbps, and WAX (WAX
-away from the clip's first and last few milliseconds). WAX and the bins coder fill empty
+away from the clip's first and last few milliseconds). At 24 kHz the pulses coder matches
+to 152 dB too, on four LibriTTS-R dev-clean clips (the same speakers, at their native
+24 kHz) at 12, 16 and 24 kbps. There the comparison sends the encoder's own LSF indices
+on the PyTorch side as well: codecflow quantizes the decoded LSFs a second time for the
+wire, and at order 16 that picks a neighbouring entry in a few frames per clip. WAX and the bins coder fill empty
 bands with noise, which the C code draws from its own generator, so they are compared
 with that noise off. The WebAssembly build gives the native build's output bit for bit
 (the bins coder at 12 kbps to 5·10⁻¹⁰: the two builds' `exp` and `log` differ in the last
-bit). The streaming post-filter matches `postprocess` to 102 dB. Mastering works on
+bit). The streaming post-filter matches `postprocess` to 102 dB (92 to 114 dB at 24 kHz). Mastering works on
 running levels instead of the whole clip's RMS, so it is close but not equal: PESQ 2.084
 against 2.091 offline at 12 kbps.
 
-The pulses encoder takes 1.2 to 2.2 ms per 20 ms frame in WebAssembly on a laptop CPU,
-the bins encoder 0.6 ms. The MDCT runs as a fold and a DCT-IV through a mixed-radix FFT, and each pulse adds one
+The pulses encoder takes 1.2 to 2.2 ms per 20 ms frame in WebAssembly on a laptop CPU
+(about 3 ms at 24 kHz), the bins encoder 0.6 ms. Decoding one person at 24 kHz with
+post-filter and mastering takes about 2 ms per frame natively: the pitch estimates of
+the post-processing run as FFT autocorrelations, as in `post.py`. The MDCT runs as a fold and a DCT-IV through a mixed-radix FFT, and each pulse adds one
 row to a Cholesky factor instead of a new least-squares solve.
 
 With the post-filter, PESQ-WB of the C decoder on the four clips (en-female, en-male,
@@ -100,22 +107,35 @@ en-female-2, en-male-2):
 Pulses v2 uses the plain AMR-style post-filter; the bins coder's learned post-filter
 tables were trained on its own output.
 
+At 24 kHz PESQ only judges 0 to 8 kHz (the clips are resampled to 16 kHz for it), which
+is the band where 24 kHz coding spends fewer bits; what it gains is 8 to 12 kHz, where
+s, f and th live. PESQ-WB of the C coder on the four dev-clean clips, no post-filter:
+
+| kbps | dev-835 | dev-386 | dev-1136 | dev-1195 |
+|---|---|---|---|---|
+| 12 | 2.66 | 2.36 | 2.54 | 2.29 |
+| 16 | 3.07 | 2.76 | 2.94 | 2.66 |
+| 24 | 3.31 | 3.05 | 3.47 | 2.75 |
+
 ## Echo
 
 ```bash
 python tools/aec_check.py ../data/clips          # needs build/aec_cli
+python tools/aec_check.py ../data/clips 24000    # the same at 24 kHz
 ```
 
 A simulated call (the far end talks, the near end answers, twice; 60 ms device delay,
 250 ms room): the canceller takes the echo 9 dB down in the first turn, while it is still
 learning the room, and 23 dB down in the second. The near talker comes through as well
 as with noise suppression alone (PESQ-WB 2.66 and 2.42 against 1.70 and 1.58 for the raw
-microphone, which has a little noise added). It costs about 0.1 ms per 10 ms.
+microphone, which has a little noise added). It costs about 0.1 ms per 10 ms. At 24 kHz
+(the send path runs at the codec's rate): 9 and 22 dB.
 
 ## Delay
 
 MDCT-LPC: 20 ms frame + 20 ms MDCT overlap; the post-filter adds 20 ms and mastering
-about 140 ms (its 64 ms frames and look-ahead). WAX: 20 ms frame + 40 ms for the wavelet
+about 140 ms (its 64 ms frames and look-ahead), about 200 ms at 24 kHz, where its longest
+frame is 85 ms. WAX: 20 ms frame + 40 ms for the wavelet
 tree's look-ahead. The jitter buffer holds 60 ms. Turning post-processing off brings
 MDCT-LPC to about the delay of a phone call.
 

@@ -15,7 +15,8 @@ import torch
 from codecflow.post import dispersion
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-BOOKS = {"wb": "lsf-wb-30", "nb": "lsf-nb-30"}
+BOOKS = {"wb": "lsf-wb-30", "nb": "lsf-nb-30", "fb": "lsf-fb-40"}  # fb: 24 kHz, order 16
+SPLITS = {"wb": (3, 3, 4), "nb": (3, 3, 4), "fb": (4, 4, 4, 4)}
 FILTERS = {  # C name: learned post-filter, per sample rate and coder
     "WB": "wb-pulses-learned-amr",
     "NB": "nb-pulses-learned-amr",
@@ -39,13 +40,13 @@ def main(src: str) -> None:
     for tag, name in BOOKS.items():
         books = torch.load(src / "codebooks" / f"{name}.pt", weights_only=True)
         for i, b in enumerate(books):
-            assert b.shape == (1024, (3, 3, 4)[i]), b.shape
+            assert b.shape == (1024, SPLITS[tag][i]), b.shape
             out.append(floats(f"LSF_{tag.upper()}_{i}", b))
     for tag, name in FILTERS.items():
         learned = torch.load(src / "filters" / f"{name}.pt", weights_only=True)
         out.append(floats(f"POST_{tag}_MIX", learned["mix"]))
         out.append(floats(f"POST_{tag}_EQ", learned["eq"]))
-    for tag, rate in (("wb", 16000), ("nb", 8000)):  # the post-filter's dispersion FIR
+    for tag, rate in (("wb", 16000), ("nb", 8000), ("fb", 24000)):  # the post-filter's dispersion FIR
         out.append(floats(f"POST_{tag.upper()}_DISPERSION", dispersion(rate)))
     (HERE / "codec" / "tables.c").write_text("\n".join(out))
 
