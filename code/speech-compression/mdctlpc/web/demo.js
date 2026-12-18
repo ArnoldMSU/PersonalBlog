@@ -150,6 +150,7 @@ async function startRecording() {
   try {
     // Raw microphone: the browser's echo cancellation and noise suppression would colour
     // what the codec gets; automatic gain keeps quiet microphones audible.
+    audioSession('play-and-record');
     r.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
     });
@@ -216,6 +217,15 @@ function cleanupRecording(r) {
   clearInterval(r.timer);
   r.stream?.getTracks().forEach((t) => t.stop());
   r.ctx.close().catch(() => {});
+  audioSession('playback');
+}
+
+/** iPhone Safari keeps playing at the quieter call volume after the microphone was on,
+ * unless the page says it is back to plain playback (navigator.audioSession, Safari 17). */
+function audioSession(type) {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = type;
+  } catch { /* older browsers */ }
 }
 
 function setRecording(on, text) {
@@ -284,12 +294,13 @@ function show(m) {
   const stem = (state.mlpc?.name ?? state.source.name).replace(/\.[^.]+$/, '');
   const fileUrl = url(new Blob([m.file], { type: 'application/octet-stream' }));
   const wavUrl = url(wavBlob(m.pcm, m.rate));
-  $('decoded').src = wavUrl;
-  $('original-row').hidden = !state.source;
   // the original as the encoder got it: mono, resampled to the codec's rate
   const input = state.source?.pcm[m.rate];
+  // The players get louder copies (phone speakers); the download keeps the codec's level.
+  const gain = playbackGain(input ?? m.pcm, m.rate);
+  $('decoded').src = url(wavBlob(limited(m.pcm, gain, m.rate), m.rate));
   $('original-row').hidden = !input;
-  if (input) $('original').src = url(wavBlob(input, m.rate));
+  if (input) $('original').src = url(wavBlob(limited(input, gain, m.rate), m.rate));
   $('original-rate').textContent = `${m.rate / 1000} kHz, as the encoder gets it`;
   $('decoded-rate').textContent = `${m.rate / 1000} kHz, ${kbps.toFixed(1)} kbps`;
   $('get-mlpc').href = fileUrl;
@@ -321,6 +332,60 @@ function show(m) {
   $('kbps-now').textContent = kbps.toFixed(1);
   $('results').hidden = false;
   setStatus(state.mlpc ? `Decoded ${state.mlpc.name}` : `Coded ${state.source.name}`, 1);
+}
+
+// --------------------------------------------------------------------------------------
+// Playback level
+// --------------------------------------------------------------------------------------
+const SPEECH_DBFS = -18; // speech RMS for playback, about -16 LUFS: loud enough on phones
+const CEIL = 10 ** (-1 / 20); // peaks stay under -1 dBFS
+
+/** One gain for the original and the decoded clip, so they stay matched: the speech
+ * level (mean power of the 20 ms frames within 30 dB of the loudest) brought to
+ * SPEECH_DBFS, between -12 and +24 dB. */
+function playbackGain(pcm, rate) {
+  const n = Math.round(0.02 * rate), db = [];
+  for (let i = 0; i + n <= pcm.length; i += n) {
+    let e = 0;
+    for (let j = i; j < i + n; j++) e += pcm[j] * pcm[j];
+    db.push(10 * Math.log10(e / n + 1e-12));
+  }
+  const top = Math.max(...db), loud = db.filter((d) => d > top - 30 && d > -70);
+  if (!loud.length) return 1;
+  const level = 10 * Math.log10(loud.reduce((a, d) => a + 10 ** (d / 10), 0) / loud.length);
+  return 10 ** (Math.max(-12, Math.min(24, SPEECH_DBFS - level)) / 20);
+}
+
+/** pcm * gain with a look-ahead limiter (3 ms, 80 ms release) that keeps peaks under
+ * CEIL: the gain ramps down before each peak instead of clipping it. */
+function limited(pcm, gain, rate) {
+  const len = pcm.length, la = Math.max(1, Math.round(0.003 * rate));
+  const rel = Math.exp(-1 / (0.08 * rate));
+  const need = new Float32Array(len);
+  for (let i = 0; i < len; i++) need[i] = Math.min(1, CEIL / (Math.abs(pcm[i] * gain) + 1e-9));
+  // smallest need over [i, i + la] (monotone queue), then release
+  const g = new Float32Array(len), q = new Int32Array(len);
+  let head = 0, tail = 0, prev = 1;
+  for (let j = 0; j < len + la; j++) {
+    if (j < len) {
+      while (tail > head && need[q[tail - 1]] >= need[j]) tail--;
+      q[tail++] = j;
+    }
+    const i = j - la;
+    if (i < 0) continue;
+    while (q[head] < i) head++;
+    const a = need[q[head]];
+    prev = a < prev ? a : rel * prev + (1 - rel) * a;
+    g[i] = prev;
+  }
+  // moving average over [i - la, i]: every peak still gets the gain it needs
+  const out = new Float32Array(len);
+  let sum = la + 1; // gain 1 before the start
+  for (let i = 0; i < len; i++) {
+    sum += g[i] - (i > la ? g[i - la - 1] : 1);
+    out[i] = pcm[i] * gain * (sum / (la + 1));
+  }
+  return out;
 }
 
 function url(blob) {
