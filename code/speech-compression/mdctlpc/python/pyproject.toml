@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mdctlpc"
+version = "1.0.0"
+description = "MDCT-LPC speech codec with companded sparse pulses: Python bindings"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.22"]
+license = { text = "Apache-2.0" }
+
+[project.urls]
+Source = "https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression/mdctlpc"
+Demo = "https://solodskikh.dev/codec/"
+
+[tool.setuptools]
+packages = ["mdctlpc"]

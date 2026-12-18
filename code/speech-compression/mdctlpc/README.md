@@ -3,7 +3,7 @@
 The low-rate codec of the write-up [Speech compression, part 1](https://solodskikh.dev/writing/speech-compression/),
 MDCT-domain LPC with sparse pulses on a companded spectrum, packaged for use outside the
 blog: a C API with headers, a compact file format (`.mlpc`), a command-line tool that
-codes WAV files of any length, a WebAssembly build with a JavaScript wrapper, and a page
+codes WAV files of any length, [Python bindings](python/) with examples, a WebAssembly build with a JavaScript wrapper, and a page
 where anyone can try it: [solodskikh.dev/codec](https://solodskikh.dev/codec/).
 
 It is the codec the [call demo](https://solodskikh.dev/call/) uses by default. The coding
@@ -142,3 +142,4 @@ node tests/wasm_check.mjs clip.wav native.mlpc native.wav   # WebAssembly = nati
 | `wasm/exports.c` | what the WebAssembly module exports |
 | `web/` | `mdctlpc.js`, `mdctlpc.wasm`, and the demo page's scripts (copied to `/codec/` by `npm run build`) |
 | `tests/` | `test_mdctlpc.c`, `cli_test.sh`, `wasm_check.mjs` |
+| `python/` | the Python package (ctypes over the compiled library), its tests and examples |

@@ -7,7 +7,7 @@ the codecs in PyTorch, runnable examples, and the C port that runs in the browse
 |---|---|---|
 | [`codecflow/`](codecflow/) | Python library: a codec is a chain of stages, and its bitrate is counted from what is actually sent. Every codec in the post is built with it. | `pip install -e codecflow` |
 | [`examples/`](examples/) | the codec listings of the post, each a runnable file that prints its bitrate and PESQ | `python examples/mulaw.py` |
-| [`mdctlpc/`](mdctlpc/) | C library of the post's low-rate codec: headers, `.mlpc` file format, command line, WebAssembly | [solodskikh.dev/codec](https://solodskikh.dev/codec/) |
+| [`mdctlpc/`](mdctlpc/) | C library of the post's low-rate codec: headers, `.mlpc` file format, command line, WebAssembly, [Python bindings](mdctlpc/python/) | [solodskikh.dev/codec](https://solodskikh.dev/codec/) |
 | [`call/`](call/) | peer-to-peer browser voice call that runs our codecs (C compiled to WebAssembly, Cloudflare signaling) | [solodskikh.dev/call](https://solodskikh.dev/call/) |
 | [`codebooks/`](codebooks/), [`filters/`](filters/) | trained LSF codebooks and learned post-filters (small PyTorch tensors) | loaded by the examples and the C tables |
 | [`data/clips/`](data/clips/) | the test sentences (LibriTTS-R, CC BY 4.0; sources in `sources.json`) | used by the examples |
