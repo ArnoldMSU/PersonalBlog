@@ -426,6 +426,10 @@ def count_params(m):
 
 def build_from_checkpoint(ck):
     """The network a train.py checkpoint describes (either decoder family)."""
+    if ck["arch"] == "waxdec":
+        from .waxdec import BandSplitDecoder
+        return BandSplitDecoder(ck["cfg"]["hop"], mastering=ck["mastering"],
+                                postnet=ck.get("postnet", False))
     if ck["arch"] == "bindec":
         from .bindec import BinConvDecoder
         return BinConvDecoder(ck["cfg"]["hop"], mastering=ck["mastering"],

@@ -26,6 +26,7 @@ from nn.data import Segments
 from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_loss,
                        lsgan_g_loss, multires_stft_loss)
 from nn.bindec import BinConvDecoder
+from nn.waxdec import BandSplitDecoder
 from nn.losses import wavelet_loss
 from nn.model import ExcitationNet, count_params, dsp_decode, mdct
 
@@ -225,6 +226,8 @@ def main():
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
     if a.arch == "bindec":   # per-bin conv decoder (the 2023 design on our features)
         net = BinConvDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
+    elif a.arch == "waxdec":   # octave bands decoded coarse to fine (2023 WAX design)
+        net = BandSplitDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
     else:
         net = ExcitationNet(a.arch, not a.no_mastering, N, a.postnet, a.feedback, a.head).to(dev)
     disc = MultiScaleSTFTDiscriminator(
@@ -300,7 +303,7 @@ def main():
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
         with torch.autocast(**amp):
-            if a.arch == "bindec":   # output feedback detached in pretraining
+            if a.arch in ("bindec", "waxdec"):   # feedback detached in pretraining
                 U, y = gen_fwd(feats, detach_feedback=step < a.pretrain_steps)
             elif a.feedback:   # detached in pretraining, then the gradient ramps in
                 ramp = (step - a.pretrain_steps) / max(1, a.fb_handover)
