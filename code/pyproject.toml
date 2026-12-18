@@ -1,0 +1,7 @@
+# Lint and format settings for all Python code under code/ (see docs/code-style.md).
+[tool.ruff]
+line-length = 90
+
+[tool.ruff.lint]
+# The 90-column limit is checked, not only formatted.
+extend-select = ["E501"]
