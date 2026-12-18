@@ -271,7 +271,7 @@ def arrow(x0, y0, x1, y1, color=INK2):
 
 
 def cover():
-    body = [f'<rect width="{W}" height="{H}" fill="{BG}"/>']
+    body = [f'<rect width="{W}" height="{H}" fill="#ffffff"/>']  # the card's white
     top, base, ph = 112, 372, 180
     for x, s in ((96, "pulses + noise"), (600, "envelope 1/A"), (1150, "reverb h[n]")):
         body.append(text(x, top, s, 12 * S, INK2)[0])

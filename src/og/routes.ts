@@ -41,7 +41,7 @@ async function coverPhoto(p: Post): Promise<string | undefined> {
   }
   if (!fsPath) return undefined;
   const sharp = (await import('sharp')).default;
-  const jpg = await sharp(fsPath).rotate().resize(1008, 1100, cover?.src?.endsWith('.svg') ? { fit: 'contain', background: '#f5f5f7' } : { fit: 'cover', position: 'attention' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
+  const jpg = await sharp(fsPath).rotate().resize(1008, 1100, cover?.src?.endsWith('.svg') ? { fit: 'contain', background: '#ffffff' } : { fit: 'cover', position: 'attention' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
   return `data:image/jpeg;base64,${jpg.toString('base64')}`;
 }
 
