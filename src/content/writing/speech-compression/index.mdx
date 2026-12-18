@@ -12,6 +12,9 @@ subtitle: Why calls sound like telephones, and how a codec sends a voice in a fe
 excerpt: Classic speech codecs transmit a model of the vocal tract and its excitation instead of the waveform. We rebuild them stage by stage, with audio at every step, and end at a transform coder with an LPC envelope and a sparse-pulse excitation that a small neural network will build on.
 category: research
 date: 2026-12-16
+cover: ./cover.svg
+coverFit: contain
+coverAlt: 'The source-filter chain, a glottal pulse train, the vocal-tract envelope over the harmonics and a room reverb, flowing into a dark card of dots: the real spectrogram of a spoken sentence, original on the left and our 12 kbps coder on the right.'
 coverVisual: speech
 coverCaption: Fig. 1 — Speech spectra over time. Harmonics ride on the vocal-tract envelope; a codec sends the envelope and a few numbers about the source.
 tags: [Speech compression, Signal processing, Codecs]

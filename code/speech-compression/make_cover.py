@@ -1,17 +1,17 @@
-"""Cover options for the speech write-up, in the style of the home page hero: a dark
-card of halftone dots and a wireframe object in front of it.
+"""Cover of the speech write-up: the source-filter chain of the vocoder video flowing into
+the real spectrogram of a spoken sentence, drawn as halftone dots on the site's dark card
+(as in the home page hero).
 
-The dots are real: the spectrogram of the post's 16 kHz demo clip (left half, 256 kbps
-PCM) and of the same clip after our 12 kbps coder (right half), one dot per time-frequency
-cell, sized by loudness. The wireframe lips are the mouth from the vocoder video, a
-surface over (corner-to-corner, inner edge-to-border), lines darker toward the viewer.
+Top row, left to right: the excitation (a glottal pulse train with a little aspiration
+noise), the vocal-tract envelope 1/|A| over the harmonics (the real LPC envelope and pitch
+of the loudest vowel of the demo clip), and a room's impulse response h[n]. Below: the
+spectrogram of the demo clip, one dot per time-frequency cell sized by loudness; the
+left half is the original, the right half the same moments after our 12 kbps coder.
 
-    a  hero: dark card of dots, lips in front of its edge, two pills
-    b  light: large lips over the real waveform of the clip
-    c  card only: dots with the lips drawn inside in white
-    d  the vocoder chain: pulses + noise -> envelope 1/A -> reverb h[n] -> the dots
+Text is converted to outlines with the site's fonts (src/og/fonts), so the SVG looks the
+same everywhere, also as an <img> and in link previews.
 
-    python make_cover.py OUT_DIR   # writes cover-a.svg ... cover-d.svg
+    python make_cover.py ../../src/content/writing/speech-compression/cover.svg
 """
 
 import sys
@@ -20,361 +20,286 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 import torch
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.ttLib import TTFont
 
-AUDIO = Path(__file__).resolve().parents[2] / "public/audio/speech-compression"
+ROOT = Path(__file__).resolve().parents[2]
+AUDIO = ROOT / "public/audio/speech-compression"
+MONO = TTFont(ROOT / "src/og/fonts/JetBrainsMono-Regular.ttf")
 W, H = 1600, 1200
-BG, CARD, INK, SOFT, ACCENT = "#f5f5f7", "#111113", "#1d1d1f", "#c7c7cc", "#E8682A"
-MONO = "JetBrains Mono, ui-monospace, monospace"
-OPEN_A = (200, 0.95, 130, 0.65, 44, 62, 0.0)  # mouth for /a/
+BG, NIGHT, INK, INK2, SOFT, ACCENT = (
+    "#f5f5f7",
+    "#131416",
+    "#1d1d1f",
+    "#6e6e73",
+    "#c7c7cc",
+    "#E8682A",
+)
+S = 2.6  # cover pixels per CSS pixel when the card shows it about 600 px wide
 
 
 # ----------------------------------------------------------------------------------------
-# Real spectrogram as halftone dots
+# Drawing helpers
 # ----------------------------------------------------------------------------------------
 
 
-def spectrogram(name, start=0.35, dur=1.5, rate=16000, hop=200, n_fft=1024):
+def text(x, y, s, size, fill, font=MONO):
+    """Text as outlines: x, y is the left end of the baseline."""
+    glyphs, cmap = font.getGlyphSet(), font.getBestCmap()
+    k = size / font["head"].unitsPerEm
+    out, pen_x = [], x
+    for ch in s:
+        name = cmap.get(ord(ch), ".notdef")
+        pen = SVGPathPen(glyphs)
+        glyphs[name].draw(TransformPen(pen, (k, 0, 0, -k, pen_x, y)))
+        if pen.getCommands():
+            out.append(pen.getCommands())
+        pen_x += glyphs[name].width * k
+    return f'<path d="{" ".join(out)}" fill="{fill}"/>', pen_x - x
+
+
+def smooth(points):
+    """Path through the points as Catmull-Rom curves in cubic Bezier form."""
+    p = np.asarray(points, dtype=float)
+    d = [f"M{p[0, 0]:.2f},{p[0, 1]:.2f}"]
+    for i in range(len(p) - 1):
+        a, b, c, e = p[max(i - 1, 0)], p[i], p[i + 1], p[min(i + 2, len(p) - 1)]
+        c1, c2 = b + (c - a) / 6, c - (e - b) / 6
+        d.append(
+            f"C{c1[0]:.2f},{c1[1]:.2f} {c2[0]:.2f},{c2[1]:.2f} {c[0]:.2f},{c[1]:.2f}"
+        )
+    return " ".join(d)
+
+
+def line(x0, y0, x1, y1, color, width, extra=""):
+    return (
+        f'<line x1="{x0:.2f}" y1="{y0:.2f}" x2="{x1:.2f}" y2="{y1:.2f}" stroke="{color}" '
+        f'stroke-width="{width}" stroke-linecap="round"{extra}/>'
+    )
+
+
+def arrow(x0, y0, x1, y1):
+    """A thin arrow with an open chevron head."""
+    v = np.array([x1 - x0, y1 - y0], dtype=float)
+    v /= np.linalg.norm(v)
+    n = np.array([-v[1], v[0]])
+    tip = np.array([x1, y1])
+    a, b = tip - 16 * v + 9 * n, tip - 16 * v - 9 * n
+    return line(x0, y0, x1, y1, INK, 2.6 * 1.0) + (
+        f'<path d="M{a[0]:.1f},{a[1]:.1f} L{x1},{y1} L{b[0]:.1f},{b[1]:.1f}" '
+        f'fill="none" stroke="{INK}" stroke-width="2.6" stroke-linecap="round" '
+        'stroke-linejoin="round"/>'
+    )
+
+
+def dot(x, y, r=7.0):
+    """The site's chart dot: ink with a white ring."""
+    return (
+        f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r}" fill="{INK}" stroke="#ffffff" '
+        'stroke-width="3"/>'
+    )
+
+
+def pill(x, y, s, dark):
+    """The hero's mono pill: 12 px text, 8 x 16 px padding, scaled to the cover."""
+    size, px, py = 11 * S, 14 * S, 7 * S
+    probe, w = text(0, 0, s, size, "#000")
+    h = size + 2 * py
+    bg, fg = ("#2b2c2f", BG) if dark else ("rgba(255,255,255,0.92)", INK)
+    body, _ = text(x + px, y + py + 0.78 * size, s, size, fg)
+    return (
+        f'<rect x="{x:.1f}" y="{y:.1f}" width="{w + 2 * px:.1f}" height="{h:.1f}" '
+        f'rx="{h / 2:.1f}" fill="{bg}"/>' + body,
+        w + 2 * px,
+        h,
+    )
+
+
+# ----------------------------------------------------------------------------------------
+# Data: the demo clip
+# ----------------------------------------------------------------------------------------
+
+
+def load(name):
     x, sr = sf.read(AUDIO / name)
-    assert sr == rate, name
-    x = torch.tensor(x[int(start * sr) : int((start + dur) * sr)], dtype=torch.float64)
-    win = torch.hann_window(n_fft, dtype=torch.float64)
-    S = torch.stft(x, n_fft, hop, window=win, return_complex=True).abs() ** 2
-    return 10 * torch.log10(S + 1e-10)  # (freq, time) in dB
+    return np.asarray(x, dtype=np.float64), sr
 
 
-def cells(S, rows, cols, f_max=3600, rate=16000):
-    """Mean power in dB on a grid, linear in frequency so the harmonics show."""
-    n_f = S.shape[0]
-    edges = np.linspace(60, f_max, rows + 1)
-    bins = (edges / (rate / 2) * (n_f - 1)).round().astype(int)
-    t_edges = np.linspace(0, S.shape[1], cols + 1).round().astype(int)
-    P = 10 ** (S.numpy() / 10)
-    G = np.zeros((rows, cols))
-    for r in range(rows):
-        b0, b1 = bins[r], max(bins[r + 1], bins[r] + 1)
-        for c in range(cols):
-            G[r, c] = P[b0:b1, t_edges[c] : max(t_edges[c + 1], t_edges[c] + 1)].mean()
-    G = 10 * np.log10(G + 1e-12)
-    return G
-
-
-def dots(G, x0, y0, w, h, top_db, color="#ffffff", rmax=None):
-    rows, cols = G.shape
-    dx, dy = w / cols, h / rows
-    rmax = rmax or 0.46 * min(dx, dy)
-    q = np.clip((G - (top_db - 46)) / 46, 0, 1) ** 1.1
-    out = []
-    for r in range(rows):
-        for c in range(cols):
-            rad = 0.9 + (rmax - 0.9) * q[r, c]
-            op = 0.18 + 0.82 * q[r, c]
-            cx, cy = x0 + (c + 0.5) * dx, y0 + h - (r + 0.5) * dy
-            out.append(
-                f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{rad:.2f}" fill="{color}" '
-                f'fill-opacity="{op:.2f}"/>'
-            )
-    return out
-
-
-def split_card(x0, y0, w, h, rows=84, cols=84):
-    """Left half the original, right half our 12 kbps decode, same moments in time."""
-    a = cells(spectrogram("board-orig.wav"), rows, cols)
-    b = cells(spectrogram("board-pulses-12.wav"), rows, cols)
-    top = max(a.max(), b.max())
-    half = cols // 2
-    G = np.concatenate([a[:, :half], b[:, half:]], 1)
-    return dots(G, x0 + 28, y0 + 28, w - 56, h - 56, top)
-
-
-# ----------------------------------------------------------------------------------------
-# Wireframe lips (the vocoder video's mesh)
-# ----------------------------------------------------------------------------------------
-
-
-def rotate(P, yaw, pitch):
-    cy, sy, cp, sp = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch)
-    x, y, z = P[..., 0], P[..., 1], P[..., 2]
-    x, z = cy * x + sy * z, -sy * x + cy * z
-    y, z = cp * y - sp * z, sp * y + cp * z
-    return np.stack([x, y, z], -1)
-
-
-def lips_mesh(Wc, ratio, h, p, tu, tl, yaw=0.0, pitch=0.12, nu=64, nv=14):
-    """Upper and lower lip grids (nu, nv, 3): x right, y up, z toward the viewer."""
-    v = np.linspace(0, 1, nv)[None, :]
-    s_ = 0.5 - 0.5 * np.cos(np.pi * v)
-    a = ratio * Wc
-    grids = []
-    for sign, b_ in ((1, 0.42 * h), (-1, 0.58 * h)):
-        u = np.linspace(-1, 1, nu)
-        xi = u * Wc
-        yi = sign * b_ * np.clip(1 - (xi / a) ** 2, 0, 1) ** p
-        au = np.abs(u)
-        if sign > 0:  # Cupid's bow
-            bow = (
-                1
-                + 0.16 * np.exp(-(((au - 0.2) / 0.11) ** 2))
-                - 0.22 * np.exp(-((u / 0.075) ** 2))
-            )
-            T = tu * np.clip(1 - au**2.4, 0, 1) ** 0.75 * bow
-            bulge = 0.55 * tu + 6
-        else:
-            T = tl * np.clip(1 - au**2.0, 0, 1) ** 0.55
-            bulge = 0.75 * tl + 8
-        d = np.gradient(np.c_[xi, yi], axis=0)
-        n = np.c_[-d[:, 1], d[:, 0]] * sign
-        n = 0 * n + np.c_[np.zeros(nu), sign * np.ones(nu)]
-        X = xi[:, None] + (T * n[:, 0])[:, None] * s_
-        Y = yi[:, None] + (T * n[:, 1])[:, None] * s_
-        Z = (
-            (bulge * T / max(tu, tl))[:, None]
-            * np.sin(np.pi * (0.12 + 0.88 * v))
-            * (0.35 + 0.65 * (1 - au**2))[:, None]
-        )
-        back = 0.55 * Wc * (1 - np.sqrt(np.clip(1 - (X / (1.45 * Wc)) ** 2, 0, 1)))
-        grids.append(rotate(np.stack([X, Y, Z - back], -1), yaw, pitch))
-    return grids
-
-
-def lips(cx, cy, scale, ink, soft, yaw=-0.35, width=1.0):
-    Wc, ratio, h, p, tu, tl, _ = OPEN_A
-    grids = lips_mesh(Wc * scale, ratio, h * scale, p, tu * scale, tl * scale, yaw=yaw)
-    z_all = np.concatenate([g[..., 2].ravel() for g in grids])
-    lo, span = z_all.min(), np.ptp(z_all) + 1e-9
-    ink, soft = np.array(hex_rgb(ink)), np.array(hex_rgb(soft))
-    segs = []
-    for g in grids:
-        k = 1800.0 / (1800.0 - g[..., 2])
-        P = np.stack([cx + g[..., 0] * k, cy - g[..., 1] * k], -1)
-        for A, Z in ((P, g[..., 2]), (P.transpose(1, 0, 2), g[..., 2].T)):
-            for i in range(A.shape[0]):
-                for j in range(A.shape[1] - 1):
-                    q = ((Z[i, j] + Z[i, j + 1]) / 2 - lo) / span
-                    segs.append((q, A[i, j], A[i, j + 1]))
-    segs.sort(key=lambda s: s[0])
-    out = []
-    for q, a, b in segs:
-        col = soft + (ink - soft) * q**1.2
-        out.append(
-            f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" '
-            f'stroke="#{"".join(f"{int(c):02x}" for c in col)}" '
-            f'stroke-width="{width * (0.6 + 1.1 * q):.2f}" stroke-linecap="round"/>'
-        )
-    return out
-
-
-def hex_rgb(h):
-    return [int(h[i : i + 2], 16) for i in (1, 3, 5)]
-
-
-# ----------------------------------------------------------------------------------------
-# Pieces and options
-# ----------------------------------------------------------------------------------------
-
-
-def pill(x, y, text, dark=True):
-    w = 15.2 * len(text) + 40
-    fill, color = ("#2a2a2d", "#f5f5f7") if dark else ("#ffffff", INK)
-    return (
-        f'<rect x="{x}" y="{y}" width="{w:.0f}" height="52" rx="26" fill="{fill}" '
-        f'fill-opacity="0.92"/><text x="{x + 20}" y="{y + 34}" font-family="{MONO}" '
-        f'font-size="25" fill="{color}">{text}</text>'
+def vowel(n=512, order=18):
+    """Pitch and LPC envelope (dB over 0-4 kHz) of the loudest frame of the clip."""
+    x, sr = load("board-orig.wav")
+    x = np.append(x[0], x[1:] - 0.9 * x[:-1])
+    start = max(
+        range(0, len(x) - n, n // 2), key=lambda i: float(x[i : i + n] @ x[i : i + n])
     )
-
-
-def svg(body):
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
-        f'width="{W}" height="{H}"><rect width="{W}" height="{H}" fill="{BG}"/>\n'
-        + "\n".join(body)
-        + "\n</svg>\n"
-    )
-
-
-def option_a():
-    x0, y0, w, h = 520, 90, 1000, 1020
-    body = [f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56" fill="{CARD}"/>']
-    body += split_card(x0, y0, w, h)
-    body.append(
-        f'<line x1="{x0 + w / 2}" y1="{y0 + 40}" x2="{x0 + w / 2}" y2="{y0 + h - 40}" '
-        f'stroke="{ACCENT}" stroke-width="3" stroke-dasharray="2 10" '
-        f'stroke-linecap="round"/>'
-    )
-    body.append(pill(x0 + 36, y0 + 36, "PCM · 256 kbps"))
-    body.append(pill(x0 + w - 330, y0 + h - 88, "ours · 12 kbps"))
-    # dark lines on the page, light lines where the lips cross the card (as on the home)
-    clip = f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56"/>'
-    body.append(
-        f'<defs><clipPath id="in">{clip}</clipPath><mask id="out">'
-        f'<rect width="{W}" height="{H}" fill="#fff"/>'
-        f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56" fill="#000"/>'
-        "</mask></defs>"
-    )
-    args = dict(cx=560, cy=840, scale=1.9, yaw=-0.12, width=1.1)
-    body.append('<g mask="url(#out)">')
-    body += lips(ink=INK, soft="#b8b8bd", **args)
-    body.append('</g><g clip-path="url(#in)">')
-    body += lips(ink="#ffffff", soft="#4a4a4e", **args)
-    body.append("</g>")
-    return svg(body)
-
-
-def option_b():
-    x, sr = sf.read(AUDIO / "board-orig.wav")
-    x = x[int(0.35 * sr) : int(1.85 * sr)]
-    x = x / np.abs(x).max()
-    n = len(x)
-    body = []
-    step = 6
-    for i in range(0, n - step, step):
-        seg = x[i : i + step]
-        xx = 100 + 1400 * i / n
-        hi, lo = seg.max(), seg.min()
-        accent = 0.66 < i / n < 0.9
-        body.append(
-            f'<line x1="{xx:.1f}" y1="{960 - 170 * hi:.1f}" x2="{xx:.1f}" '
-            f'y2="{960 - 170 * lo:.1f}" stroke="{ACCENT if accent else INK}" '
-            f'stroke-opacity="{1 if accent else 0.55}" stroke-width="1.6"/>'
-        )
-    body += lips(800, 470, 2.6, INK, "#c7c7cc", yaw=-0.25, width=1.3)
-    body.append(pill(100, 90, "/a/ · 198 Hz", dark=False))
-    return svg(body)
-
-
-def option_c():
-    x0, y0, w, h = 80, 80, 1440, 1040
-    body = [f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56" fill="{CARD}"/>']
-    body += split_card(x0, y0, w, h, rows=80, cols=120)
-    body += lips(800, 610, 2.1, "#ffffff", "#3a3a3e", yaw=-0.3, width=1.2)
-    body.append(pill(x0 + 36, y0 + 36, "PCM · 256 kbps"))
-    body.append(pill(x0 + w - 330, y0 + h - 88, "ours · 12 kbps"))
-    return svg(body)
-
-
-def vowel_frame(n=512, order=18):
-    """The loudest frame of the demo clip: its pitch and LPC envelope in dB."""
-    x, sr = sf.read(AUDIO / "board-orig.wav")
-    x = np.append(x[0], x[1:] - 0.9 * x[:-1])  # pre-emphasis, so the formants show
-    hops = range(0, len(x) - n, n // 2)
-    start = max(hops, key=lambda i: float(np.sum(x[i : i + n] ** 2)))
     f = x[start : start + n] * np.hanning(n)
     r = np.correlate(f, f, "full")[n - 1 :]
-    lag = 60 + int(np.argmax(r[60:200]))  # 80 to 266 Hz
-    a = np.linalg.solve(
-        np.array([[r[abs(i - j)] for j in range(order)] for i in range(order)])
-        + 1e-9 * r[0] * np.eye(order),
-        r[1 : order + 1],
-    )
-    freqs = np.linspace(0, 4000, 600)
+    lag = 60 + int(np.argmax(r[60:200]))
+    R = np.array([[r[abs(i - j)] for j in range(order)] for i in range(order)])
+    a = np.linalg.solve(R + 1e-9 * r[0] * np.eye(order), r[1 : order + 1])
+    freqs = np.linspace(0, 4000, 800)
     z = np.exp(-2j * np.pi * freqs[:, None] / sr * np.arange(1, order + 1)[None, :])
-    env = -20 * np.log10(np.abs(1 - z @ a))
-    return sr / lag, freqs, env
+    return sr / lag, freqs, -20 * np.log10(np.abs(1 - z @ a))
 
 
-def label(x, y, text, color="#6e6e73"):
-    return (
-        f'<text x="{x}" y="{y}" font-family="{MONO}" font-size="26" '
-        f'fill="{color}">{text}</text>'
-    )
+def grid(name, rows, cols, start=0.35, dur=1.5, f_max=4000.0):
+    """Power in dB on a rows x cols grid over [start, start + dur] s and 60 Hz..f_max."""
+    x, sr = load(name)
+    x = torch.tensor(x[int(start * sr) : int((start + dur) * sr)])
+    n_fft, hop = 1024, 128
+    win = torch.hann_window(n_fft, dtype=torch.float64)
+    P = torch.stft(x, n_fft, hop, window=win, return_complex=True).abs().pow(2).numpy()
+    f_edges = (np.linspace(60, f_max, rows + 1) / (sr / 2) * (P.shape[0] - 1)).astype(int)
+    t_edges = np.linspace(0, P.shape[1], cols + 1).astype(int)
+    G = np.zeros((rows, cols))
+    for r in range(rows):
+        band = P[f_edges[r] : max(f_edges[r + 1], f_edges[r] + 1)]
+        for c in range(cols):
+            G[r, c] = band[:, t_edges[c] : max(t_edges[c + 1], t_edges[c] + 1)].mean()
+    return 10 * np.log10(G + 1e-12)
 
 
-def arrow(x0, y, x1):
-    return (
-        f'<line x1="{x0}" y1="{y}" x2="{x1 - 6}" y2="{y}" stroke="{INK}" '
-        f'stroke-width="2.4" stroke-linecap="round"/><path d="M{x1},{y} l-16,-8 v16 z" '
-        f'fill="{INK}"/>'
-    )
+# ----------------------------------------------------------------------------------------
+# The cover
+# ----------------------------------------------------------------------------------------
 
 
-def option_d():
-    f0, freqs, env = vowel_frame()
-    body = []
-    top, base = 150, 390  # panel row: labels at top, baselines at base
-    # 1. pulses + noise, one glottal pulse per period, with a bracket for T0
-    rng = np.random.default_rng(3)
-    t = np.linspace(0, 1, 500)
-    period = 0.24
-    ph = (t / period) % 1
-    exc = np.exp(-(((ph - 0.12) / 0.018) ** 2)) - 0.25 * np.exp(
-        -(((ph - 0.2) / 0.05) ** 2)
+def excitation(x0, base, w, h):
+    """Glottal pulses (Rosenberg-like opening, sharp closure) plus smoothed noise."""
+    rng = np.random.default_rng(5)
+    t = np.linspace(0, 1, 900)
+    period = 0.225
+    ph = (t + 0.06) / period % 1
+    open_ = np.where(ph < 0.4, 0.5 - 0.5 * np.cos(np.pi * ph / 0.4), 0.0)
+    close = np.where((ph >= 0.4) & (ph < 0.5), np.cos(np.pi * (ph - 0.4) / 0.2), 0.0)
+    flow = open_ * (ph < 0.4) + close
+    d = np.gradient(flow)  # the derivative: the sharp negative spike at closure
+    d = -d / np.abs(d).max()
+    noise = np.convolve(rng.standard_normal(len(t)), np.ones(9) / 9, "same")
+    y = d + 0.07 * noise
+    pts = np.stack([x0 + w * t, base - h * (0.12 + 0.75 * y)], -1)
+    out = [line(x0, base, x0 + w, base, SOFT, 2)]
+    out.append(
+        f'<path d="{smooth(pts)}" fill="none" stroke="{INK}" stroke-width="3.2" '
+        'stroke-linejoin="round"/>'
     )
-    exc = exc + 0.05 * rng.standard_normal(len(t))
-    pts = np.stack([100 + 330 * t, base - 150 * exc], -1)
-    body.append(label(100, top, "pulses + noise"))
-    body.append(
-        f'<polyline points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in pts)}" fill="none" '
-        f'stroke="{INK}" stroke-width="2.6" stroke-linejoin="round"/>'
-    )
-    xa, xb = 100 + 330 * (period + 0.12), 100 + 330 * (2 * period + 0.12)
-    body.append(
-        f'<path d="M{xa:.0f},{top + 48} v-12 H{xb:.0f} v12" fill="none" '
-        f'stroke="{ACCENT}" stroke-width="2.4"/>'
-    )
-    body.append(label((xa + xb) / 2 - 16, top + 26, "T₀", ACCENT))
-    body.append(
-        f'<line x1="100" y1="{base + 30}" x2="430" y2="{base + 30}" '
-        f'stroke="{SOFT}" stroke-width="1.5"/>'
-    )
-    body.append(arrow(460, base - 40, 540))
-    # 2. envelope 1/A with the harmonics under it (real LPC of a vowel of the clip)
-    x0, w, h = 570, 420, 230
-    lo, hi = env.max() - 45, env.max() + 3
-    yy = lambda e: base + 30 - h * np.clip((e - lo) / (hi - lo), 0, 1)  # noqa: E731
-    body.append(label(x0, top, "envelope 1/A"))
+    # T0 bracket between two closures
+    k = np.where((ph[1:] < ph[:-1]))[0]
+    closures = [x0 + w * t[i] - w * 0.5 * period * 0.0 for i in k]
+    if len(closures) >= 3:
+        a, b = closures[1] - 0.55 * period * w, closures[2] - 0.55 * period * w
+        top = base - h - 18
+        out.append(
+            f'<path d="M{a:.1f},{top + 14} V{top} H{b:.1f} V{top + 14}" fill="none" '
+            f'stroke="{ACCENT}" stroke-width="2.6" stroke-linejoin="round"/>'
+        )
+        t0, tw = text(0, 0, "T₀", 12 * S, ACCENT)
+        lab, _ = text((a + b) / 2 - tw / 2, top - 14, "T₀", 12 * S, ACCENT)
+        out.append(lab)
+    return out
+
+
+def envelope(x0, base, w, h):
+    f0, freqs, env = vowel()
+    lo, hi = env.max() - 42, env.max() + 2
+    y = lambda e: base - h * np.clip((e - lo) / (hi - lo), 0, 1)  # noqa: E731
+    out = [line(x0, base, x0 + w, base, SOFT, 2)]
     k = 1
     while k * f0 < 4000:
-        e = np.interp(k * f0, freqs, env)
         xk = x0 + w * k * f0 / 4000
-        body.append(
-            f'<line x1="{xk:.1f}" y1="{base + 30}" x2="{xk:.1f}" '
-            f'y2="{yy(e):.1f}" stroke="{INK}" stroke-width="2.4"/>'
-        )
+        yk = y(np.interp(k * f0, freqs, env))
+        out.append(line(xk, base, xk, yk, INK, 2.6))
         k += 1
-    pts = np.stack([x0 + w * freqs / 4000, yy(env)], -1)
-    body.append(
-        f'<polyline points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in pts)}" fill="none" '
-        f'stroke="{ACCENT}" stroke-width="4" stroke-linejoin="round"/>'
+    pts = np.stack([x0 + w * freqs / 4000, y(env)], -1)
+    out.append(
+        f'<path d="{smooth(pts[::4])}" fill="none" stroke="{ACCENT}" '
+        'stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>'
     )
-    body.append(arrow(1020, base - 40, 1100))
-    # 3. reverb: direct sound, early reflections, a decaying tail
-    body.append(label(1130, top, "reverb h[n]"))
-    tail = np.abs(rng.standard_normal(260)) * np.exp(-np.arange(260) / 70)
-    for i, v in enumerate(tail):
-        xi = 1150 + 1.35 * i
-        body.append(
-            f'<line x1="{xi:.1f}" y1="{base + 30}" x2="{xi:.1f}" '
-            f'y2="{base + 30 - 70 * v:.1f}" stroke="{SOFT}" stroke-width="1"/>'
+    return out
+
+
+def reverb(x0, base, w, h):
+    rng = np.random.default_rng(11)
+    out = [line(x0, base, x0 + w, base, SOFT, 2)]
+    n = 64
+    for i in range(n):
+        t = i / n
+        v = (0.7 + 0.3 * rng.random()) * np.exp(-4.0 * t)
+        xi = x0 + 70 + (w - 70) * t
+        out.append(line(xi, base, xi, base - 0.62 * h * v, SOFT, 2))
+    for dx, v in ((0, 1.0), (22, 0.66), (38, 0.52), (58, 0.42)):
+        out.append(line(x0 + 8 + dx, base, x0 + 8 + dx, base - h * v, INK, 3.2))
+    return out
+
+
+def card(x0, y0, w, h, pitch=10.5):
+    """The dark card with the halftone spectrogram, original | ours."""
+    cols, rows = int((w - 2 * 36) / pitch), int((h - 2 * 36) / pitch)
+    a, b = grid("board-orig.wav", rows, cols), grid("board-pulses-12.wav", rows, cols)
+    G = np.concatenate([a[:, : cols // 2], b[:, cols // 2 :]], 1)
+    q = np.clip((G - (G.max() - 48)) / 48, 0, 1) ** 1.25
+    out = [
+        f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="{20 * S}" fill="{NIGHT}"/>'
+    ]
+    gx = x0 + (w - cols * pitch) / 2
+    gy = y0 + (h - rows * pitch) / 2
+    rmax = 0.47 * pitch
+    for r in range(rows):
+        cy = gy + (rows - 0.5 - r) * pitch
+        for c in range(cols):
+            cx = gx + (c + 0.5) * pitch
+            v = q[r, c]
+            rad = 1.05 + (rmax - 1.05) * v
+            op = 0.16 + 0.84 * v**0.8
+            out.append(
+                f'<circle cx="{cx:.2f}" cy="{cy:.2f}" r="{rad:.2f}" '
+                f'fill="#ffffff" fill-opacity="{op:.3f}"/>'
+            )
+    mid = gx + cols // 2 * pitch
+    out.append(
+        line(
+            mid,
+            y0 + 30,
+            mid,
+            y0 + h - 30,
+            ACCENT,
+            2.6,
+            ' stroke-dasharray="0.1 11" stroke-opacity="0.9"',
         )
-    for dx, v in ((0, 1.0), (14, 0.62), (24, 0.5), (36, 0.4)):
-        body.append(
-            f'<line x1="{1140 + dx}" y1="{base + 30}" x2="{1140 + dx}" '
-            f'y2="{base + 30 - 190 * v:.1f}" stroke="{INK}" stroke-width="3"/>'
-        )
-    # 4. the real speech it makes, as the dot spectrogram on a card below
-    cx0, cy0, cw, ch = 80, 520, 1440, 600
-    body.append(
-        f'<path d="M1300,{base + 60} C1300,{base + 110} 1300,{cy0 - 60} 1300,{cy0 - 18}" '
-        f'fill="none" stroke="{INK}" stroke-width="2.4"/>'
-        f'<path d="M1300,{cy0 - 4} l-8,-16 h16 z" fill="{INK}"/>'
     )
-    body.append(
-        f'<rect x="{cx0}" y="{cy0}" width="{cw}" height="{ch}" rx="48" fill="{CARD}"/>'
+    p1, _, _ = pill(x0 + 24 * S, y0 + 24 * S, "PCM · 256 kbps", dark=True)
+    p2, w2, h2 = pill(0, 0, "ours · 12 kbps", dark=True)
+    p2, _, _ = pill(
+        x0 + w - 24 * S - w2, y0 + 24 * S, "ours · 12 kbps", dark=True
     )
-    body += split_card(cx0, cy0, cw, ch, rows=60, cols=128)
-    body.append(pill(cx0 + 30, cy0 + 30, "speech · 16 kHz"))
-    body.append(pill(cx0 + cw - 330, cy0 + ch - 82, "ours · 12 kbps"))
-    return svg(body)
+    return out + [p1, p2]
 
 
-OPTIONS = {"a": option_a, "b": option_b, "c": option_c, "d": option_d}
-
-
-def main(out):
-    out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    for name, draw in OPTIONS.items():
-        (out / f"cover-{name}.svg").write_text(draw())
+def cover():
+    body = [f'<rect width="{W}" height="{H}" fill="{BG}"/>']
+    top, base, ph = 128, 400, 190
+    for x, s in ((96, "pulses + noise"), (600, "envelope 1/A"), (1150, "reverb h[n]")):
+        body.append(text(x, top, s, 12 * S, INK2)[0])
+    body += excitation(96, base, 400, ph)
+    body.append(arrow(520, base - ph / 2, 575, base - ph / 2))
+    body += envelope(600, base, 440, ph)
+    body.append(arrow(1065, base - ph / 2, 1120, base - ph / 2))
+    body += reverb(1150, base, 354, ph)
+    cx0, cy0, cw, ch = 96, 520, 1408, 600
+    body.append(
+        f'<path d="M1327,{base + 22} C1327,{base + 70} 1327,{cy0 - 60} 1327,{cy0 - 18}" '
+        f'fill="none" stroke="{INK}" stroke-width="2.6" stroke-linecap="round"/>'
+        f'<path d="M1318,{cy0 - 34} L1327,{cy0 - 18} L1336,{cy0 - 34}" fill="none" '
+        f'stroke="{INK}" stroke-width="2.6" stroke-linecap="round" '
+        'stroke-linejoin="round"/>'
+    )
+    body += card(cx0, cy0, cw, ch)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" '
+        f'height="{H}">\n' + "\n".join(body) + "\n</svg>\n"
+    )
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else ".")
+    Path(sys.argv[1] if len(sys.argv) > 1 else "cover.svg").write_text(cover())
