@@ -42,6 +42,7 @@ class OnTheFlyCoder:
         X = st.forward(raw)
         E = st.encode_envelope(ctx, raw, X)
         g, p, _ = st.code(X, E, features.FS)[:3]
+        p = features.feature_p(st, p)
         g = g.reshape(len(E), -1)
         kb = torch.full((len(E), 1), k / 8, dtype=E.dtype, device=E.device)
         return torch.cat([E.log(), p, g.log(), kb], 1).float()

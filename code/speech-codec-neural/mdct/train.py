@@ -69,8 +69,11 @@ class Validator:
     DNSMOS (overall, P.835) of the network, each next to the same number for the DSP-only decoder
     (computed once) so the board shows how far the network is above the classical decoder."""
 
-    def __init__(self, ds, net, scales, dev, clips=8, frames=250):
+    def __init__(self, ds, net, scales, dev, clips=8, frames=250, coder=None):
         self.val = {k: (f.to(dev), x.to(dev)) for k, (f, x) in ds.examples(clips, frames).items()}
+        if coder is not None:    # recode with the training coder (stored features are v1)
+            self.val = {k: (coder(x, torch.full((len(x),), k, device=x.device))[0], x)
+                        for k, (f, x) in self.val.items()}
         self.scales, self.N, self.fs = scales, ds.hop, ds.fs
         try:
             from torchmetrics.functional.audio.dnsmos import (
@@ -203,6 +206,8 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="load net (+disc) weights only; fresh optimizers, step 0")
     ap.add_argument("--no-init-disc", action="store_true")
+    ap.add_argument("--pulses", default="v1", choices=["v1", "v2"],
+                    help="pulse coder: v1 (first runs) or v2 (published: companding, folded, Bark)")
     ap.add_argument("--stage-plateau", type=int, default=0,
                     help="end a rollout stage early after this many validations without a 0.5%% "
                          "gain in val rec (later stages move earlier by the steps saved)")
@@ -234,6 +239,9 @@ def main():
     t_max = max(t for t, _ in sched_T)
     assert all(t_max % t == 0 for t, _ in sched_T), "every rollout length must divide the longest"
 
+    import features
+    features.set_version(a.pulses)
+    assert a.pulses == "v1" or a.on_the_fly, "v2 pulses need --on-the-fly (stored features are v1)"
     if a.on_the_fly:     # float64 coder (= reference bits); only the train ranking is float32
         from gpu_coder import OnTheFlyCoder
     ds = Segments(a.data, t_max, [int(k) for k in a.kbps.split(",")] if a.kbps else None,
@@ -295,7 +303,7 @@ def main():
     # listening examples: the same 2 clips (3 s) at several bitrates, written to TensorBoard
     ex = {k: (f.to(dev), x.to(dev)) for k, (f, x) in ds.examples(2, 150).items()
           if str(k) in a.audio_kbps.split(",")}
-    validate = Validator(ds, net, scales, dev, a.val_clips)
+    validate = Validator(ds, net, scales, dev, a.val_clips, coder=coder if a.pulses == "v2" else None)
     if step == 0:
         validate(net, tb, 0)
     if step == 0:
@@ -468,7 +476,7 @@ def main():
             net.train()
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
-                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, bd_size=a.bd_size, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
+                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet,
                             feedback=a.feedback, head=a.head, periods=a.periods), out / "last.pt")
             tb.flush()

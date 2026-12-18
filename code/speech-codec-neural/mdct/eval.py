@@ -18,9 +18,12 @@ ap.add_argument("--ckpt", required=True)
 ap.add_argument("--kbps", nargs="+", type=int, default=[3, 4, 6, 8])
 ap.add_argument("--clips", nargs="+", required=True)
 ap.add_argument("--out", required=True)
+ap.add_argument("--pulses", default=None, help="v1/v2; default: the checkpoint's")
 a = ap.parse_args()
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
 ck = torch.load(a.ckpt, map_location="cpu")
+import features
+features.set_version(a.pulses or ck.get("pulses", "v1"))
 net = build_from_checkpoint(ck)
 net.load_state_dict(ck["net"]); net.eval()
 from pesq import pesq

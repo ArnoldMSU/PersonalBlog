@@ -24,6 +24,29 @@ FS, HOP = 16000, 320
 #   3k: pitch train only (20 bit) | 4k: train + 2 pulses | 6k: + 5 | 8k: + 10
 # 2 kbps needs the LSFs every 40 ms (see plan, task 2.3); not in this table yet.
 KBPS = (3, 4, 5, 6, 7, 8)
+# pulse coder version: "v1" = pulses on the 2N time samples (first runs); "v2" = the
+# published coder (|U|^0.7 companding, pulses on the N folded MDCT positions, Bark 0.5).
+# Both give the same feature row: v2's pulse spectrum is lifted back to a 2N signal p with
+# B p = expand(D p_folded) exactly, so every decoder and the DSP reference stay unchanged.
+VERSION = "v1"
+
+
+def set_version(v: str):
+    global VERSION
+    assert v in ("v1", "v2"), v
+    VERSION = v
+
+
+def feature_p(stage, p):
+    """The 2N-sample pulse signal of the feature row, from the coder's pulses."""
+    if stage.domain != "folded" and stage.alpha == 1.0:
+        return p
+    V = stage.expand(p @ stage.basis().T)                       # flat spectrum (frames, N)
+    win, C = stage.mdct()
+    lift = getattr(stage, "_lift", None)
+    if lift is None:                                            # pinv of B^T, (N, 2N)
+        lift = stage._lift = torch.linalg.pinv((C * win).T)
+    return V @ lift
 
 
 def coder(kbps: float) -> PulseLPC:
@@ -39,6 +62,7 @@ def coder(kbps: float) -> PulseLPC:
         amp_bits=3,
         scale_quant=None,
         weight=0.5,          # error weight E^-1/2 in the pulse search
+        **(dict(alpha=0.7, domain="folded", bark=0.5) if VERSION == "v2" else {}),
     )
 
 
@@ -52,7 +76,7 @@ def encode(stage: PulseLPC, x: np.ndarray, decode: bool = True):
     codec = Codec([stage])
     res = codec(x, FS) if decode else None
     wire, ctx = codec.encode(x, FS)
-    E, g, p = ctx["envelope"], ctx["g"].reshape(len(ctx["g"]), -1), ctx["u"]
+    E, g, p = ctx["envelope"], ctx["g"].reshape(len(ctx["g"]), -1), feature_p(stage, ctx["u"])
     kb = torch.full((len(E), 1), stage.kbps / 8, dtype=E.dtype, device=E.device)
     feats = torch.cat([E.log(), p, g.log(), kb], 1)
     y = res.audio.float().cpu().numpy() if decode else None
