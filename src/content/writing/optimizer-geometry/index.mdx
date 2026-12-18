@@ -31,6 +31,11 @@ import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, Be
     'Momentum\'s velocity read as the exact gradient of a smoothed loss (Proposition 2)',
     'Gradient descent, SAM and momentum compared on one first-order surface (Proposition 1), and the least-squares surface applied to Adam (Proposition 3)',
   ]}
+  materials={[
+    { kind: 'demo', label: 'Optimizer playground', href: '/playground/optimizers/', note: 'five optimizers on one 2D loss, in the browser' },
+    { kind: 'code', label: 'Surface solver and figures', href: 'code/optimizer-geometry/', note: 'PyTorch' },
+    { kind: 'code', label: 'Benchmarks', href: 'code/optimizer-geometry/experiments/', note: 'MNIST, CIFAR-10, ViT, char-GPT' },
+  ]}
 />
 
 ## Gradient descent is a discretized gradient flow
