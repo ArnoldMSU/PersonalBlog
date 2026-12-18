@@ -37,12 +37,12 @@ def main(src: str) -> None:
         '#include "tables.h"\n',
     ]
     for tag, name in BOOKS.items():
-        books = torch.load(src / "codebooks" / f"{name}.pt")
+        books = torch.load(src / "codebooks" / f"{name}.pt", weights_only=True)
         for i, b in enumerate(books):
             assert b.shape == (1024, (3, 3, 4)[i]), b.shape
             out.append(floats(f"LSF_{tag.upper()}_{i}", b))
     for tag, name in FILTERS.items():
-        learned = torch.load(src / "filters" / f"{name}.pt")
+        learned = torch.load(src / "filters" / f"{name}.pt", weights_only=True)
         out.append(floats(f"POST_{tag}_MIX", learned["mix"]))
         out.append(floats(f"POST_{tag}_EQ", learned["eq"]))
     for tag, rate in (("wb", 16000), ("nb", 8000)):  # the post-filter's dispersion FIR

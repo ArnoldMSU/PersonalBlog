@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths: ['src/content/writing/**', 'scripts/newsletter-*.mjs', '.github/workflows/newsletter.yml']
   workflow_dispatch:
+permissions:
+  contents: read # the token can only read the repository
 concurrency: newsletter
 jobs:
   drafts:

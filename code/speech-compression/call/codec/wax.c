@@ -203,7 +203,7 @@ static void wax_decode(Codec *c, const uint8_t *in, int size, float *pcm) {
         for (int j = 0; j < BANDS; j++) scale[j] = exp(s->log_scale[bits_get(&r, SCALE_BITS)]);
         alloc(s, scale, bits);
         for (int j = 0, off = 0; j < BANDS; off += SIZES[j++]) {
-            int top = 1 << (bits[j] - 1);
+            int top = bits[j] ? 1 << (bits[j] - 1) : 0;
             for (int i = 0; i < SIZES[j]; i++) {
                 if (!bits[j]) {
                     frame[off + i] = wax_noise ? gaussian(s) * scale[j] : 0;

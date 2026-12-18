@@ -8,11 +8,22 @@
 //
 // A packet is a 5-byte header (codec, bitrate / 100, sequence number) and the codec's
 // bytes for one frame. Lost packets are concealed by the decoder.
+//
+// Packets come from other people's browsers, so they are checked before the decoder sees
+// them: a codec and bitrate the page offers, at most MAX_PAYLOAD bytes, at most
+// MAX_PACKETS_PER_S per person (the shortest frame is 10 ms: 100 packets a second).
 
 const RATE = 16000;
 const HEADER = 5;
-const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5 };
-const POST_FILTER = 1, POST_MASTER = 2, POST_BINS = 4;
+const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5, pulses2: 6 };
+const BITRATES = { // kind -> the bitrates the page offers (call.js CODECS), bits/s
+  [KIND.mulaw]: [128000], [KIND.wax]: [48000], [KIND.pulses]: [8000, 12000, 16000],
+  [KIND.opus]: [8000, 12000, 16000, 24000], [KIND.bins]: [8000, 12000, 16000],
+  [KIND.pulses2]: [8000, 12000, 16000],
+};
+const MAX_PAYLOAD = 1275; // Opus's largest frame; the receive buffer holds 4096 bytes
+const MAX_PACKETS_PER_S = 150;
+const POST_FILTER = 1, POST_MASTER = 2, POST_BINS = 4, POST_PLAIN = 8;
 
 let w = null; // the module's exports
 let ctxRate = 48000;
@@ -199,8 +210,10 @@ function openDecoder(r, kind, bps) {
   r.kind = kind, r.bps = bps, r.key = `${kind}:${bps}`;
   r.frame = w.vc_frame(r.codec), r.delay = w.vc_delay(r.codec);
   r.postDelay = 0;
-  if ((kind === KIND.pulses || kind === KIND.bins) && usePost) {
-    const flags = POST_FILTER | POST_MASTER | (kind === KIND.bins ? POST_BINS : 0);
+  if ((kind === KIND.pulses || kind === KIND.bins || kind === KIND.pulses2) && usePost) {
+    // each coder with the post-filter that scored best on it
+    const learned = { [KIND.pulses]: 0, [KIND.bins]: POST_BINS, [KIND.pulses2]: POST_PLAIN }[kind];
+    const flags = POST_FILTER | POST_MASTER | learned;
     r.post = w.vc_post_create(RATE, flags, r.frame);
     r.postDelay = w.vc_post_delay(r.post);
   }
@@ -220,13 +233,21 @@ function decodeOne(r, payload) {
   audioPort?.postMessage({ id: r.id, block }, [block.buffer]);
 }
 
+/** False when this person sends more than MAX_PACKETS_PER_S (counted per second). */
+function withinRate(r) {
+  const now = performance.now();
+  if (!r.rateSince || now - r.rateSince > 1000) r.rateSince = now, (r.rateCount = 0);
+  return ++r.rateCount <= MAX_PACKETS_PER_S;
+}
+
 function onPacket(id, buffer) {
   const packet = new Uint8Array(buffer);
   if (packet.length < HEADER) return;
   const view = new DataView(buffer);
   const kind = packet[0], bps = view.getUint16(1) * 100, seq = view.getUint16(3);
-  if (!Object.values(KIND).includes(kind)) return;
+  if (!BITRATES[kind]?.includes(bps) || packet.length - HEADER > MAX_PAYLOAD) return;
   const r = peer(id);
+  if (!withinRate(r)) return;
   if (`${kind}:${bps}` !== r.key) openDecoder(r, kind, bps);
   const now = performance.now();
   if (r.lastArrival) {
