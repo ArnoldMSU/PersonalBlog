@@ -5,6 +5,7 @@
  * ones of the post (code/optimizer-geometry/experiments/ball.py has the 1D version).
  */
 import Base from '../../layouts/Base.astro';
+import BackToPost from '../../components/BackToPost.astro';
 import { site } from '../../site.config';
 
 const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
@@ -16,6 +17,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
 >
   <main class="wrap play">
     <header class="head">
+      <BackToPost post="/writing/optimizer-geometry/" title="Optimizer geometry" />
       <span class="eyebrow in">Live demo · optimizer geometry</span>
       <h1 class="h1 in d1">Five optimizers, <span class="muted">one landscape.</span></h1>
       <p class="lead in d2">
