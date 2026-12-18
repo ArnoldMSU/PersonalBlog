@@ -15,6 +15,15 @@
  *
  * The decoder rebuilds X = g E (B p), inverse MDCT, overlap-add. Frame layout:
  *   LSF 10+10+10 | gain 6 | train T, phase, amp | positions | K amplitudes x 3 bits.
+ *
+ * Version 2 (CODEC_PULSES_V2, the default of the call) changes three things, each of
+ * which raised PESQ on held-out speakers:
+ *   - companding: the search runs on sgn U |U/s|^0.7 s (s the frame RMS of U), which
+ *     brings the harmonic peaks and the bins between them closer in size; the decoder
+ *     expands the pulse spectrum back, |V/s|^(1/0.7) s with s the RMS of V;
+ *   - folded positions: pulses on the N positions of the folded frame (B = DCT-IV)
+ *     instead of its 2N samples: fewer position bits, more pulses;
+ *   - the search weight also follows the critical-band density, (dz/df)^0.5.
  */
 #include <math.h>
 #include <stdlib.h>
@@ -31,11 +40,17 @@
 #define GAIN_BITS 6
 #define AMP_BITS 3
 #define TOP_TRAINS 16
-#define MAX_PULSES 60
+#define MAX_PULSES 80
+#define ALPHA 0.7 /* v2 companding exponent */
+#define BARK 0.5  /* v2 weight exponent on the Bark density */
 
 typedef struct {
     Codec base;
-    int N, P, K;                   /* hop, pulse positions (2N), pulses per frame */
+    int N, P, K;                   /* hop, pulse positions (2N, or N folded), pulses */
+    int v2;                        /* companding, folded positions, Bark weight */
+    double shift;                  /* atom j's frequency: pi (j + 1/2 + shift) / N */
+    double *pwin;                  /* window on the pulse positions (ones when folded) */
+    double *density;               /* v2: (dz/df)^BARK per bin, mean of dz/df = 1 */
     int t_min, t_bits, phase_bits; /* pitch train: periods t_min .. t_min + 2^t_bits - 1 */
     double *win;                   /* sine window (2N); B = MDCT of the windowed samples */
     DCT4 *dct;                     /* the MDCT runs as a fold and a DCT-IV */
@@ -54,6 +69,9 @@ typedef struct {
 /* -------------------------------------------------------------------------------------
  * Small helpers
  * ------------------------------------------------------------------------------------- */
+/* Critical-band rate z(f) in Bark (Zwicker and Terhardt 1980). */
+static double bark(double f) { return 13 * atan(0.00076 * f) + 3.5 * atan((f / 7500) * (f / 7500)); }
+
 /* b-bit midrise level of u: (i + 1/2) step, i clamped to [-2^(b-1), 2^(b-1) - 1]. */
 static int midrise_index(double u, int bits, double step) {
     int top = 1 << (bits - 1);
@@ -79,37 +97,48 @@ static int gain_index(const Pulses *s, double v) {
     return best;
 }
 
-/* B^T v (2N values) from v (N): the transposed MDCT, then the window. */
+/* B^T v (P values) from v (N): the transposed MDCT, then the window; or, folded, the
+ * DCT-IV (its own transpose). */
 static void basis_t(const Pulses *s, const double *v, double *out) {
+    if (s->v2) return dct4_run(s->dct, v, out);
     mdct_transpose(s->dct, v, out);
     for (int n = 0; n < s->P; n++) out[n] *= s->win[n];
 }
 
-/* B u (N values) from u (2N): the MDCT of the windowed samples. */
+/* B u (N values) from u (P): the MDCT of the windowed samples, or the DCT-IV. */
 static void basis(const Pulses *s, const double *u, double *out) {
+    if (s->v2) return dct4_run(s->dct, u, out);
     double x[1280];
     for (int n = 0; n < s->P; n++) x[n] = u[n] * s->win[n];
     mdct_forward(s->dct, x, out);
 }
 
-/* norm_j = sum_k a_k B_kj^2 for all 2N columns j. With C_kj^2 = (1 + cos 2 theta_kj) / N
+/* v2: the power law on a flat spectrum, |v/s|^e s with s its RMS (sign kept). */
+static void power_law(double *v, int n, double e) {
+    double s = 0;
+    for (int i = 0; i < n; i++) s += v[i] * v[i];
+    s = sqrt(s / n) + 1e-9;
+    for (int i = 0; i < n; i++) v[i] = v[i] == 0 ? 0 : copysign(pow(fabs(v[i]) / s, e) * s, v[i]);
+}
+
+/* norm_j = sum_k a_k B_kj^2 for all P columns j. With C_kj^2 = (1 + cos 2 theta_kj) / N
  * the cosine sum is one N-point FFT: sum_k a_k cos(2 pi (k + 1/2) s_j / N),
- * s_j = j + 1/2 + N/2. */
+ * s_j = j + 1/2 + shift (shift N/2 for the MDCT, 0 folded). */
 static void column_norms(const Pulses *s, const double *a, double *norm) {
     int N = s->N;
     Complex b[1024], F[1024];
     double total = 0;
     for (int k = 0; k < N; k++) {
-        double ang = M_PI * k * (1.0 / N + 1);
+        double ang = 2 * M_PI * k * (0.5 + s->shift) / N;
         b[k] = (Complex){a[k] * cos(ang), a[k] * sin(ang)};
         total += a[k];
     }
     fft_run(s->fft_n, b, F, +1);
     for (int j = 0; j < s->P; j++) {
-        double sj = j + 0.5 + N / 2.0, ang = M_PI * sj / N;
+        double sj = j + 0.5 + s->shift, ang = M_PI * sj / N;
         Complex f = F[j % N];
         double c = f.re * cos(ang) - f.im * sin(ang);
-        norm[j] = s->win[j] * s->win[j] * (total + c) / N;
+        norm[j] = s->pwin[j] * s->pwin[j] * (total + c) / N;
     }
 }
 
@@ -164,7 +193,7 @@ static void atom(const Pulses *s, int j, double *out) {
     /* B_kj = sqrt(2/N) cos((k + 1/2) th) win_j, th = pi (j + 1/2 + N/2) / N, by the
      * recurrence cos((k + 1) th) = 2 cos th cos(k th) - cos((k - 1) th) on half steps */
     int N = s->N;
-    double th = M_PI * (j + 0.5 + N / 2.0) / N, c2 = 2 * cos(th), amp = sqrt(2.0 / N) * s->win[j];
+    double th = M_PI * (j + 0.5 + s->shift) / N, c2 = 2 * cos(th), amp = sqrt(2.0 / N) * s->pwin[j];
     double prev = cos(-0.5 * th), cur = cos(0.5 * th);
     for (int k = 0; k < N; k++) {
         out[k] = s->Lw[k] * amp * cur;
@@ -257,23 +286,31 @@ static void pursuit(Pulses *s, Frame *f, double *amp) {
 }
 
 static void encode_frame(Pulses *s, Frame *f) {
-    int N = s->N, P = s->P;
+    int N = s->N;
     double k[ORDER], a[ORDER], amp[MAX_PULSES + 1];
 
     /* MDCT and LPC of the windowed 2N samples */
-    for (int n = 0; n < P; n++) s->y[n] = s->raw[n] * s->win[n];
+    for (int n = 0; n < 2 * N; n++) s->y[n] = s->raw[n] * s->win[n];
     envelope_analyze(&s->env, s->y, k);
-    basis(s, s->raw, s->X);
+    mdct_forward(s->dct, s->y, s->X);
 
     envelope_encode(&s->env, k, f->lsf);
     envelope_decode(&s->env, f->lsf, a); /* the encoder works with the decoder's envelope */
     envelope_curve(&s->env, a, s->E);
+    if (s->v2) { /* compand the flat spectrum U = X / E */
+        for (int i = 0; i < N; i++) s->X[i] /= s->E[i];
+        power_law(s->X, N, ALPHA);
+        for (int i = 0; i < N; i++) s->X[i] *= s->E[i];
+    }
 
     /* gain of the flat spectrum, perceptual weight */
     double u2 = 0, wsum = 0;
     for (int i = 0; i < N; i++) u2 += (s->X[i] / s->E[i]) * (s->X[i] / s->E[i]);
     double g = s->gain[gain_index(s, sqrt(u2 / N) + 1e-9)];
-    for (int i = 0; i < N; i++) s->w[i] = 1 / sqrt(s->E[i]), wsum += s->w[i];
+    for (int i = 0; i < N; i++) {
+        s->w[i] = 1 / sqrt(s->E[i]) * (s->v2 ? s->density[i] : 1);
+        wsum += s->w[i];
+    }
     for (int i = 0; i < N; i++) {
         s->w[i] /= wsum / N;
         s->Xw[i] = s->X[i] * s->w[i];
@@ -357,6 +394,7 @@ static void synthesize(Pulses *s, const Frame *f, double *X) {
     for (int n = f->phase; n < s->P; n += f->T) s->p[n] += amp_level(f->train_amp);
     for (int i = 0; i < s->K; i++) s->p[f->pos[i]] += amp_level(f->amp[i]);
     basis(s, s->p, X);
+    if (s->v2) power_law(X, s->N, 1 / ALPHA); /* expand */
     for (int k = 0; k < s->N; k++) X[k] *= s->gain[f->gain] * s->E[k];
 }
 
@@ -370,7 +408,8 @@ static void pulses_decode(Codec *c, const uint8_t *in, int size, float *pcm) {
     } else { /* lost: the last spectrum, fading */
         for (int k = 0; k < N; k++) s->last_X[k] *= 0.5;
     }
-    basis_t(s, s->last_X, s->y);
+    mdct_transpose(s->dct, s->last_X, s->y); /* inverse MDCT */
+    for (int n = 0; n < 2 * N; n++) s->y[n] *= s->win[n];
     for (int n = 0; n < N; n++) {
         pcm[n] = (float)(s->overlap[n] + s->y[n]);
         s->overlap[n] = s->y[N + n];
@@ -382,7 +421,7 @@ static void pulses_destroy(Codec *c) {
     binomials_free(&s->binom);
     dct4_destroy(s->dct);
     fft_destroy(s->fft_n);
-    double *bufs[] = {s->win, s->prev_in, s->overlap, s->last_X, s->raw, s->X, s->E,
+    double *bufs[] = {s->win, s->pwin, s->density, s->prev_in, s->overlap, s->last_X, s->raw, s->X, s->E,
                       s->w, s->Lw, s->Xw, s->corr, s->norm, s->atoms, s->r, s->p, s->y,
                       s->t_score};
     for (size_t i = 0; i < sizeof bufs / sizeof *bufs; i++) free(bufs[i]);
@@ -402,11 +441,12 @@ static int pulse_bits(const Pulses *s, int K) {
     return head + combinadic_bits(&s->binom, s->P, K) + K * AMP_BITS;
 }
 
-Codec *pulses_create(int rate, int bps) {
+/* v2: 0 for the pulse coder of the write-up, 1 for version 2 (see the top). */
+Codec *pulses_create(int rate, int bps, int v2) {
     if (rate != 16000) return NULL; /* the trained tables here are for 16 kHz */
     Pulses *s = calloc(1, sizeof *s);
-    int N = 320, P = 2 * N;
-    s->N = N, s->P = P;
+    int N = 320, P = v2 ? N : 2 * N;
+    s->N = N, s->P = P, s->v2 = v2, s->shift = v2 ? 0 : N / 2.0;
     s->t_min = 40, s->t_bits = 8;
     s->phase_bits = ceil_log2(s->t_min + (1 << s->t_bits));
     envelope_init(&s->env, N, rate);
@@ -418,8 +458,20 @@ Codec *pulses_create(int rate, int bps) {
         s->gain[i] = exp(s->log_gain[i]);
     }
 
-    s->win = malloc(sizeof(double) * P);
-    for (int n = 0; n < P; n++) s->win[n] = sin(M_PI * (n + 0.5) / P);
+    s->win = malloc(sizeof(double) * 2 * N);
+    for (int n = 0; n < 2 * N; n++) s->win[n] = sin(M_PI * (n + 0.5) / (2 * N));
+    s->pwin = malloc(sizeof(double) * P);
+    for (int n = 0; n < P; n++) s->pwin[n] = v2 ? 1 : s->win[n];
+    s->density = malloc(sizeof(double) * N);
+    { /* Bark density dz/df at the bin centres, mean 1, to the power BARK */
+        double df = (double)rate / (2 * N), mean = 0;
+        for (int k = 0; k < N; k++) {
+            double f = (k + 0.5) * df;
+            s->density[k] = (bark(f + df / 2) - bark(f - df / 2)) / df;
+            mean += s->density[k] / N;
+        }
+        for (int k = 0; k < N; k++) s->density[k] = pow(s->density[k] / mean, BARK);
+    }
     s->dct = dct4_create(N);
     s->fft_n = fft_create(N);
 
@@ -434,7 +486,7 @@ Codec *pulses_create(int rate, int bps) {
     s->prev_in = calloc(N, sizeof(double));
     s->overlap = calloc(N, sizeof(double));
     s->last_X = calloc(N, sizeof(double));
-    s->raw = calloc(P, sizeof(double));
+    s->raw = calloc(2 * N, sizeof(double));
     s->X = calloc(N, sizeof(double));
     s->E = calloc(N, sizeof(double));
     s->w = calloc(N, sizeof(double));
@@ -445,14 +497,14 @@ Codec *pulses_create(int rate, int bps) {
     s->atoms = calloc((size_t)(MAX_PULSES + 1) * N, sizeof(double));
     s->r = calloc(N, sizeof(double));
     s->p = calloc(P, sizeof(double));
-    s->y = calloc(P, sizeof(double));
+    s->y = calloc(2 * N, sizeof(double));
     int trains = 0;
     for (int T = s->t_min; T < s->t_min + (1 << s->t_bits); T++) trains += T;
     s->t_score = calloc(trains, sizeof(double));
     s->t_index = calloc(trains, sizeof(int));
 
     Codec *c = &s->base;
-    c->kind = CODEC_PULSES, c->rate = rate, c->bps = bps;
+    c->kind = v2 ? CODEC_PULSES_V2 : CODEC_PULSES, c->rate = rate, c->bps = bps;
     c->frame = N, c->delay = N;
     c->max_bytes = (ENV_BITS + GAIN_BITS + pulse_bits(s, K) + 7) / 8;
     c->encode = pulses_encode, c->decode = pulses_decode, c->destroy = pulses_destroy;

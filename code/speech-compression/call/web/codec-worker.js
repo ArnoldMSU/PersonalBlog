@@ -11,8 +11,8 @@
 
 const RATE = 16000;
 const HEADER = 5;
-const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5 };
-const POST_FILTER = 1, POST_MASTER = 2, POST_BINS = 4;
+const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5, pulses2: 6 };
+const POST_FILTER = 1, POST_MASTER = 2, POST_BINS = 4, POST_PLAIN = 8;
 
 let w = null; // the module's exports
 let ctxRate = 48000;
@@ -199,8 +199,10 @@ function openDecoder(r, kind, bps) {
   r.kind = kind, r.bps = bps, r.key = `${kind}:${bps}`;
   r.frame = w.vc_frame(r.codec), r.delay = w.vc_delay(r.codec);
   r.postDelay = 0;
-  if ((kind === KIND.pulses || kind === KIND.bins) && usePost) {
-    const flags = POST_FILTER | POST_MASTER | (kind === KIND.bins ? POST_BINS : 0);
+  if ((kind === KIND.pulses || kind === KIND.bins || kind === KIND.pulses2) && usePost) {
+    // each coder with the post-filter that scored best on it
+    const learned = { [KIND.pulses]: 0, [KIND.bins]: POST_BINS, [KIND.pulses2]: POST_PLAIN }[kind];
+    const flags = POST_FILTER | POST_MASTER | learned;
     r.post = w.vc_post_create(RATE, flags, r.frame);
     r.postDelay = w.vc_post_delay(r.post);
   }

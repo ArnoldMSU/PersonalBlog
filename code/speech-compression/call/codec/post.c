@@ -239,14 +239,14 @@ static void filter_change(Stft *s, int si, double *gre, double *gim) {
     double g = 0.5 * v * (v > 0.5);
 
     /* learned correction from the envelope log |1/A| at 32 bins */
-    double er[MAX_BINS], ei[MAX_BINS], feat[32], mean = 0, band[32];
-    response(a, f->order, 1.0, s->fft, nb, er, ei);
-    for (int i = 0; i < 32; i++) {
+    double er[MAX_BINS], ei[MAX_BINS], feat[32], mean = 0, band[32] = {0};
+    if (f->mix) response(a, f->order, 1.0, s->fft, nb, er, ei);
+    for (int i = 0; i < 32 && f->mix; i++) {
         int b = (int)nearbyint(i * (nb - 1) / 31.0);
         feat[i] = -log(sqrt(er[b] * er[b] + ei[b] * ei[b]) + 1e-9);
         mean += feat[i] / 32;
     }
-    for (int c = 0; c < 32; c++) {
+    for (int c = 0; c < 32 && f->mix; c++) {
         band[c] = f->eq[c];
         for (int i = 0; i < 32; i++) band[c] += (feat[i] - mean) * f->mix[i * 32 + c];
     }
@@ -476,6 +476,7 @@ Post *post_create(int rate, int flags, int block) {
     f->rate = rate, f->order = wb ? 16 : 10;
     f->mix = wb ? POST_WB_MIX : POST_NB_MIX, f->eq = wb ? POST_WB_EQ : POST_NB_EQ;
     if (wb && (flags & POST_BINS)) f->mix = POST_WB_BINS_MIX, f->eq = POST_WB_BINS_EQ;
+    if (flags & POST_PLAIN) f->mix = NULL, f->eq = NULL; /* the AMR chain alone */
     f->disp = wb ? POST_WB_DISPERSION : POST_NB_DISPERSION;
     double e = 0;
     for (int k = 0; k < 32; k++) e += (double)f->disp[k] * f->disp[k];

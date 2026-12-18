@@ -20,6 +20,7 @@ typedef enum {
     CODEC_PULSES = 3, /* MDCT-domain LPC with the flat spectrum sent as sparse pulses */
     CODEC_OPUS = 4,   /* libopus, the reference (built with -DWITH_OPUS) */
     CODEC_BINS = 5,   /* MDCT-domain LPC with the flat spectrum sent bin by bin, ear-shaped */
+    CODEC_PULSES_V2 = 6, /* pulses, version 2: companded, folded positions, Bark weight */
 } CodecKind;
 
 typedef struct Codec Codec;
@@ -39,7 +40,7 @@ void codec_destroy(Codec *c);
 /* One constructor per file. */
 Codec *mulaw_create(int rate);
 Codec *wax_create(int rate, int bps);
-Codec *pulses_create(int rate, int bps);
+Codec *pulses_create(int rate, int bps, int v2);
 Codec *opus_create(int rate, int bps);
 Codec *bins_create(int rate, int bps);
 

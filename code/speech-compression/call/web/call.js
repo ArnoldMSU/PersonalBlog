@@ -12,12 +12,12 @@
 // who is in the room of the page's address and relays offers, answers and ICE candidates.
 
 const CODECS = [
-  { id: 'bins-8', kind: 'bins', bps: 8000, name: 'MDCT-LPC', group: 'ours' },
-  { id: 'bins-12', kind: 'bins', bps: 12000, name: 'MDCT-LPC', group: 'ours' },
-  { id: 'bins-16', kind: 'bins', bps: 16000, name: 'MDCT-LPC', group: 'ours' },
-  { id: 'pulses-8', kind: 'pulses', bps: 8000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulses-12', kind: 'pulses', bps: 12000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulses-16', kind: 'pulses', bps: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses2-8', kind: 'pulses2', bps: 8000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses2-12', kind: 'pulses2', bps: 12000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses2-16', kind: 'pulses2', bps: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'bins-8', kind: 'bins', bps: 8000, name: 'MDCT-LPC bins', group: 'ours' },
+  { id: 'bins-12', kind: 'bins', bps: 12000, name: 'MDCT-LPC bins', group: 'ours' },
+  { id: 'bins-16', kind: 'bins', bps: 16000, name: 'MDCT-LPC bins', group: 'ours' },
   { id: 'wax-48', kind: 'wax', bps: 48000, name: 'WAX', group: 'ours' },
   { id: 'mulaw', kind: 'mulaw', bps: 128000, name: 'μ-law PCM', group: 'ours' },
   { id: 'opus-8', kind: 'opus', bps: 8000, name: 'Opus', group: 'ref' },
@@ -25,17 +25,20 @@ const CODECS = [
   { id: 'opus-16', kind: 'opus', bps: 16000, name: 'Opus', group: 'ref' },
   { id: 'opus-24', kind: 'opus', bps: 24000, name: 'Opus', group: 'ref' },
 ];
-const KIND_NAMES = { 1: 'μ-law PCM', 2: 'WAX', 3: 'MDCT-LPC pulses', 4: 'Opus', 5: 'MDCT-LPC' };
+const KIND_NAMES = {
+  1: 'μ-law PCM', 2: 'WAX', 3: 'MDCT-LPC pulses v1', 4: 'Opus', 5: 'MDCT-LPC bins', 6: 'MDCT-LPC pulses',
+};
 const PCM_KBPS = 256; // 16 kHz x 16 bits
 const BASE = '/call/';
 const SELF = 'self'; // "hear yourself": your own packets, decoded like another person's
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  // default codec: MDCT-LPC (ear-shaped bins) at 12 kbps
+  // default codec: MDCT-LPC pulses (version 2) at 12 kbps, the best of ours
   room: '', name: '', me: '', codec: CODECS[1], ws: null, worker: null, ctx: null,
   started: false, muted: false, loopback: false, clean: 'ours', speaker: null, source: null,
-  people: new Map(), // id -> { id, name, pc, dc, info, diag, rtt, route, connected }
+  people: new Map(), // id -> { id, name, pc, dc, info, diag, rtt, route, connected, pending }
+  ice: null, micId: '', checks: { silentSince: 0, unheardSince: 0 }, warning: '',
   mine: { streams: {} }, // this side's diagnostics, sent to everyone
 };
 
@@ -88,6 +91,13 @@ function status(text, live = false) {
   $('status-dot').dataset.live = live ? 'on' : 'off';
 }
 
+/** A problem on this side, shown above the call until it goes away ('' clears it). */
+function warn(text) {
+  state.warning = text;
+  $('warning').textContent = text;
+  $('warning').hidden = !text;
+}
+
 function showCount() {
   const n = [...state.people.values()].filter((p) => p.connected).length;
   if (n) status(n === 1 ? 'In the call with 1 person.' : `In the call with ${n} people.`, true);
@@ -100,21 +110,41 @@ function showCount() {
 // --------------------------------------------------------------------------------------
 async function getMic(mode) {
   const browser = mode === 'browser';
-  return navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: browser, noiseSuppression: browser, autoGainControl: browser, channelCount: 1 },
-  });
+  const audio = { echoCancellation: browser, noiseSuppression: browser, autoGainControl: browser, channelCount: 1 };
+  if (state.micId) audio.deviceId = { exact: state.micId };
+  const mic = await navigator.mediaDevices.getUserMedia({ audio });
+  const track = mic.getAudioTracks()[0];
+  track.onended = () => state.started && warn('Your microphone stopped (unplugged or taken by another app). Pick one under Sound.');
+  track.onmute = () => state.started && warn('Your microphone is muted by the system or the browser.');
+  track.onunmute = () => warn('');
+  return mic;
 }
 
-async function startAudio() {
+/** The microphone into the audio worklet. Firefox can't connect a microphone whose sample
+ * rate differs from the page's audio; then the page's audio is reopened at the mic's rate. */
+async function connectMic(ctx, mic) {
+  try {
+    return { ctx, source: ctx.createMediaStreamSource(mic) };
+  } catch {
+    const rate = mic.getAudioTracks()[0].getSettings().sampleRate;
+    ctx.close();
+    const again = new AudioContext({ latencyHint: 'interactive', sampleRate: rate });
+    await again.resume();
+    return { ctx: again, source: again.createMediaStreamSource(mic) };
+  }
+}
+
+/** ctx: created and resumed during the click on Join (Safari only starts audio there). */
+async function startAudio(ctx) {
   const mic = await getMic(state.clean);
-  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  let source;
+  ({ ctx, source } = await connectMic(ctx, mic));
   await ctx.resume();
   await ctx.audioWorklet.addModule(`${BASE}audio-worklet.js`);
   // one node for the microphone and the speakers, so the echo canceller gets them in step
   const duplex = new AudioWorkletNode(ctx, 'duplex', {
     numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { targetMs: 60 },
   });
-  const source = ctx.createMediaStreamSource(mic);
   source.connect(duplex);
 
   const channel = new MessageChannel();
@@ -143,16 +173,30 @@ async function setClean(mode) {
   const was = state.clean;
   state.clean = mode;
   if (!state.started) return;
-  if ((was === 'browser') !== (mode === 'browser')) {
-    const mic = await getMic(mode);
-    state.source.disconnect();
-    state.mic.getTracks().forEach((t) => t.stop());
-    state.source = state.ctx.createMediaStreamSource(mic);
-    state.source.connect(state.playback);
-    state.mic = mic;
-  }
+  if ((was === 'browser') !== (mode === 'browser')) await replaceMic();
   state.worker.postMessage({ type: 'clean', flags: CLEAN_FLAGS[mode] });
   await routeSpeaker();
+}
+
+/** A new microphone stream (another device, or other browser processing). */
+async function replaceMic() {
+  const mic = await getMic(state.clean);
+  state.source.disconnect();
+  state.mic.getTracks().forEach((t) => t.stop());
+  state.source = state.ctx.createMediaStreamSource(mic);
+  state.source.connect(state.playback);
+  state.mic = mic;
+  state.checks.silentSince = 0;
+  warn('');
+  await listMics();
+}
+
+/** The microphone picker (device names are only visible once the microphone is allowed). */
+async function listMics() {
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  const current = state.mic?.getAudioTracks()[0]?.getSettings().deviceId;
+  $('mic-device').innerHTML = devices.map((d, i) =>
+    `<option value="${escape(d.deviceId)}"${d.deviceId === current ? ' selected' : ''}>${escape(d.label || `Microphone ${i + 1}`)}</option>`).join('');
 }
 
 /** Plays the decoded speech. Our echo canceller gets what is played from the audio
@@ -254,13 +298,19 @@ function connectSignaling() {
       await openPeer(m.from, false);
       const pc = state.people.get(m.from).pc;
       await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+      await flushCandidates(m.from);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       signal(m.from, { type: 'answer', sdp: answer.sdp });
     } else if (m.type === 'answer') {
       await state.people.get(m.from)?.pc?.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+      await flushCandidates(m.from);
     } else if (m.type === 'candidate') {
-      await state.people.get(m.from)?.pc?.addIceCandidate(m.candidate).catch(() => {});
+      // a candidate can arrive before its connection or its offer/answer exists: keep it
+      const p = state.people.get(m.from) ?? { id: m.from, name: 'Guest', pending: [] };
+      state.people.set(m.from, p);
+      (p.pending ??= []).push(m.candidate);
+      await flushCandidates(m.from);
     }
   };
   ws.onclose = () => {
@@ -270,12 +320,22 @@ function connectSignaling() {
   };
 }
 
+async function flushCandidates(id) {
+  const p = state.people.get(id);
+  if (!p?.pc?.remoteDescription) return;
+  const list = p.pending ?? [];
+  p.pending = [];
+  for (const c of list) await p.pc.addIceCandidate(c).catch(() => {});
+}
+
 function signal(to, m) {
   if (state.ws?.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify({ ...m, to }));
 }
 
 function addPerson({ id, name }) {
-  if (!state.people.has(id)) state.people.set(id, { id, name, connected: false });
+  const p = state.people.get(id);
+  if (p) p.name = name;
+  else state.people.set(id, { id, name, connected: false, pending: [] });
   renderPeople();
 }
 
@@ -291,11 +351,13 @@ function dropPerson(id) {
 }
 
 async function openPeer(id, offerer) {
-  const p = state.people.get(id) ?? { id, name: 'Guest' };
+  const p = state.people.get(id) ?? { id, name: 'Guest', pending: [] };
   state.people.set(id, p);
   p.pc?.close();
-  const pc = new RTCPeerConnection({ iceServers: await iceServers() });
+  p.pc = null;
+  const pc = new RTCPeerConnection({ iceServers: state.ice ?? (await iceServers()) });
   p.pc = pc;
+  p.pending = p.pending ?? [];
   pc.onicecandidate = (e) => e.candidate && signal(id, { type: 'candidate', candidate: e.candidate });
   pc.onconnectionstatechange = () => {
     if (p.pc !== pc) return;
@@ -357,7 +419,9 @@ function renderPeople() {
     const sends = p.you ? `${state.codec.name} ${state.codec.bps / 1000} kbps`
       : p.diag?.sendCodec ? `${p.diag.sendCodec} kbps` : '';
     const muted = p.you ? state.muted : p.diag?.muted;
-    const note = p.you ? 'you' : p.failed ? 'could not connect' : p.connected ? '' : 'connecting…';
+    const quiet = p.quietSince && performance.now() - p.quietSince > GRACE_MS;
+    const note = p.you ? 'you' : p.failed ? 'could not connect' : !p.connected ? 'connecting…'
+      : quiet ? 'no sound arriving' : '';
     return `<li class="tile" data-id="${escape(p.id)}">
       <span class="avatar">${escape(initials(p.name))}</span>
       <span class="who"><span class="name">${escape(p.name)}${note ? ` <span class="note">${escape(note)}</span>` : ''}</span>
@@ -454,6 +518,32 @@ function showDiag() {
     : '<p class="sub dim">Nobody else is in the call yet.</p>';
 }
 
+/** Problems people can't see on their own side: a microphone that only sends silence, and
+ * everyone else getting nothing from you (they say so in their diagnostics). */
+const SILENT = 1e-4; // -80 dBFS: no real microphone is this quiet, even in a silent room
+const GRACE_MS = 4000;
+function selfCheck(m) {
+  const now = performance.now(), c = state.checks;
+  const silent = !state.muted && m.rawLevel < SILENT;
+  c.silentSince = silent ? c.silentSince || now : 0;
+  const listeners = [...state.people.values()].filter((p) => p.connected && p.diag?.recv);
+  const unheard = !state.muted && !state.loopback && listeners.length > 0
+    && listeners.every((p) => !p.diag.recv[state.me]?.receiving);
+  c.unheardSince = unheard ? c.unheardSince || now : 0;
+  if (c.silentSince && now - c.silentSince > GRACE_MS) {
+    warn('Your microphone sends only silence. Pick another microphone under Sound, or check the system’s input settings.');
+  } else if (c.unheardSince && now - c.unheardSince > GRACE_MS) {
+    warn('The others get no sound from you. Try Leave and Join again; the diagnostics below show each direction.');
+  } else if (state.warning.startsWith('Your microphone sends') || state.warning.startsWith('The others get')) {
+    warn('');
+  }
+  for (const p of state.people.values()) { // their sound doesn't reach you
+    const r = state.mine.recv?.[p.id];
+    const quiet = p.connected && p.diag && !p.diag.muted && !r?.receiving;
+    p.quietSince = quiet ? p.quietSince || now : 0;
+  }
+}
+
 // --------------------------------------------------------------------------------------
 // Controls and readouts
 // --------------------------------------------------------------------------------------
@@ -497,6 +587,7 @@ function showStats(m) {
   $('send-kbps').textContent = state.muted ? '0.0' : m.sendKbps.toFixed(1);
   pollRtt();
   collect(m);
+  selfCheck(m);
   if ($('diag-box').open) showDiag();
   renderPeople();
 }
@@ -505,14 +596,19 @@ async function join() {
   state.name = $('name').value.trim().slice(0, 40) || 'Guest';
   localStorage.setItem('call-name', state.name);
   $('join').disabled = true;
+  // Safari starts audio only inside the click itself: create it before anything is awaited
+  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  ctx.resume();
   status('Asking for the microphone…');
   try {
-    await startAudio();
+    [state.ice] = await Promise.all([iceServers(), startAudio(ctx)]);
   } catch (err) {
+    ctx.close();
     $('join').disabled = false;
     status(`No microphone: ${err.message}`);
     return;
   }
+  listMics();
   state.started = true;
   document.body.dataset.started = 'yes';
   renderPeople();
@@ -528,6 +624,7 @@ function leaveRoom() {
 
 function leave() {
   leaveRoom();
+  warn('');
   state.speaker?.close();
   state.mic?.getTracks().forEach((t) => t.stop());
   state.ctx?.close();
@@ -559,6 +656,11 @@ function init() {
     r.onchange = (e) => e.target.checked && setClean(e.target.value);
   }
   $('loopback').onchange = (e) => setLoopback(e.target.checked);
+  $('mic-device').onchange = async (e) => {
+    state.micId = e.target.value;
+    if (state.started) await replaceMic().catch((err) => warn(`Could not open that microphone: ${err.message}`));
+  };
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => state.started && listMics());
   $('post').onchange = (e) => state.worker?.postMessage({ type: 'post', enabled: e.target.checked });
   $('diag-box').ontoggle = showDiag;
   window.addEventListener('popstate', () => location.reload());

@@ -77,10 +77,15 @@ class Duplex extends AudioWorkletProcessor {
     for (const s of this.streams.values()) s.mixInto(out);
     for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i]));
     for (let c = 1; c < outputs[0].length; c++) outputs[0][c].set(out);
-    const mic = inputs[0]?.[0];
+    // all microphone channels, averaged: some devices deliver several, and the voice is
+    // not always on the first one
+    const chans = inputs[0] ?? [];
+    const mic = chans[0];
     if (mic && this.worker) {
       for (let i = 0; i < mic.length; i++) {
-        this.mic[this.n] = mic[i];
+        let v = 0;
+        for (const ch of chans) v += ch[i];
+        this.mic[this.n] = v / chans.length;
         this.ref[this.n++] = out[i];
         if (this.n === BLOCK) {
           this.worker.postMessage({ mic: this.mic, ref: this.ref }, [this.mic.buffer, this.ref.buffer]);
