@@ -27,6 +27,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
 
     <section class="card room in d2" aria-label="Call">
       <div class="status"><span id="status-dot" class="dot" data-live="off"></span><span id="status">Loading…</span></div>
+      <p id="warning" class="warning" role="alert" hidden></p>
       <form id="join-form" class="join">
         <input id="name" class="field" autocomplete="name" maxlength="40" placeholder="Your name" aria-label="Your name" />
         <button id="join" class="pill dark" type="submit">Join call</button>
@@ -59,6 +60,9 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
 
     <section class="card in d3" aria-label="Sound">
       <h2>Sound</h2>
+      <label class="pick"><span class="eyebrow">Microphone</span>
+        <select id="mic-device" class="field"><option value="">Default (choose after joining)</option></select>
+      </label>
       <p class="sub dim">Your microphone is cleaned before it is encoded: first the echo of the others’ voices
         from your speakers is cancelled, then steady background noise is removed.</p>
       <div class="toggles" role="radiogroup" aria-label="Microphone cleanup">
@@ -101,6 +105,10 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`
   .dot[data-live='on'] { background: #2fb36b; box-shadow: 0 0 0 4px rgba(47, 179, 107, .18); }
   .share { display: flex; gap: 8px; min-width: 0; }
   .field { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; font-size: 13px; background: var(--bg); color: var(--ink); }
+  .warning { margin: 0; padding: 10px 14px; border-radius: 14px; background: #fdecea; color: #a5281b; font-size: 14px; line-height: 1.4; }
+  .warning[hidden] { display: none; }
+  .pick { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pick select { font-size: 14px; appearance: auto; }
   .join { display: flex; gap: 8px; min-width: 0; }
   .join .field { font-size: 15px; padding: 12px 18px; }
   .people { list-style: none; margin: 0; padding: 0; display: none; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
