@@ -146,7 +146,7 @@ static void alloc(Bins *s, const double *w, int *bits) {
 
 /* E (from the LSF indices) and per-bin gain G for the decoder's view of a frame. */
 static void frame_shape(Bins *s, const int *lsf, const int *gi, double *G) {
-    double a[ENV_ORDER], gmean = 0;
+    double a[ENV_MAX_ORDER], gmean = 0;
     envelope_decode(&s->env, lsf, a);
     envelope_curve(&s->env, a, s->E);
     for (int j = 0; j < BANDS; j++) gmean += s->gain[gi[j]];
@@ -167,14 +167,14 @@ static int bins_encode(Codec *c, const float *pcm, uint8_t *out) {
     for (int n = 0; n < N; n++) s->raw[n] = s->prev_in[n], s->raw[N + n] = pcm[n];
     for (int n = 0; n < N; n++) s->prev_in[n] = pcm[n];
 
-    double k[ENV_ORDER], G[1024];
-    int lsf[3], gi[BANDS];
+    double k[ENV_MAX_ORDER], G[1024];
+    int lsf[ENV_MAX_PARTS], gi[BANDS];
     for (int n = 0; n < P; n++) s->y[n] = s->raw[n] * s->win[n];
     envelope_analyze(&s->env, s->y, k);
     mdct_forward(s->dct, s->y, s->X);
     envelope_encode(&s->env, k, lsf);
 
-    double a[ENV_ORDER]; /* band gains of U = X / E, with the decoder's E */
+    double a[ENV_MAX_ORDER]; /* band gains of U = X / E, with the decoder's E */
     envelope_decode(&s->env, lsf, a);
     envelope_curve(&s->env, a, s->E);
     for (int j = 0; j < BANDS; j++) {
@@ -186,7 +186,7 @@ static int bins_encode(Codec *c, const float *pcm, uint8_t *out) {
     frame_shape(s, lsf, gi, G);
 
     BitWriter w = {out, 0};
-    for (int i = 0; i < 3; i++) bits_put(&w, lsf[i], 10);
+    for (int i = 0; i < s->env.parts; i++) bits_put(&w, lsf[i], ENV_PART_BITS);
     for (int j = 0; j < BANDS; j++) bits_put(&w, gi[j], GAIN_BITS);
     for (int i = 0; i < N; i++)
         if (s->bits[i]) bits_put(&w, bin_index(s->X[i] / s->E[i] / G[i], s->bits[i]), s->bits[i]);
@@ -198,9 +198,9 @@ static void bins_decode(Codec *c, const uint8_t *in, int size, float *pcm) {
     int N = s->N;
     if (in && size > 0) {
         BitReader r = {in, 0, size * 8};
-        int lsf[3], gi[BANDS];
+        int lsf[ENV_MAX_PARTS], gi[BANDS];
         double G[1024];
-        for (int i = 0; i < 3; i++) lsf[i] = (int)bits_get(&r, 10);
+        for (int i = 0; i < s->env.parts; i++) lsf[i] = (int)bits_get(&r, ENV_PART_BITS);
         for (int j = 0; j < BANDS; j++) gi[j] = (int)bits_get(&r, GAIN_BITS);
         frame_shape(s, lsf, gi, G);
         for (int i = 0; i < N; i++) {
@@ -234,8 +234,8 @@ Codec *bins_create(int rate, int bps) {
     Bins *s = calloc(1, sizeof *s);
     int N = 320, P = 2 * N;
     s->N = N;
-    s->budget = (int)((long)bps * N / rate) - (ENV_BITS + BANDS * GAIN_BITS);
     envelope_init(&s->env, N, rate);
+    s->budget = (int)((long)bps * N / rate) - (s->env.bits + BANDS * GAIN_BITS);
     s->rng = 0x9e3779b97f4a7c15ull;
 
     int n_gain = 1 << GAIN_BITS; /* log-uniform on [1e-5, 10], as torch.linspace */
@@ -281,7 +281,7 @@ Codec *bins_create(int rate, int bps) {
     Codec *c = &s->base;
     c->kind = CODEC_BINS, c->rate = rate, c->bps = bps;
     c->frame = N, c->delay = N;
-    c->max_bytes = (ENV_BITS + BANDS * GAIN_BITS + s->budget + 7) / 8;
+    c->max_bytes = (s->env.bits + BANDS * GAIN_BITS + s->budget + 7) / 8;
     c->encode = bins_encode, c->decode = bins_decode, c->destroy = bins_destroy;
     return c;
 }

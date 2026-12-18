@@ -150,6 +150,32 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
     return x;
   };
   const mathIn = (e: Element | null) => (e ? (e.matches(MATH) ? e : e.querySelector(MATH)) : null);
+  // The display formula a <Where> card explains: the nearest one within three blocks (next wins a tie).
+  const formulaOf = (n: Element): Element | null => {
+    let best: Element | null = null, bestD = 9;
+    for (const dir of ['nextElementSibling', 'previousElementSibling'] as const) {
+      let x: Element | null = n;
+      for (let d = 1; d <= 3; d++) {
+        x = block(x, dir);
+        if (!x) break;
+        const m = mathIn(x);
+        if (m) { if (d < bestD) { best = m; bestD = d; } break; }
+      }
+    }
+    return best;
+  };
+  // Phones read top to bottom, so a notation card goes right after its formula's block.
+  const whereAfterFormula = () => {
+    if (!prose) return;
+    prose.querySelectorAll<HTMLElement>(':scope > .mn.where').forEach((n) => {
+      const m = formulaOf(n);
+      if (!m) return;
+      let b: Element = m;
+      while (b.parentElement && b.parentElement !== prose) b = b.parentElement;
+      if (b.parentElement !== prose) return;
+      if (n.previousElementSibling !== b) b.after(n);
+    });
+  };
   const anchorTop = (n: HTMLElement): number => {
     if (n.classList.contains('sn')) {
       const sup = n.previousElementSibling as HTMLElement | null;
@@ -162,17 +188,8 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
       }
     }
     if (n.classList.contains('where')) {
-      let best: Element | null = null, bestD = 9;
-      for (const dir of ['nextElementSibling', 'previousElementSibling'] as const) {
-        let x: Element | null = n;
-        for (let d = 1; d <= 3; d++) {
-          x = block(x, dir);
-          if (!x) break;
-          const m = mathIn(x);
-          if (m) { if (d < bestD) { best = m; bestD = d; } break; }
-        }
-      }
-      if (best) return best.getBoundingClientRect().top;
+      const m = formulaOf(n);
+      if (m) return m.getBoundingClientRect().top;
     }
     const next = block(n, 'nextElementSibling');
     return (next ?? n).getBoundingClientRect().top;
@@ -181,6 +198,7 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
     if (!prose) return;
     const notes = [...prose.querySelectorAll<HTMLElement>('.sn, .mn')].filter((n) => !n.closest('.sn, .mn') || n.parentElement?.closest('.sn, .mn') == null);
     if (narrow.matches) {
+      whereAfterFormula();
       prose.classList.remove('notes-js');
       notes.forEach((n) => { n.style.top = n.style.left = ''; });
       prose.style.minHeight = '';
