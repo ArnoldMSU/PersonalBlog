@@ -118,6 +118,7 @@ All of these work in any post without an import.
 | `<Proof>…</Proof>` | Proof of the result above it, folded by default, ends with ∎. `<Proof open>` for short ones. |
 | `<Gist>…</Gist>` | The key message under **every section and subsection heading**: 2–4 bullets that form one chain of reasoning ("Voice = excitation + filter" → what the excitation is → what the filter is → what follows). Optional small vector sketch: `<MySketch slot="visual" />` (≤ 220 px wide, no text inside). `label="…"` replaces "Key message". |
 | `<Overview learn={[…]} build={[…]} fresh={[…]} materials={[…]} />` | The opening card of every post (required). `$…$` works in items. `build` may be left out for a purely theoretical post. `materials` is its last row: `{ kind, label, href, note }` with kind `demo` (live demo or playground, shown first in orange), `code`, `data`, `paper` or `video`; an href starting `code/` points into this repo. Every post with code or a demo lists them here. |
+| Demo pages | Every demo or playground page starts with `<BackToPost post="/writing/<slug>/" title="…" />` (src/components/BackToPost.astro): a pill that returns to the write-up the reader came from (falls back to `post`, or to /writing/ until that post is published). |
 | `<Materials items={[…]} />` | The same list as a card of its own, e.g. again at the end of the post. |
 | `<InShort>` | The findings card under the lead. |
 | `<Plot spec caption legend size>` | Every data plot: vector SVG drawn in the page, labels placed without overlaps. See "Figures" below. |
