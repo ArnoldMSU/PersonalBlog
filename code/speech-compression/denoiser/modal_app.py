@@ -135,25 +135,36 @@ def go(steps: int = 60000, hours: float = 5.5):
     print("pipeline call:", pipeline.spawn(steps, hours).object_id)
 
 
-@app.function(volumes={V: vol}, cpu=0.5, memory=2048, scaledown_window=600, timeout=24 * 3600)
-@modal.concurrent(max_inputs=50)
-@modal.web_server(6006, startup_timeout=60)
+@app.function(volumes={V: vol}, cpu=1, memory=4096, min_containers=1, max_containers=1,
+              timeout=24 * 3600)
+@modal.concurrent(max_inputs=100)
+@modal.web_server(6006, startup_timeout=180)
 def tensorboard():
+    """One always-warm container (a cold start showed an empty page; several containers each
+    had their own copy). TensorBoard reads a local copy of runs/*/tb, refreshed every minute."""
     import shutil, subprocess, threading, time
 
-    def sync():                     # TensorBoard reads a local copy; the volume is reloaded each minute
+    def sync():
+        vol.reload()
+        n = 0
+        for src in Path(RUNS).glob("*/tb/*"):
+            dst = Path("/tmp/tb") / src.relative_to(RUNS)
+            if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+                n += 1
+        return n
+
+    def loop():
         while True:
+            time.sleep(60)
             try:
-                vol.reload()
-                for src in Path(RUNS).glob("*/tb/*"):
-                    dst = Path("/tmp/tb") / src.relative_to(RUNS)
-                    if not dst.exists() or dst.stat().st_size != src.stat().st_size:
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copyfile(src, dst)
+                sync()
             except Exception as e:
                 print("sync:", e, flush=True)
-            time.sleep(60)
 
-    threading.Thread(target=sync, daemon=True).start()
-    subprocess.Popen("tensorboard --logdir /tmp/tb --host 0.0.0.0 --port 6006 --reload_interval 30",
-                     shell=True)
+    Path("/tmp/tb").mkdir(exist_ok=True)
+    print("initial sync:", sync(), "files", flush=True)
+    threading.Thread(target=loop, daemon=True).start()
+    subprocess.Popen("tensorboard --logdir /tmp/tb --host 0.0.0.0 --port 6006 --reload_interval 30 "
+                     "--samples_per_plugin audio=100", shell=True)
