@@ -22,8 +22,8 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/mdctl
       <span class="eyebrow in">Live demo · speech codec</span>
       <h1 class="h1 in d1">Compress speech <span class="muted">in your browser.</span></h1>
       <p class="lead in d2">
-        Pick a recording. Our MDCT-LPC codec codes it at 8 to 24 kbps, right here in this page,
-        and you hear the result next to the original. Your file is not uploaded anywhere.
+        Record your voice or pick a recording. Our MDCT-LPC codec codes it at 8 to 24 kbps, right
+        here in this page, and you hear the result next to the original. Nothing is uploaded anywhere.
       </p>
     </header>
 
@@ -34,6 +34,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/mdctl
         <span class="sub dim">or drop it here: WAV, MP3, M4A, FLAC, or an .mlpc file to decode</span>
       </label>
       <div class="actions">
+        <button id="record" class="pill sm record" type="button" aria-pressed="false">Record</button>
         <button id="sample" class="pill sm" type="button">Use a sample clip</button>
       </div>
       <div class="encode-only">
@@ -128,6 +129,9 @@ build/mdctlpc decode talk.mlpc</pre>
   .actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
   .actions [hidden] { display: none; }
   .card .pill:not(.dark) { background: var(--bg); }
+  .record::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #d93025; flex: none; }
+  .card .record[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .record[aria-pressed='true']::before { border-radius: 2px; background: #fff; }
   .table-wrap { overflow-x: auto; }
   #stats { width: 100%; border-collapse: collapse; font-size: 14px; }
   #stats :global(th), #stats :global(td) { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }

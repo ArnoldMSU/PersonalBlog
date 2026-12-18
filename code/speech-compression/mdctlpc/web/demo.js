@@ -89,6 +89,13 @@ function wavRateUnsafe(bytes) {
 }
 
 async function open(name, bytesPromise, size) {
+  if (rec) { // a file picked while recording: drop the recording
+    const r = rec;
+    rec = null;
+    r.finished = true;
+    cleanupRecording(r);
+    setRecording(false);
+  }
   if (size > MAX_BYTES) return fail(`That file is ${(size / 2 ** 20).toFixed(0)} MB; the page takes up to 300 MB (the command-line tool takes any size).`);
   setStatus('Reading…');
   clearResults();
@@ -107,14 +114,120 @@ async function open(name, bytesPromise, size) {
     const sourceRate = wavRate(bytes);
     const ctx = new OfflineAudioContext(1, 1, 48000);
     const audio = await ctx.decodeAudioData(bytes.slice(0));
-    state.source = { name, bytes: bytes.byteLength, audio, sourceRate: sourceRate || audio.sampleRate, pcm: {}, url: URL.createObjectURL(new Blob([bytes])) };
-    if (sourceRate && sourceRate < 24000) state.rate = 16000, (state.kbps = RATES[16000].includes(state.kbps) ? state.kbps : 12);
-    renderChoices();
-    run();
+    useAudio(name, audio, sourceRate || audio.sampleRate, bytes.byteLength, new Blob([bytes]));
   } catch (e) {
     fail(`Could not read ${name}: ${e.message || 'unknown format'}. Try a WAV, MP3, M4A or FLAC file.`);
   }
 }
+
+/** Makes a decoded recording the source and codes it. */
+function useAudio(name, audio, sourceRate, bytes, blob) {
+  if (state.source) URL.revokeObjectURL(state.source.url);
+  state.mlpc = null;
+  $('settings').dataset.mode = 'wav';
+  state.source = { name, bytes, audio, sourceRate, pcm: {}, url: URL.createObjectURL(blob) };
+  if (sourceRate < 24000) state.rate = 16000, (state.kbps = RATES[16000].includes(state.kbps) ? state.kbps : 12);
+  renderChoices();
+  run();
+}
+
+// --------------------------------------------------------------------------------------
+// Microphone
+// --------------------------------------------------------------------------------------
+const MAX_RECORD_S = 600;
+let rec = null; // { ctx, stream, node, chunks, n, timer, t0 }
+
+$('record').onclick = () => (rec ? stopRecording() : startRecording());
+
+async function startRecording() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
+    return fail('This browser cannot record here. Try a recent Chrome, Safari or Firefox, or pick a file.');
+  }
+  // Created inside the click, so Safari lets it run.
+  const ctx = new AudioContext();
+  const r = { ctx, chunks: [], n: 0, t0: 0 };
+  rec = r;
+  setRecording(true, 'Allow the microphone…');
+  try {
+    // Raw microphone: the browser's echo cancellation and noise suppression would colour
+    // what the codec gets; automatic gain keeps quiet microphones audible.
+    r.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+    });
+    if (rec !== r) return r.stream.getTracks().forEach((t) => t.stop()); // stopped meanwhile
+    await ctx.audioWorklet.addModule(new URL('./recorder-worklet.js', import.meta.url));
+    await ctx.resume();
+    const src = ctx.createMediaStreamSource(r.stream);
+    r.node = new AudioWorkletNode(ctx, 'recorder', { numberOfOutputs: 1 });
+    const mute = ctx.createGain();
+    mute.gain.value = 0; // the worklet must reach the speakers to run, but silently
+    src.connect(r.node).connect(mute).connect(ctx.destination);
+    r.node.port.onmessage = ({ data }) => {
+      if (data.length) r.chunks.push(data), (r.n += data.length);
+      if (r.done && !data.length) finishRecording(r);
+      if (r.n >= MAX_RECORD_S * ctx.sampleRate && !r.done) stopRecording();
+    };
+    r.t0 = performance.now();
+    r.timer = setInterval(() => setRecording(true, `Recording… ${clock((performance.now() - r.t0) / 1000)}`), 250);
+    setRecording(true, 'Recording… 0:00');
+  } catch (e) {
+    cleanupRecording(r);
+    rec = null;
+    setRecording(false);
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    fail(denied ? 'The microphone was blocked. Allow it for this site in the browser’s settings, then press Record again.'
+      : `Could not record: ${e.message || e.name}.`);
+  }
+}
+
+function stopRecording() {
+  const r = rec;
+  if (!r) return;
+  rec = null;
+  if (!r.node) { // stopped before the microphone was allowed
+    cleanupRecording(r);
+    return setRecording(false);
+  }
+  r.done = true;
+  r.node.port.postMessage('flush'); // the worklet sends what it holds, then an empty block
+  setTimeout(() => finishRecording(r), 500); // in case that message never comes
+}
+
+function finishRecording(r) {
+  if (r.finished) return;
+  r.finished = true;
+  cleanupRecording(r);
+  setRecording(false);
+  const rate = r.ctx.sampleRate;
+  if (r.n < rate / 4) return fail('The recording is empty. Check that the right microphone is selected and try again.');
+  const pcm = new Float32Array(r.n);
+  let at = 0;
+  for (const c of r.chunks) pcm.set(c, at), (at += c.length);
+  let peak = 0;
+  for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+  if (peak < 1e-4) return fail('The microphone sent only silence. Check that it is not muted and try again.');
+  const audio = new AudioBuffer({ length: pcm.length, numberOfChannels: 1, sampleRate: rate });
+  audio.copyToChannel(pcm, 0);
+  clearResults();
+  const wav = wavBlob(pcm, rate);
+  useAudio(`recording-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.wav`, audio, rate, wav.size, wav);
+}
+
+function cleanupRecording(r) {
+  clearInterval(r.timer);
+  r.stream?.getTracks().forEach((t) => t.stop());
+  r.ctx.close().catch(() => {});
+}
+
+function setRecording(on, text) {
+  const b = $('record');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? 'Stop' : 'Record';
+  document.body.dataset.recording = on ? 'yes' : 'no';
+  if (text) setStatus(text, 0);
+}
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** The recording, mono, at the codec's rate (the browser resamples and mixes). */
 async function pcmAt(rate) {
@@ -187,7 +300,7 @@ function show(m) {
     ['.mlpc size', `${size(m.file.length)}`],
     ['vs 16-bit PCM', `${(pcmKbps / kbps).toFixed(0)}× smaller (${pcmKbps} kbps)`],
   ];
-  if (state.source) rows.push(['vs your file', `${(state.source.bytes / m.file.length).toFixed(0)}× smaller (${size(state.source.bytes)})`]);
+  if (state.source) rows.push([state.source.name.startsWith('recording-') ? 'vs the WAV recording' : 'vs your file', `${(state.source.bytes / m.file.length).toFixed(0)}× smaller (${size(state.source.bytes)})`]);
   if (m.encodeMs) rows.push(['Encoding speed', `${(seconds / (m.encodeMs / 1000)).toFixed(0)}× real time`]);
   rows.push(['Decoding speed', `${(seconds / (m.decodeMs / 1000)).toFixed(0)}× real time`]);
   $('stats').replaceChildren(
