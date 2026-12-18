@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node code/speech-compression/call/tools/copy-web.mjs",
+    "predev": "node code/speech-compression/call/tools/copy-web.mjs && node code/speech-compression/mdctlpc/tools/copy-web.mjs",
     "dev": "astro dev",
-    "prebuild": "node code/speech-compression/call/tools/copy-web.mjs",
+    "prebuild": "node code/speech-compression/call/tools/copy-web.mjs && node code/speech-compression/mdctlpc/tools/copy-web.mjs",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",

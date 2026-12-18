@@ -1,0 +1,141 @@
+---
+/**
+ * The codec demo of the speech write-up: code a recording with our MDCT-LPC codec in the
+ * browser and download the .mlpc file. The library, the WebAssembly module and the page's
+ * scripts live in code/speech-compression/mdctlpc/ (web/ is copied to public/codec/ at
+ * build time).
+ */
+import Base from '../layouts/Base.astro';
+import { site } from '../site.config';
+import BackToPost from '../components/BackToPost.astro';
+
+const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/mdctlpc`;
+---
+<Base
+  title="Compress speech in your browser"
+  description="Code a recording with the MDCT-LPC speech codec of the write-up, compiled from C to WebAssembly, listen to it and download the compressed file."
+  noindex
+>
+  <main class="wrap codec">
+    <header class="head">
+      <BackToPost post="/writing/speech-compression/" title="Speech compression" />
+      <span class="eyebrow in">Live demo · speech codec</span>
+      <h1 class="h1 in d1">Compress speech <span class="muted">in your browser.</span></h1>
+      <p class="lead in d2">
+        Pick a recording. Our MDCT-LPC codec codes it at 8 to 24 kbps, right here in this page,
+        and you hear the result next to the original. Your file is not uploaded anywhere.
+      </p>
+    </header>
+
+    <section id="settings" class="card in d2" aria-label="Recording and settings" data-mode="wav">
+      <label id="drop" class="drop">
+        <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.mlpc" />
+        <span class="drop-title">Choose a recording</span>
+        <span class="sub dim">or drop it here: WAV, MP3, M4A, FLAC, or an .mlpc file to decode</span>
+      </label>
+      <div class="actions">
+        <button id="sample" class="pill sm" type="button">Use a sample clip</button>
+      </div>
+      <div class="encode-only">
+        <h3 class="eyebrow">Sample rate</h3>
+        <div class="choices">
+          <button class="choice" type="button" data-rate="16000" aria-pressed="false">16 kHz</button>
+          <button class="choice" type="button" data-rate="24000" aria-pressed="true">24 kHz</button>
+        </div>
+        <h3 class="eyebrow">Bitrate</h3>
+        <div id="kbps" class="choices"></div>
+      </div>
+      <label class="check"><input id="post" type="checkbox" checked /> Post-filter and mastering (decoder side, no extra bits)</label>
+      <div class="status"><span id="status">Loading…</span></div>
+      <div class="meter"><span id="progress"></span></div>
+      <p id="warning" class="warning" role="alert" hidden></p>
+    </section>
+
+    <section id="results" class="card" aria-label="Result" hidden>
+      <div class="row-head">
+        <h2>Result</h2>
+        <span class="figure"><span id="kbps-now" class="big mono">0.0</span><span class="mono unit">kbps</span></span>
+      </div>
+      <div id="original-row" class="player">
+        <span class="eyebrow">Original</span>
+        <audio id="original" controls preload="metadata"></audio>
+      </div>
+      <div class="player">
+        <span class="eyebrow">Decoded</span>
+        <audio id="decoded" controls preload="metadata"></audio>
+      </div>
+      <div class="table-wrap"><table id="stats"></table></div>
+      <div class="actions">
+        <a id="get-mlpc" class="pill dark sm" href="#">Download .mlpc</a>
+        <a id="get-wav" class="pill sm" href="#">Download decoded WAV</a>
+      </div>
+    </section>
+
+    <section class="notes in d3">
+      <p>
+        This is the codec of the write-up, MDCT-domain LPC with sparse pulses on a companded spectrum (the
+        call demo’s default), written in C and compiled to WebAssembly. Its packets are bit for bit those of the
+        native C build, whose decoder gives the output of the PyTorch code in the post to float32 rounding
+        (before post-processing). Each 20 ms frame takes the same number of bits, and the .mlpc file stores
+        them back to back after a 32-byte header, so 16 kbps comes to about 2 kB per second.
+      </p>
+      <p>
+        The same library comes with a command-line tool for large files (it streams, so a recording of any
+        length takes constant memory, and it encodes on several threads), C headers, and a JavaScript
+        wrapper for your own pages.
+      </p>
+      <pre class="mono cmd">make
+build/mdctlpc encode -j 8 talk.wav
+build/mdctlpc decode talk.mlpc</pre>
+      <p><a class="pill sm" href={code}>Code on GitHub ↗</a></p>
+    </section>
+  </main>
+  <script is:inline type="module" src="/codec/demo.js"></script>
+</Base>
+
+<style>
+  .codec { padding-top: 64px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 24px; max-width: 760px; }
+  .head { display: flex; flex-direction: column; gap: 16px; margin-bottom: 8px; }
+  .lead { margin: 0; font-size: 18px; line-height: 1.5; color: var(--ink-2); }
+  .card { background: var(--card, #fff); border-radius: 24px; padding: 28px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .card[hidden] { display: none; }
+  .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 28px 16px; border: 1.5px dashed var(--line); border-radius: 18px; background: var(--bg); text-align: center; cursor: pointer; transition: border-color .2s; }
+  .drop:hover, .drop:global(.over) { border-color: var(--ink); }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .drop:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .drop-title { font-size: 17px; }
+  .encode-only { display: flex; flex-direction: column; gap: 12px; }
+  #settings[data-mode='mlpc'] .encode-only { display: none; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choices :global(.choice) { padding: 10px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; transition: background .2s, color .2s; }
+  .choices :global(.choice[aria-pressed='true']) { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+  .status { font-size: 15px; }
+  .meter { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+  .meter span { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .1s linear; }
+  .warning { margin: 0; padding: 10px 14px; border-radius: 14px; background: #fdecea; color: #a5281b; font-size: 14px; line-height: 1.4; }
+  .warning[hidden] { display: none; }
+  .row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; font-weight: 500; }
+  h3 { margin: 4px 0 0; }
+  .figure { display: inline-flex; align-items: baseline; gap: 6px; }
+  .big { font-size: 32px; letter-spacing: -0.02em; }
+  .unit { font-size: 13px; color: var(--ink-2); }
+  .sub { margin: 0; font-size: 14px; }
+  .player { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .player[hidden] { display: none; }
+  .player audio { width: 100%; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .actions [hidden] { display: none; }
+  .card .pill:not(.dark) { background: var(--bg); }
+  .table-wrap { overflow-x: auto; }
+  #stats { width: 100%; border-collapse: collapse; font-size: 14px; }
+  #stats :global(th), #stats :global(td) { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #stats :global(th) { color: var(--ink-2); font-weight: 400; width: 40%; }
+  .notes p { font-size: 14px; line-height: 1.6; color: var(--ink-2); margin: 0 0 16px; }
+  .cmd { margin: 0 0 16px; padding: 12px 14px; border-radius: 14px; background: var(--card, #fff); font-size: 12px; overflow-x: auto; white-space: pre; }
+  @media (max-width: 560px) {
+    .card { padding: 20px; border-radius: 20px; }
+    .big { font-size: 26px; }
+  }
+</style>

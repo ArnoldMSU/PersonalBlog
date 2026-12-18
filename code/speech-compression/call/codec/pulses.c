@@ -508,7 +508,8 @@ Codec *pulses_create(int rate, int bps, int v2) {
     Codec *c = &s->base;
     c->kind = v2 ? CODEC_PULSES_V2 : CODEC_PULSES, c->rate = rate, c->bps = bps;
     c->frame = N, c->delay = N;
-    c->max_bytes = (s->env.bits + GAIN_BITS + pulse_bits(s, K) + 7) / 8;
+    c->frame_bits = s->env.bits + GAIN_BITS + pulse_bits(s, K);
+    c->max_bytes = (c->frame_bits + 7) / 8;
     c->encode = pulses_encode, c->decode = pulses_decode, c->destroy = pulses_destroy;
     return c;
 }

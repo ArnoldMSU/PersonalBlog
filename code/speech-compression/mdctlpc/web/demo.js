@@ -1,0 +1,248 @@
+// The /codec/ page: pick a recording (or an .mlpc file), code it in the browser with
+// the WebAssembly codec (worker.js), listen to both, download the .mlpc and the WAV.
+// Nothing is uploaded: the file never leaves the page.
+import { readHeader, POST } from './mdctlpc.js';
+
+const $ = (id) => document.getElementById(id);
+const RATES = { 16000: [8, 12, 16], 24000: [12, 16, 24] };
+const SAMPLE = { url: '/audio/speech-compression/board-orig.wav', name: 'sample-speech.wav' };
+const MAX_BYTES = 300 * 1024 * 1024;
+
+const state = {
+  rate: 24000, kbps: 16, post: true,
+  source: null, // { name, bytes, pcm: {16000: Float32Array, 24000: ...}, audio: AudioBuffer, sourceRate }
+  mlpc: null, // an .mlpc file that was opened instead of a recording
+  busy: false, again: false,
+  urls: [],
+};
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+
+// --------------------------------------------------------------------------------------
+// Settings
+// --------------------------------------------------------------------------------------
+function renderChoices() {
+  for (const b of document.querySelectorAll('[data-rate]')) b.setAttribute('aria-pressed', String(+b.dataset.rate === state.rate));
+  const box = $('kbps');
+  box.replaceChildren(
+    ...RATES[state.rate].map((k) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'choice';
+      b.textContent = `${k} kbps`;
+      b.setAttribute('aria-pressed', String(k === state.kbps));
+      b.onclick = () => ((state.kbps = k), renderChoices(), run());
+      return b;
+    }),
+  );
+}
+
+for (const b of document.querySelectorAll('[data-rate]')) {
+  b.onclick = () => {
+    state.rate = +b.dataset.rate;
+    if (!RATES[state.rate].includes(state.kbps)) state.kbps = state.rate === 24000 ? 16 : 12;
+    renderChoices();
+    run();
+  };
+}
+$('post').onchange = () => ((state.post = $('post').checked), run());
+
+// --------------------------------------------------------------------------------------
+// Input
+// --------------------------------------------------------------------------------------
+$('file').onchange = () => {
+  const f = $('file').files[0];
+  if (f) open(f.name, f.arrayBuffer(), f.size);
+};
+$('sample').onclick = async () => {
+  const r = await fetch(SAMPLE.url);
+  open(SAMPLE.name, r.arrayBuffer(), +r.headers.get('content-length') || 0);
+};
+const drop = $('drop');
+drop.ondragover = (e) => (e.preventDefault(), drop.classList.add('over'));
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => {
+  e.preventDefault();
+  drop.classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) open(f.name, f.arrayBuffer(), f.size);
+};
+
+/** The WAV header's sample rate, when the file is a WAV (other formats: 0). */
+function wavRate(bytes) {
+  try {
+    return wavRateUnsafe(bytes);
+  } catch {
+    return 0; // a damaged header: let the browser's decoder judge the file
+  }
+}
+
+function wavRateUnsafe(bytes) {
+  const b = new Uint8Array(bytes, 0, Math.min(64, bytes.byteLength));
+  if (String.fromCharCode(...b.subarray(0, 4)) !== 'RIFF' || String.fromCharCode(...b.subarray(8, 12)) !== 'WAVE') return 0;
+  const v = new DataView(bytes);
+  for (let at = 12; at + 8 <= bytes.byteLength;) {
+    const id = String.fromCharCode(...new Uint8Array(bytes, at, 4)), size = v.getUint32(at + 4, true);
+    if (id === 'fmt ') return v.getUint32(at + 12, true);
+    at += 8 + size + (size & 1);
+  }
+  return 0;
+}
+
+async function open(name, bytesPromise, size) {
+  if (size > MAX_BYTES) return fail(`That file is ${(size / 2 ** 20).toFixed(0)} MB; the page takes up to 300 MB (the command-line tool takes any size).`);
+  setStatus('Reading…');
+  clearResults();
+  try {
+    const bytes = await bytesPromise;
+    const header = readHeader(new Uint8Array(bytes));
+    if (header) { // an .mlpc file: decode it
+      state.source = null;
+      state.mlpc = { name, file: new Uint8Array(bytes), header };
+      $('settings').dataset.mode = 'mlpc';
+      run();
+      return;
+    }
+    state.mlpc = null;
+    $('settings').dataset.mode = 'wav';
+    const sourceRate = wavRate(bytes);
+    const ctx = new OfflineAudioContext(1, 1, 48000);
+    const audio = await ctx.decodeAudioData(bytes.slice(0));
+    state.source = { name, bytes: bytes.byteLength, audio, sourceRate: sourceRate || audio.sampleRate, pcm: {}, url: URL.createObjectURL(new Blob([bytes])) };
+    if (sourceRate && sourceRate < 24000) state.rate = 16000, (state.kbps = RATES[16000].includes(state.kbps) ? state.kbps : 12);
+    renderChoices();
+    run();
+  } catch (e) {
+    fail(`Could not read ${name}: ${e.message || 'unknown format'}. Try a WAV, MP3, M4A or FLAC file.`);
+  }
+}
+
+/** The recording, mono, at the codec's rate (the browser resamples and mixes). */
+async function pcmAt(rate) {
+  const s = state.source;
+  if (!s.pcm[rate]) {
+    const a = s.audio, ctx = new OfflineAudioContext(1, Math.ceil(a.duration * rate), rate);
+    const node = ctx.createBufferSource();
+    node.buffer = a;
+    node.connect(ctx.destination);
+    node.start();
+    s.pcm[rate] = (await ctx.startRendering()).getChannelData(0);
+  }
+  return s.pcm[rate];
+}
+
+// --------------------------------------------------------------------------------------
+// Coding
+// --------------------------------------------------------------------------------------
+async function run() {
+  if (!state.source && !state.mlpc) return;
+  if (state.busy) return void (state.again = true);
+  state.busy = true;
+  state.again = false;
+  const flags = state.post ? POST : 0;
+  if (state.mlpc) {
+    setStatus('Decoding…');
+    worker.postMessage({ type: 'decode', file: state.mlpc.file.slice(), flags });
+  } else {
+    setStatus('Resampling…');
+    const pcm = (await pcmAt(state.rate)).slice();
+    setStatus('Encoding…');
+    worker.postMessage({ type: 'encode', pcm, rate: state.rate, bps: state.kbps * 1000, sourceRate: state.source.sourceRate, flags }, [pcm.buffer]);
+  }
+}
+
+worker.onmessage = ({ data: m }) => {
+  if (m.type === 'progress') {
+    setStatus(`${m.stage === 'encode' ? 'Encoding' : 'Decoding'}… ${Math.round(100 * m.p)}%`, m.p);
+    return;
+  }
+  state.busy = false;
+  if (m.type === 'error') fail(m.message);
+  else show(m);
+  if (state.again) run();
+};
+
+// --------------------------------------------------------------------------------------
+// Results
+// --------------------------------------------------------------------------------------
+function show(m) {
+  clearResults();
+  const seconds = m.pcm.length / m.rate;
+  const kbps = (m.frameBits * 50) / 1000;
+  const pcmKbps = (m.rate * 16) / 1000; // 16-bit PCM at the same rate
+  const stem = (state.mlpc?.name ?? state.source.name).replace(/\.[^.]+$/, '');
+  const fileUrl = url(new Blob([m.file], { type: 'application/octet-stream' }));
+  const wavUrl = url(wavBlob(m.pcm, m.rate));
+  $('decoded').src = wavUrl;
+  $('original-row').hidden = !state.source;
+  if (state.source) $('original').src = state.source.url;
+  $('get-mlpc').href = fileUrl;
+  $('get-mlpc').download = `${stem}.mlpc`;
+  $('get-mlpc').hidden = !!state.mlpc;
+  $('get-wav').href = wavUrl;
+  $('get-wav').download = `${stem}.decoded.wav`;
+
+  const rows = [
+    ['Length', `${seconds.toFixed(1)} s`],
+    ['Coded at', `${m.rate / 1000} kHz, ${kbps.toFixed(2)} kbps`],
+    ['.mlpc size', `${size(m.file.length)}`],
+    ['vs 16-bit PCM', `${(pcmKbps / kbps).toFixed(0)}× smaller (${pcmKbps} kbps)`],
+  ];
+  if (state.source) rows.push(['vs your file', `${(state.source.bytes / m.file.length).toFixed(0)}× smaller (${size(state.source.bytes)})`]);
+  if (m.encodeMs) rows.push(['Encoding speed', `${(seconds / (m.encodeMs / 1000)).toFixed(0)}× real time`]);
+  rows.push(['Decoding speed', `${(seconds / (m.decodeMs / 1000)).toFixed(0)}× real time`]);
+  $('stats').replaceChildren(
+    ...rows.map(([k, v]) => {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th'), td = document.createElement('td');
+      th.textContent = k;
+      td.textContent = v;
+      td.className = 'mono';
+      tr.append(th, td);
+      return tr;
+    }),
+  );
+  $('kbps-now').textContent = kbps.toFixed(1);
+  $('results').hidden = false;
+  setStatus(state.mlpc ? `Decoded ${state.mlpc.name}` : `Coded ${state.source.name}`, 1);
+}
+
+function url(blob) {
+  const u = URL.createObjectURL(blob);
+  state.urls.push(u);
+  return u;
+}
+
+function clearResults() {
+  for (const u of state.urls) URL.revokeObjectURL(u);
+  state.urls = [];
+  $('results').hidden = true;
+  $('warning').hidden = true;
+}
+
+function wavBlob(pcm, rate) {
+  const b = new ArrayBuffer(44 + 2 * pcm.length), v = new DataView(b);
+  const text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'), v.setUint32(4, 36 + 2 * pcm.length, true), text(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true), v.setUint16(20, 1, true), v.setUint16(22, 1, true), v.setUint32(24, rate, true);
+  v.setUint32(28, 2 * rate, true), v.setUint16(32, 2, true), v.setUint16(34, 16, true);
+  text(36, 'data'), v.setUint32(40, 2 * pcm.length, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + 2 * i, Math.max(-32768, Math.min(32767, Math.round(pcm[i] * 32768))), true);
+  return new Blob([b], { type: 'audio/wav' });
+}
+
+const size = (n) => (n < 1024 ? `${n} B` : n < 2 ** 20 ? `${(n / 1024).toFixed(1)} kB` : `${(n / 2 ** 20).toFixed(1)} MB`);
+
+function setStatus(text, p = 0) {
+  $('status').textContent = text;
+  $('progress').style.transform = `scaleX(${p})`;
+}
+
+function fail(text) {
+  state.busy = false;
+  $('warning').textContent = text;
+  $('warning').hidden = false;
+  setStatus('Pick a recording', 0);
+}
+
+renderChoices();
+setStatus('Pick a recording', 0);
