@@ -1,0 +1,151 @@
+---
+/**
+ * The live call demo of the speech write-up: two people talk through our codecs, peer to
+ * peer. Scripts, the WebAssembly codecs and the signaling Worker live in
+ * code/speech-compression/call/ (copied to public/call/ at build time).
+ */
+import Base from '../layouts/Base.astro';
+import { site } from '../site.config';
+
+const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`;
+---
+<Base
+  title="Call through our codecs"
+  description="Talk to someone in the browser through the speech codecs of the write-up, compiled to WebAssembly, and switch codecs during the call."
+  noindex
+>
+  <main class="wrap call">
+    <header class="head">
+      <span class="eyebrow in">Live demo · speech codecs</span>
+      <h1 class="h1 in d1">Call through <span class="muted">our codecs.</span></h1>
+      <p class="lead in d2">
+        Join, send this page’s link, and talk, up to six people. Your voice is coded in your browser
+        with the codec you pick, sent peer to peer, and decoded by everyone else. Change the codec
+        during the call and hear the difference.
+      </p>
+    </header>
+
+    <section class="card room in d2" aria-label="Call">
+      <div class="status"><span id="status-dot" class="dot" data-live="off"></span><span id="status">Loading…</span></div>
+      <form id="join-form" class="join">
+        <input id="name" class="field" autocomplete="name" maxlength="40" placeholder="Your name" aria-label="Your name" />
+        <button id="join" class="pill dark" type="submit">Join call</button>
+      </form>
+      <ul id="people" class="people" aria-label="People in the call"></ul>
+      <div class="share">
+        <input id="link" class="field mono" readonly aria-label="Link to this call" />
+        <button class="pill sm" type="button" data-action="copy">Copy link</button>
+      </div>
+      <div class="actions">
+        <button id="mute" class="pill in-call" type="button" aria-pressed="false">Mute</button>
+        <button id="leave" class="pill in-call" type="button">Leave</button>
+        <button class="pill" type="button" data-action="new-call">New call</button>
+        <label class="check"><input id="loopback" type="checkbox" /> Hear yourself (test alone)</label>
+      </div>
+    </section>
+
+    <section class="card in d3" aria-label="What you send">
+      <div class="row-head">
+        <h2>You send</h2>
+        <span class="figure"><span id="send-kbps" class="big mono">0.0</span><span class="mono unit">kbps</span></span>
+      </div>
+      <p class="sub"><span id="send-codec"></span> · <span id="send-ratio" class="dim"></span></p>
+      <div class="meter"><span id="mic-meter"></span></div>
+      <h3 class="eyebrow">Ours</h3>
+      <div id="codecs-ours" class="codecs"></div>
+      <h3 class="eyebrow">Reference</h3>
+      <div id="codecs-ref" class="codecs"></div>
+    </section>
+
+    <section class="card in d3" aria-label="Sound">
+      <h2>Sound</h2>
+      <p class="sub dim">Your microphone is cleaned before it is encoded: first the echo of the others’ voices
+        from your speakers is cancelled, then steady background noise is removed.</p>
+      <div class="toggles" role="radiogroup" aria-label="Microphone cleanup">
+        <label class="check"><input type="radio" name="clean" value="ours" checked /> Echo canceller and noise suppression (speakers)</label>
+        <label class="check"><input type="radio" name="clean" value="headphones" /> Noise suppression only (headphones)</label>
+        <label class="check"><input type="radio" name="clean" value="browser" /> The browser’s built-in processing</label>
+      </div>
+      <div class="toggles">
+        <label class="check"><input id="post" type="checkbox" checked /> Post-filter and mastering on what you hear (MDCT-LPC)</label>
+      </div>
+    </section>
+
+    <details id="diag-box" class="card in d3 diag">
+      <summary><h2>Diagnostics</h2><span class="dim sub">both directions, for each person</span></summary>
+      <div id="diag" class="table-wrap"></div>
+    </details>
+
+    <section class="notes in d3">
+      <p>
+        All audio runs at 16 kHz. MDCT-LPC, WAX and μ-law are the codecs of the write-up, written in C and
+        compiled to WebAssembly; their output is identical, sample for sample, to the PyTorch code of the post.
+        Opus (libopus, compiled the same way) is the reference. WebRTC cannot carry a codec it doesn’t know, so
+        the packets travel over a WebRTC data channel that drops late packets instead of resending them, like
+        a voice call.
+      </p>
+      <p><a class="pill sm" href={code}>Code on GitHub ↗</a></p>
+    </section>
+    <audio id="speaker" autoplay playsinline></audio>
+  </main>
+  <script is:inline type="module" src="/call/call.js"></script>
+</Base>
+
+<style>
+  .call { padding-top: 64px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 24px; max-width: 760px; }
+  .head { display: flex; flex-direction: column; gap: 16px; margin-bottom: 8px; }
+  .lead { margin: 0; font-size: 18px; line-height: 1.5; color: var(--ink-2); }
+  .card { background: var(--card, #fff); border-radius: 24px; padding: 28px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .status { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot[data-live='on'] { background: #2fb36b; box-shadow: 0 0 0 4px rgba(47, 179, 107, .18); }
+  .share { display: flex; gap: 8px; min-width: 0; }
+  .field { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; font-size: 13px; background: var(--bg); color: var(--ink); }
+  .join { display: flex; gap: 8px; min-width: 0; }
+  .join .field { font-size: 15px; padding: 12px 18px; }
+  .people { list-style: none; margin: 0; padding: 0; display: none; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  .people :global(.tile) { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 18px; background: var(--bg); min-width: 0; }
+  .people :global(.avatar) { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: #fff; font-size: 15px; letter-spacing: .02em; transition: box-shadow .12s; }
+  .people :global(.tile[data-speaking='yes'] .avatar) { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px #2fb36b; }
+  .people :global(.who) { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .people :global(.name) { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .people :global(.note) { color: var(--ink-2); font-size: 13px; }
+  .people :global(.sends) { font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .people :global(.muted-tag) { flex: none; font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-2); }
+  :global(body[data-started='yes']) .people { display: grid; }
+  :global(body[data-started='yes']) .join { display: none; }
+  .in-call { display: none; }
+  :global(body[data-started='yes']) .in-call { display: inline-flex; }
+  #mute[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .actions, .toggles { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; }
+  .toggles { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+  .row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; font-weight: 500; }
+  h3 { margin: 8px 0 0; }
+  .figure { display: inline-flex; align-items: baseline; gap: 6px; }
+  .big { font-size: 32px; letter-spacing: -0.02em; }
+  .unit { font-size: 13px; color: var(--ink-2); }
+  .sub { margin: 0; font-size: 14px; }
+  .meter { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+  .meter span { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .1s linear; }
+  .codecs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .codecs :global(.codec) { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; transition: background .2s, color .2s; }
+  .codecs :global(.codec .mono) { font-size: 12px; color: var(--ink-2); }
+  .codecs :global(.codec[aria-pressed='true']) { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .codecs :global(.codec[aria-pressed='true'] .mono) { color: rgba(255, 255, 255, .7); }
+  .diag summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none; }
+  .diag summary::-webkit-details-marker { display: none; }
+  .table-wrap { overflow-x: auto; }
+  .diag :global(table) { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .diag :global(table + table) { margin-top: 20px; }
+  .diag :global(th), .diag :global(td) { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .diag :global(th) { color: var(--ink-2); font-weight: 400; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .diag :global(td:first-child) { color: var(--ink-2); width: 36%; }
+  .diag :global(td.bad) { color: #c0392b; }
+  .notes p { font-size: 14px; line-height: 1.6; color: var(--ink-2); margin: 0 0 16px; }
+  @media (max-width: 560px) {
+    .card { padding: 20px; border-radius: 20px; }
+    .big { font-size: 26px; }
+  }
+</style>
