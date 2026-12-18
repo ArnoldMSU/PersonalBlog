@@ -1,3 +1,4 @@
+import random
 import copy
 """Train the streaming excitation network (+ mastering, optional post-net) on MDCT-LPC features.
 
@@ -271,6 +272,9 @@ def main():
     ap.add_argument("--stage-restart", type=float, default=0.0,
                     help="at each rollout stage switch, warm-restart the LR (200 steps) to this "
                          "fraction of --lr, then cosine to --lr-min within the stage")
+    ap.add_argument("--seg-mix", type=float, default=0.0,
+                    help="with this probability a batch uses a random shorter rollout from the "
+                         "ladder instead of the current one (mixed rollout lengths)")
     ap.add_argument("--stage-lr-decay", type=float, default=1.0,
                     help="with --stage-restart, multiply the restart peak by this per "
                          "stage (0.7: 2e-4 -> 1.4e-4 -> 1e-4 -> 7e-5 as the rollout grows)")
@@ -393,6 +397,10 @@ def main():
                 torch.cuda.synchronize()
             t_code += time.time() - tc
         T = next(t for t, until in sched_T if step < until)
+        if a.seg_mix and random.random() < a.seg_mix:
+            shorter = sorted({t for t, _ in sched_T if t < T})
+            if shorter:
+                T = random.choice(shorter)
         if step == a.pretrain_steps and step > 0 and not a.resume:
             # pretraining gradients are ~1000x smaller than the waveform loss's: Adam's
             # second moments would make the first post-switch steps far too big. Reset them.
