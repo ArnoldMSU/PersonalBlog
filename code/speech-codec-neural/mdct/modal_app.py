@@ -190,9 +190,10 @@ def compare(steps: int = 150000, size: str = "", lr: float = 8e-4, lr_schedule: 
         c.get()
 
 
-@app.function(volumes={V: vol}, cpu=0.5, memory=2048, scaledown_window=600, timeout=24 * 3600)
+@app.function(volumes={V: vol}, cpu=4, memory=16384, min_containers=1, scaledown_window=3600,
+              timeout=24 * 3600)
 @modal.concurrent(max_inputs=50)
-@modal.web_server(6006, startup_timeout=60)
+@modal.web_server(6006, startup_timeout=300)
 def tensorboard():
     """TensorBoard over all runs (scalars, audio examples, config). Every 30 s: reload the
     volume and copy the event files to local disk; TensorBoard reads the local copy, so it
@@ -213,4 +214,5 @@ def tensorboard():
             time.sleep(30)
 
     threading.Thread(target=sync_loop, daemon=True).start()
-    sh("tensorboard --logdir /tmp/tb --bind_all --port 6006 --reload_interval 15", background=True)
+    sh("tensorboard --logdir /tmp/tb --bind_all --port 6006 --reload_interval 30 "
+       "--samples_per_plugin audio=20,scalars=2000", background=True)
