@@ -9,8 +9,9 @@ surface over (corner-to-corner, inner edge-to-border), lines darker toward the v
     a  hero: dark card of dots, lips in front of its edge, two pills
     b  light: large lips over the real waveform of the clip
     c  card only: dots with the lips drawn inside in white
+    d  the vocoder chain: pulses + noise -> envelope 1/A -> reverb h[n] -> the dots
 
-    python make_cover.py OUT_DIR   # writes cover-a.svg, cover-b.svg, cover-c.svg
+    python make_cover.py OUT_DIR   # writes cover-a.svg ... cover-d.svg
 """
 
 import sys
@@ -61,11 +62,11 @@ def dots(G, x0, y0, w, h, top_db, color="#ffffff", rmax=None):
     rows, cols = G.shape
     dx, dy = w / cols, h / rows
     rmax = rmax or 0.46 * min(dx, dy)
-    q = np.clip((G - (top_db - 46)) / 46, 0, 1) ** 1.4
+    q = np.clip((G - (top_db - 46)) / 46, 0, 1) ** 1.1
     out = []
     for r in range(rows):
         for c in range(cols):
-            rad = 0.8 + (rmax - 0.8) * q[r, c]
+            rad = 0.9 + (rmax - 0.9) * q[r, c]
             op = 0.18 + 0.82 * q[r, c]
             cx, cy = x0 + (c + 0.5) * dx, y0 + h - (r + 0.5) * dy
             out.append(
@@ -250,7 +251,122 @@ def option_c():
     return svg(body)
 
 
-OPTIONS = {"a": option_a, "b": option_b, "c": option_c}
+def vowel_frame(n=512, order=18):
+    """The loudest frame of the demo clip: its pitch and LPC envelope in dB."""
+    x, sr = sf.read(AUDIO / "board-orig.wav")
+    x = np.append(x[0], x[1:] - 0.9 * x[:-1])  # pre-emphasis, so the formants show
+    hops = range(0, len(x) - n, n // 2)
+    start = max(hops, key=lambda i: float(np.sum(x[i : i + n] ** 2)))
+    f = x[start : start + n] * np.hanning(n)
+    r = np.correlate(f, f, "full")[n - 1 :]
+    lag = 60 + int(np.argmax(r[60:200]))  # 80 to 266 Hz
+    a = np.linalg.solve(
+        np.array([[r[abs(i - j)] for j in range(order)] for i in range(order)])
+        + 1e-9 * r[0] * np.eye(order),
+        r[1 : order + 1],
+    )
+    freqs = np.linspace(0, 4000, 600)
+    z = np.exp(-2j * np.pi * freqs[:, None] / sr * np.arange(1, order + 1)[None, :])
+    env = -20 * np.log10(np.abs(1 - z @ a))
+    return sr / lag, freqs, env
+
+
+def label(x, y, text, color="#6e6e73"):
+    return (
+        f'<text x="{x}" y="{y}" font-family="{MONO}" font-size="26" '
+        f'fill="{color}">{text}</text>'
+    )
+
+
+def arrow(x0, y, x1):
+    return (
+        f'<line x1="{x0}" y1="{y}" x2="{x1 - 6}" y2="{y}" stroke="{INK}" '
+        f'stroke-width="2.4" stroke-linecap="round"/><path d="M{x1},{y} l-16,-8 v16 z" '
+        f'fill="{INK}"/>'
+    )
+
+
+def option_d():
+    f0, freqs, env = vowel_frame()
+    body = []
+    top, base = 150, 390  # panel row: labels at top, baselines at base
+    # 1. pulses + noise, one glottal pulse per period, with a bracket for T0
+    rng = np.random.default_rng(3)
+    t = np.linspace(0, 1, 500)
+    period = 0.24
+    ph = (t / period) % 1
+    exc = np.exp(-(((ph - 0.12) / 0.018) ** 2)) - 0.25 * np.exp(
+        -(((ph - 0.2) / 0.05) ** 2)
+    )
+    exc = exc + 0.05 * rng.standard_normal(len(t))
+    pts = np.stack([100 + 330 * t, base - 150 * exc], -1)
+    body.append(label(100, top, "pulses + noise"))
+    body.append(
+        f'<polyline points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in pts)}" fill="none" '
+        f'stroke="{INK}" stroke-width="2.6" stroke-linejoin="round"/>'
+    )
+    xa, xb = 100 + 330 * (period + 0.12), 100 + 330 * (2 * period + 0.12)
+    body.append(
+        f'<path d="M{xa:.0f},{top + 48} v-12 H{xb:.0f} v12" fill="none" '
+        f'stroke="{ACCENT}" stroke-width="2.4"/>'
+    )
+    body.append(label((xa + xb) / 2 - 16, top + 26, "T₀", ACCENT))
+    body.append(
+        f'<line x1="100" y1="{base + 30}" x2="430" y2="{base + 30}" '
+        f'stroke="{SOFT}" stroke-width="1.5"/>'
+    )
+    body.append(arrow(460, base - 40, 540))
+    # 2. envelope 1/A with the harmonics under it (real LPC of a vowel of the clip)
+    x0, w, h = 570, 420, 230
+    lo, hi = env.max() - 45, env.max() + 3
+    yy = lambda e: base + 30 - h * np.clip((e - lo) / (hi - lo), 0, 1)  # noqa: E731
+    body.append(label(x0, top, "envelope 1/A"))
+    k = 1
+    while k * f0 < 4000:
+        e = np.interp(k * f0, freqs, env)
+        xk = x0 + w * k * f0 / 4000
+        body.append(
+            f'<line x1="{xk:.1f}" y1="{base + 30}" x2="{xk:.1f}" '
+            f'y2="{yy(e):.1f}" stroke="{INK}" stroke-width="2.4"/>'
+        )
+        k += 1
+    pts = np.stack([x0 + w * freqs / 4000, yy(env)], -1)
+    body.append(
+        f'<polyline points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in pts)}" fill="none" '
+        f'stroke="{ACCENT}" stroke-width="4" stroke-linejoin="round"/>'
+    )
+    body.append(arrow(1020, base - 40, 1100))
+    # 3. reverb: direct sound, early reflections, a decaying tail
+    body.append(label(1130, top, "reverb h[n]"))
+    tail = np.abs(rng.standard_normal(260)) * np.exp(-np.arange(260) / 70)
+    for i, v in enumerate(tail):
+        xi = 1150 + 1.35 * i
+        body.append(
+            f'<line x1="{xi:.1f}" y1="{base + 30}" x2="{xi:.1f}" '
+            f'y2="{base + 30 - 70 * v:.1f}" stroke="{SOFT}" stroke-width="1"/>'
+        )
+    for dx, v in ((0, 1.0), (14, 0.62), (24, 0.5), (36, 0.4)):
+        body.append(
+            f'<line x1="{1140 + dx}" y1="{base + 30}" x2="{1140 + dx}" '
+            f'y2="{base + 30 - 190 * v:.1f}" stroke="{INK}" stroke-width="3"/>'
+        )
+    # 4. the real speech it makes, as the dot spectrogram on a card below
+    cx0, cy0, cw, ch = 80, 520, 1440, 600
+    body.append(
+        f'<path d="M1300,{base + 60} C1300,{base + 110} 1300,{cy0 - 60} 1300,{cy0 - 18}" '
+        f'fill="none" stroke="{INK}" stroke-width="2.4"/>'
+        f'<path d="M1300,{cy0 - 4} l-8,-16 h16 z" fill="{INK}"/>'
+    )
+    body.append(
+        f'<rect x="{cx0}" y="{cy0}" width="{cw}" height="{ch}" rx="48" fill="{CARD}"/>'
+    )
+    body += split_card(cx0, cy0, cw, ch, rows=60, cols=128)
+    body.append(pill(cx0 + 30, cy0 + 30, "speech · 16 kHz"))
+    body.append(pill(cx0 + cw - 330, cy0 + ch - 82, "ours · 12 kbps"))
+    return svg(body)
+
+
+OPTIONS = {"a": option_a, "b": option_b, "c": option_c, "d": option_d}
 
 
 def main(out):
