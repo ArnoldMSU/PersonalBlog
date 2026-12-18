@@ -22,3 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -C code/speech-compression/mdctlpc test
+  python-bindings:
+    # Python bindings of the codec library (code/speech-compression/mdctlpc/python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ./code/speech-compression/mdctlpc/python pytest
+      - run: cd /tmp && python -m pytest $GITHUB_WORKSPACE/code/speech-compression/mdctlpc/python/tests
