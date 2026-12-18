@@ -89,6 +89,14 @@ def prep_some(sources: str = "ears,demand,wham"):
         print(s, prep.spawn(s).object_id)
 
 
+@app.function(volumes={V: vol}, gpu="L4", cpu=4, memory=16384, timeout=1800)
+def diag(run: str = "M"):
+    """Data + model sanity check on the real shards; wavs to /vol/denoise/diag/<run>."""
+    ck = f"{RUNS}/{run}/last.pt"
+    sh(f"python diag.py --data {ROOT} --out {ROOT}/diag/{run}" + (f" --ckpt {ck}" if Path(ck).exists() else ""))
+    vol.commit()
+
+
 @app.function(volumes={V: vol}, cpu=0.25, memory=1024, timeout=24 * 3600)
 def pipeline(steps: int = 60000, hours: float = 5.5):
     """Runs in the cloud (survives the laptop sleeping): every prep in parallel, then sizes M
