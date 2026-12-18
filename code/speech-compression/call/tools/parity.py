@@ -41,7 +41,15 @@ def reference(src: pathlib.Path):
         ("pulses", 12000): CODERS["pulses"]("wb", 12),
         ("pulses", 16000): CODERS["pulses"]("wb", 16),
         **{("bins", k * 1000): bins_ear(CODERS["bins"]("wb", k)) for k in (8, 12, 16)},
+        **{("pulses2", k * 1000): pulses_v2(CODERS["pulses"]("wb", k)) for k in (8, 12, 16)},
     }
+
+
+def pulses_v2(codec):
+    """Pulses version 2, as make_pulses_v2.py builds it at 16 kHz."""
+    stage = codec.stages[0]
+    stage.alpha, stage.domain, stage.bark = 0.7, "folded", 0.5
+    return codec
 
 
 def bins_ear(codec):

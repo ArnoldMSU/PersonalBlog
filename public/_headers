@@ -1,0 +1,14 @@
+# Security headers for every static page and file (Cloudflare Workers static assets).
+# The Worker's own answers (/call/ws, /call/ice) set theirs in signaling/worker.ts.
+#
+# Content-Security-Policy: scripts only from this site ('wasm-unsafe-eval' lets the call
+# page compile its codecs), fonts from Google Fonts, the newsletter form posts to
+# Buttondown, nothing may frame the site. Inline style attributes are used by the figures.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://buttondown.com; worker-src 'self' blob:; form-action 'self' https://buttondown.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin

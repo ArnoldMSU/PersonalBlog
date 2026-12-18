@@ -29,14 +29,21 @@ subtracts it; its preprocessor then removes what is left of the echo and steady 
 The browser's own echo cancellation is switched off in this mode; it can be picked
 instead on the page.
 
+Before anyone talks, the page checks the send path. Every input channel is averaged (some
+microphones put the voice on the second channel and leave the first silent), and you can
+pick another microphone under Sound. If your microphone sends only silence, or the others
+report that nothing arrives from you, the page says so in a red box, and a tile whose
+person sends no sound shows "no sound arriving". ICE candidates that arrive before the
+offer are kept until the connection can take them.
+
 The page has a diagnostics panel: each person sends their numbers (device, sample rates,
 codec, encode time, loss, jitter, dropouts) over a second data channel, so everyone sees
 both directions of every pair.
 
 | Path | What it is |
 |---|---|
-| `codec/bins.c` | MDCT-domain LPC, bins with ear-shaped bits and μ-law steps, 8/12/16 kbps (`DCTLPC` with `compand`, `bark`, `mask`); the default |
-| `codec/pulses.c` | MDCT-domain LPC with sparse pulses, 8/12/16 kbps (`PulseLPC`) |
+| `codec/pulses.c` | MDCT-domain LPC with sparse pulses, 8/12/16 kbps (`PulseLPC`). Version 2, the default at 12 kbps, compands the flattened spectrum (power 0.7) before the pulse search, places pulses on the MDCT bins directly and weights the error by the Bark scale |
+| `codec/bins.c` | MDCT-domain LPC, bins with ear-shaped bits and μ-law steps, 8/12/16 kbps (`DCTLPC` with `compand`, `bark`, `mask`) |
 | `codec/envelope.c` | the LPC envelope both MDCT-LPC coders send (LSF split VQ) |
 | `codec/aec.c` | echo canceller and noise suppression in front of the encoder (speexdsp) |
 | `codec/wax.c` | WAX: wavelet bands with adaptive bits, 48 kbps (`Wavelet` + `AdaptiveDelta`) |
@@ -64,11 +71,11 @@ The page itself is `src/pages/call.astro`; `npm run build` copies `web/` to `/ca
 
 ```bash
 python tools/parity.py ..                      # needs codecflow importable
-node tools/wasm_check.mjs clip.f32 5 12000     # 1 μ-law, 2 WAX, 3 pulses, 4 Opus, 5 bins
+node tools/wasm_check.mjs clip.f32 5 12000     # 1 μ-law, 2 WAX, 3 pulses v1, 4 Opus, 5 bins, 6 pulses
 ```
 
 On the four clips of the write-up, the C codecs give the PyTorch output to float32
-rounding (SNR 152 dB) for μ-law, both MDCT-LPC coders at 8, 12 and 16 kbps, and WAX (WAX
+rounding (SNR 152 dB) for μ-law, all three MDCT-LPC coders at 8, 12 and 16 kbps, and WAX (WAX
 away from the clip's first and last few milliseconds). WAX and the bins coder fill empty
 bands with noise, which the C code draws from its own generator, so they are compared
 with that noise off. The WebAssembly build gives the native build's output bit for bit
@@ -77,18 +84,21 @@ bit). The streaming post-filter matches `postprocess` to 102 dB. Mastering works
 running levels instead of the whole clip's RMS, so it is close but not equal: PESQ 2.084
 against 2.091 offline at 12 kbps.
 
-The pulses encoder takes about 1.3 ms per 20 ms frame in WebAssembly on a laptop CPU, the
-bins encoder 0.6 ms. The MDCT runs as a fold and a DCT-IV through a mixed-radix FFT, and each pulse adds one
+The pulses encoder takes 1.2 to 2.2 ms per 20 ms frame in WebAssembly on a laptop CPU,
+the bins encoder 0.6 ms. The MDCT runs as a fold and a DCT-IV through a mixed-radix FFT, and each pulse adds one
 row to a Cholesky factor instead of a new least-squares solve.
 
 With the post-filter, PESQ-WB of the C decoder on the four clips (en-female, en-male,
 en-female-2, en-male-2):
 
-| kbps | bins | pulses |
-|---|---|---|
-| 8 | 1.49, 2.61, 2.04, 2.42 | 1.94, 2.35, 1.98, 2.03 |
-| 12 | 2.58, 3.01, 2.50, 3.04 | 2.37, 2.89, 2.42, 2.55 |
-| 16 | 3.06, 3.33, 2.87, 3.30 | 2.76, 3.35, 2.69, 2.90 |
+| kbps | pulses (v2) | bins | pulses v1 |
+|---|---|---|---|
+| 8 | 2.19, 2.45, 2.22, 2.43 | 1.49, 2.61, 2.04, 2.42 | 1.94, 2.35, 1.98, 2.03 |
+| 12 | 2.90, 3.13, 2.76, 3.09 | 2.58, 3.01, 2.50, 3.04 | 2.37, 2.89, 2.42, 2.55 |
+| 16 | 3.31, 3.43, 3.03, 3.48 | 3.06, 3.33, 2.87, 3.30 | 2.76, 3.35, 2.69, 2.90 |
+
+Pulses v2 uses the plain AMR-style post-filter; the bins coder's learned post-filter
+tables were trained on its own output.
 
 ## Echo
 
