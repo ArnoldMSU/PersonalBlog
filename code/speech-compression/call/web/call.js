@@ -162,6 +162,8 @@ async function startAudio(ctx) {
     );
   });
   worker.onmessage = onWorker;
+  // the browser may have restored the boxes from an earlier visit
+  worker.postMessage({ type: 'post', filter: $('post').checked, master: $('master').checked });
   Object.assign(state, { ctx, worker, mic, playback: duplex, source });
   await routeSpeaker();
 }
@@ -660,7 +662,9 @@ function init() {
     if (state.started) await replaceMic().catch((err) => warn(`Could not open that microphone: ${err.message}`));
   };
   navigator.mediaDevices?.addEventListener?.('devicechange', () => state.started && listMics());
-  $('post').onchange = (e) => state.worker?.postMessage({ type: 'post', enabled: e.target.checked });
+  const sendPost = () => state.worker?.postMessage({ type: 'post', filter: $('post').checked, master: $('master').checked });
+  $('post').onchange = sendPost;
+  $('master').onchange = sendPost;
   $('diag-box').ontoggle = showDiag;
   window.addEventListener('popstate', () => location.reload());
   status('Enter your name and join. Then send the link to the people you want to talk to.');
