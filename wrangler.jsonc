@@ -11,6 +11,9 @@
     // Only these paths reach the Worker; everything else is served as a static file.
     "run_worker_first": ["/call/ws", "/call/ice"]
   },
+  // Per-visitor limit on the call endpoints (signaling/worker.ts): 60 requests a minute per
+  // IP address and endpoint; joining takes two, a reconnect one more every 2 s.
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   // One Durable Object per call room (SQLite-backed: available on the free plan).
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   // Enables pull-request preview deployments (`wrangler preview`, run by Workers Builds on non-main branches).
