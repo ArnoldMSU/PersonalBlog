@@ -84,7 +84,7 @@ def augment_chain(x, fs, p=0.5):
     y = torch.fft.irfft(torch.fft.rfft(x, Lf) * eq, Lf)[:, :L]
     x = torch.where(pick(), y, x)
     # reverb and white/colored noise as before (reverb first)
-    x = augment(x, p * 0.6, 0.0, fs)                       # reverb only
+    x = augment(x, 0.0, p * 0.6, fs)                       # reverb only (p_noise=0)
     snr = 15 + 30 * torch.rand(B, 1, device=dev)
     n = torch.randn_like(x)
     pink = torch.fft.irfft(torch.fft.rfft(n, Lf) / torch.sqrt(1 + 40 * f), Lf)[:, :L]
@@ -264,6 +264,9 @@ def main():
     ap.add_argument("--rec-weight", type=float, default=1.0, help="weight of the reconstruction loss once GAN is on")
     ap.add_argument("--lr", type=float, default=8e-4, help="peak learning rate")
     ap.add_argument("--lr-min", type=float, default=1e-5)
+    ap.add_argument("--stage-restart", type=float, default=0.0,
+                    help="at each rollout stage switch, warm-restart the LR (200 steps) to this "
+                         "fraction of --lr, then cosine to --lr-min within the stage")
     ap.add_argument("--lr-schedule", default="cyclic", choices=["cyclic", "cosine"])
     a = ap.parse_args()
 
@@ -380,6 +383,16 @@ def main():
         warm = min(1.0, (step - a.pretrain_steps + 1) / a.switch_warmup) if step >= a.pretrain_steps else 1.0
         for g in opt_g.param_groups:
             g["lr"] = sch_g.get_last_lr()[0] * warm
+        if a.stage_restart:              # warm restart at each rollout stage switch
+            i = next(i for i, (_, until) in enumerate(sched_T) if step < until)
+            if i > 0:
+                s0, s1 = sched_T[i - 1][1], sched_T[i][1]
+                hi = a.lr * a.stage_restart
+                u = min(1.0, (step - s0) / max(1, s1 - s0))
+                lr = a.lr_min + 0.5 * (hi - a.lr_min) * (1 + math.cos(math.pi * u))
+                lr *= min(1.0, (step - s0 + 1) / 200)
+                for g in opt_g.param_groups:
+                    g["lr"] = lr
         feats, audio = chunks(feats, audio, T, N)
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
