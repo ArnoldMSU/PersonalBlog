@@ -45,9 +45,11 @@ def prep():
 
 @app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=HOURS * 3600)
 def train(arch: str, steps: int = 150000, lr: float = 8e-4, lr_schedule: str = "cyclic",
-          extra: str = "--compile --postnet --on-the-fly"):
+          extra: str = "--compile --postnet --on-the-fly", run: str = ""):
+    """`run` names the run folder (default: the arch), e.g. run="bindec-4m9" with
+    extra="... --bd-size 160,320,6"; an existing runs/<run>/last.pt is resumed."""
     import threading, time
-    run = f"{arch}"
+    run = run or f"{arch}"
     ck = f"{RUNS}/{run}/last.pt"
     sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
     stop = threading.Event()
