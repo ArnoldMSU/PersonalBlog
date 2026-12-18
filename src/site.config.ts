@@ -41,11 +41,11 @@ export const site = {
   upcoming: {
     slug: 'speech-compression',
     category: 'Research',
-    title: 'Speech compression',
-    titleMuted: 'from a vocal tract to a neural codec in the browser',
+    title: 'Speech compression, part 1',
+    titleMuted: 'from a vocal tract to a codec in the browser',
     excerpt: 'Classic speech codecs send a model of the vocal tract and its excitation instead of the waveform. We rebuild them stage by stage, with audio at every step, and end at a transform coder with sparse pulses that you can try in a live call.',
     cover: '/images/upcoming/speech-compression.svg',
-    coverAlt: 'Speech spectra over time as a wireframe: harmonic ridges in grey, and the vocal-tract envelope of each frame in orange, moving as the vowel changes.',
+    coverAlt: 'The source-filter chain: a pulse train, the vocal-tract envelope over the harmonics, and a room reverb, flowing into a dark card of dots that is the real spectrogram of a spoken sentence, original on the left and our 12 kbps coder on the right.',
   } as { slug: string; category: string; title: string; titleMuted?: string; excerpt: string; cover: string; coverAlt: string } | null,
 
   /** Custom cursor (white ring with difference blend) on devices with a mouse. */
