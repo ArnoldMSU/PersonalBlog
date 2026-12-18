@@ -72,6 +72,11 @@ export const au = (f) => `/audio/speech-compression/${f}`;
     'Ear-weighted quantization of the MDCT coefficients: μ-law levels, with bits allocated by a Bark-scale weight and a masking threshold',
     'Every stage itself is known and is cited where it appears',
   ]}
+  materials={[
+    { kind: 'demo', label: 'Call demo', href: '/call/', note: 'Talk through each codec live, in the browser' },
+    { kind: 'code', label: 'codecflow', href: 'code/codecflow/', note: 'The framework every coder is built with' },
+    { kind: 'code', label: 'Experiments', href: 'code/speech-compression/', note: 'Runnable coders, tables, figures and audio' },
+  ]}
 />
 
 **Listen first.** One 16 kHz clip through our coders and four standards. Scores are means over four speakers: PESQ and STOI compare with the original, and DNSMOS[^dnsmos] rates naturalness from the clip alone.
