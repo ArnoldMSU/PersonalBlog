@@ -56,10 +56,11 @@ class BinConvDecoder(nn.Module):
     where V is (blocks, B, T, N) for deep supervision; init_state / step for streaming."""
 
     def __init__(self, n=320, ch=64, inner=128, blocks=5, decays=12, mastering=True,
-                 postnet=True):
+                 postnet=True, noise=False):
         super().__init__()
-        self.n, self.K, self.D = n, blocks, decays
-        c_in = 5 + decays                          # V_p, logE, DSP est., kbps, prev X, EMA
+        self.n, self.K, self.D, self.noise = n, blocks, decays, noise
+        c_in = 5 + decays + int(noise)             # V_p, logE, DSP est., kbps, prev X, EMA (+ z)
+        self.c_in = c_in
         self.gate = nn.Sequential(nn.Conv1d(4 * c_in, 32, 7, padding=3, padding_mode="replicate"),
                                   nn.ReLU(), nn.Conv1d(32, 4 * c_in, 3, padding=1))
         self.conv_in = nn.Conv1d(4 * c_in, ch, 5, padding=2, padding_mode="replicate")
@@ -94,6 +95,8 @@ class BinConvDecoder(nn.Module):
         Vp = p @ self.B.T
         chans = [Vp, logE, _c(E * Vp), kb.expand(-1, n), _c(x_prev / g)]
         x = torch.cat([torch.stack(chans, 1), _c(ema / g[:, :, None])], 1)   # (B, c_in, N)
+        if self.noise:   # white noise per bin in the flat domain: texture for fricatives
+            x = torch.cat([x, torch.randn_like(Vp)[:, None]], 1)
         x = _l2d(x)
         x = x * torch.sigmoid(self.gate(x))
         h = self.conv_in(x)
@@ -114,6 +117,27 @@ class BinConvDecoder(nn.Module):
         if detach:
             return X.detach(), ema.detach()
         return X, ema
+
+    def load_expanding(self, sd):
+        """Load a checkpoint made without the noise channel: the new input channel starts
+        with zero weights (the network ignores it until training gives it a use)."""
+        own = self.state_dict()
+        c_new, c_old = self.c_in, self.c_in - 1
+        old_idx = torch.tensor([b * c_new + c for b in range(4) for c in range(c_old)])
+        for k, v in sd.items():
+            if k not in own or own[k].shape == v.shape:
+                continue
+            w = torch.zeros_like(own[k])
+            if k in ("gate.0.weight", "conv_in.weight"):       # input channels
+                w[:, old_idx] = v
+            elif k == "gate.2.weight":                         # output channels
+                w[old_idx] = v
+            elif k == "gate.2.bias":
+                w[old_idx] = v
+            else:
+                raise ValueError(f"cannot expand {k}: {tuple(v.shape)} -> {tuple(w.shape)}")
+            sd = {**sd, k: w}
+        self.load_state_dict(sd)
 
     # ------------------------------------------------------------------ segment
     def forward(self, feats, detach_feedback=False):

@@ -206,6 +206,7 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="load net (+disc) weights only; fresh optimizers, step 0")
     ap.add_argument("--no-init-disc", action="store_true")
+    ap.add_argument("--noise-in", action="store_true", help="bindec: white-noise input channel")
     ap.add_argument("--pulses", default="v1", choices=["v1", "v2"],
                     help="pulse coder: v1 (first runs) or v2 (published: companding, folded, Bark)")
     ap.add_argument("--stage-plateau", type=int, default=0,
@@ -253,7 +254,7 @@ def main():
     if a.arch == "bindec":   # per-bin conv decoder (the 2023 design on our features)
         ch, inner, nb = (int(v) for v in a.bd_size.split(","))
         net = BinConvDecoder(N, ch=ch, inner=inner, blocks=nb, mastering=not a.no_mastering,
-                             postnet=a.postnet).to(dev)
+                             postnet=a.postnet, noise=a.noise_in).to(dev)
     elif a.arch == "waxdec":   # octave bands decoded coarse to fine (2023 WAX design)
         net = BandSplitDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
     else:
@@ -280,7 +281,10 @@ def main():
     stage_best, stage_bad, stage_t0 = float("inf"), 0, 0
     if a.init:                           # fine-tune: weights only
         ck = torch.load(a.init, map_location=dev)
-        net.load_state_dict(ck["net"])
+        if hasattr(net, "load_expanding"):
+            net.load_expanding(ck["net"])
+        else:
+            net.load_state_dict(ck["net"])
         if "disc" in ck and not a.no_init_disc:
             try:
                 disc.load_state_dict(ck["disc"])
@@ -476,7 +480,7 @@ def main():
             net.train()
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
-                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
+                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, noise_in=a.noise_in, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet,
                             feedback=a.feedback, head=a.head, periods=a.periods), out / "last.pt")
             tb.flush()
