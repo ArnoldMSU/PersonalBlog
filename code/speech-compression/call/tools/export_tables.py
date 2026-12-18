@@ -1,5 +1,5 @@
 """Writes the trained tables the C codec needs into codec/tables.c: the split-VQ LSF
-codebooks (make_lsf.py), the learned post-filter correction (make_learned_post.py).
+codebooks and the learned post-filter correction.
 
     python tools/export_tables.py ../          # from code/speech-compression/call
 

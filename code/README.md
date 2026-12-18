@@ -5,7 +5,7 @@ named exactly like the post's slug** (the folder name under `src/content/writing
 
 | Folder | Post | Inside |
 |---|---|---|
-| [`speech-compression/`](speech-compression/) | [Speech compression, part 1](https://solodskikh.dev/writing/speech-compression/) | `codecflow` (Python library), `mdctlpc` (C library), `call` (browser call), examples, experiments |
+| [`speech-compression/`](speech-compression/) | [Speech compression, part 1](https://solodskikh.dev/writing/speech-compression/) | `codecflow` (Python library), `mdctlpc` (C library), `call` (browser call), examples |
 
 ## Layout of a post folder
 
@@ -17,7 +17,6 @@ code/
     ├── requirements.txt              ← (Python) or package.json / Cargo.toml / … — pinned deps
     ├── <library>/                    ← a library the post builds, with its own README
     ├── examples/                     ← the short listings the post shows, each runnable
-    ├── experiments/                  ← scripts that produce the post's numbers, figures and audio
     └── data/                         ← optional: small inputs only (< 1 MB); download larger data in a script
 ```
 

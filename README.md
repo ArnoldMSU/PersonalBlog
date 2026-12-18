@@ -9,9 +9,8 @@ and fast neural networks, with the code behind every figure and number.
 |---|---|---|
 | **[Speech compression, part 1: from a vocal tract to a codec in the browser](https://solodskikh.dev/writing/speech-compression/)**. Classic speech codecs rebuilt one stage at a time in PyTorch, with audio at every step, down to a 12 kbps codec that runs in the browser. | [`code/speech-compression/`](code/speech-compression/) | [voice call](https://solodskikh.dev/call/) · [compress your own recording](https://solodskikh.dev/codec/) |
 
-Each write-up has one folder in [`code/`](code/), named like the post, with a README that maps
-every folder to the part of the post it belongs to. Posts embed these exact files, so what you
-read is what runs.
+Each write-up has one folder in [`code/`](code/), named like the post, with a README for
+each part. Posts embed these exact files, so what you read is what runs.
 
 ### Libraries
 
@@ -30,7 +29,7 @@ Papers and patent families, each with a short summary and BibTeX:
 ## Repository layout
 
 ```
-code/<post>/          the code of each write-up: libraries, examples, experiments
+code/<post>/          the code of each write-up: libraries and runnable examples
 src/content/writing/  the write-ups (MDX)
 src/data/             papers.yaml, patents.yaml
 src/                  the site itself (Astro)
