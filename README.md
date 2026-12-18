@@ -40,7 +40,16 @@ docs/                 how the site works, writing and code style, citing, newsle
 Running the site locally, deploying and adding papers: [docs/site.md](docs/site.md).
 Adding a write-up: [.claude/skills/new-write-up/SKILL.md](.claude/skills/new-write-up/SKILL.md).
 
-## Citing and license
+## License and how to cite
 
-Each post has a "Cite this post" block (APA and BibTeX). To cite the code, use
-[CITATION.cff](CITATION.cff). Code is under the [Apache 2.0 license](LICENSE).
+Everything here is free to reuse, including commercially, as long as you credit the source.
+
+- **Write-ups, figures and audio** (`src/content/`, `public/audio/`, `public/images/`): [CC BY 4.0](LICENSE-CONTENT).
+- **Code** (`code/` and the site itself): [Apache 2.0](LICENSE), which also asks you to keep the copyright notice.
+
+Credit means naming the author and linking the source, for example:
+
+> Kirill Solodskikh, "Speech compression, part 1", solodskikh.dev, 2026. https://solodskikh.dev/writing/speech-compression/
+
+Each post has a "Cite this post" block with APA and BibTeX. For the code, use [CITATION.cff](CITATION.cff)
+(GitHub's "Cite this repository" button).
