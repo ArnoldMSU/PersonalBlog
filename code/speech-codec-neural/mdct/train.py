@@ -222,6 +222,7 @@ def main():
                 tb.add_audio(f"clip{i}/{k}kbps_dsp_only", dsp_decode(f[i : i + 1], net.win, net.C)[0, :, None].cpu(), 0, fs)
 
     t0, t_code, skipped = time.time(), 0.0, 0
+    last_d = torch.zeros(())
     while step < a.steps:
         if coder is None:
             feats, audio = (v.to(dev, non_blocking=True) for v in next(it))
@@ -269,7 +270,8 @@ def main():
                     with torch.autocast(**amp):
                         loss_d = lsgan_d_loss(disc_fwd(target), disc_fwd(y.detach()))
                     opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
-                    logs["loss/d"] = loss_d
+                    last_d = loss_d.detach()
+                logs["loss/d"] = last_d          # D runs on even steps; log its latest loss
                 with torch.autocast(**amp):
                     d_real, d_fake = disc_fwd(target), disc_fwd(y)
                 loss = loss_rec + 0.1 * (lsgan_g_loss(d_fake) + feature_matching(d_real, d_fake))
