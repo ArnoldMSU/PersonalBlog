@@ -18,7 +18,7 @@ const { items, card = true } = Astro.props;
 const order = { demo: 0, code: 1, data: 2, paper: 3, video: 4 } as const;
 const name = { demo: 'Live demo', code: 'Code', data: 'Data', paper: 'Paper', video: 'Video' } as const;
 const list = [...items].sort((a, b) => order[a.kind] - order[b.kind]).map((m) => {
-  const href = m.href.startsWith('code/') ? `${site.repo}/tree/main/${m.href}` : m.href;
+  const href = m.href.startsWith('code/') ? `${site.repo}/tree/main/${m.href.replace(/\/+$/, "")}` : m.href;
   return { ...m, href, ext: /^https?:/.test(href) };
 });
 const icon = {
