@@ -2,7 +2,7 @@
 title: What surface does
 titleMuted: your optimizer descend?
 subtitle: Gradient descent follows the gradient flow of the loss. Momentum, SAM and Adam follow other vector fields. Which of them are gradient fields of another function? For momentum it is the loss convolved with a smoothing kernel.
-excerpt: Gradient descent follows the gradient flow of the loss. Other optimizers follow other vector fields, and we ask when such a field is the gradient of another function. First-order corrections, like SAM's, keep every local minimum. Momentum averages the loss along its trajectory, and this smoothing removes narrow local minima. Setting the smoothing length directly gives a simple optimizer.
+excerpt: Gradient descent follows the gradient flow of the loss. Other optimizers follow other vector fields, and we ask when such a field is the gradient of another function. First-order corrections, like SAM's, keep every local minimum. Momentum averages the loss along its trajectory, and this smoothing removes narrow local minima. Setting the smoothing length directly, per tensor, recovers LAMB's update.
 category: research
 date: 2026-12-16
 cover: ./cover.svg
@@ -13,7 +13,7 @@ tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 
 import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, BenchFig, Glance } from '../../../components/optgeo';
 
-<p class="lead">Gradient descent follows the gradient flow of its loss. Heavy-ball momentum does not, but its velocity is exactly the gradient of the loss averaged along the trajectory, so it descends a smoothed loss from which narrow local minima are absent. The smoothing length shrinks as the iterate slows, which makes training a coarse-to-fine search. Adam's step field splits into the gradient of a quadratic and a rotational part. Choosing the smoothing length directly gives a simple optimizer.</p>
+<p class="lead">Momentum is usually described through mechanics: a point mass with velocity, acceleration and friction. In the same way that gravity is a force for Newton and the geometry of spacetime for Einstein, the same dynamics can be described as descent on a changed surface. We can then watch how the surface changes, which gives intuition and design rules. The velocity of heavy-ball momentum is exactly the gradient of the loss averaged along the trajectory, so it descends a smoothed loss from which narrow local minima are absent. The smoothing length shrinks as the iterate slows, which makes training a coarse-to-fine search. Adam's step field splits into the gradient of a quadratic and a rotational part. Setting the smoothing length directly, per tensor, recovers LAMB's update.</p>
 
 <Overview
   learn={[
@@ -24,12 +24,13 @@ import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, Be
   ]}
   build={[
     'A solver that recovers the surface of an optimizer from its logged steps',
-    'An optimizer whose smoothing length is set directly, per tensor',
+    'A schedule for the smoothing length, per tensor: LAMB read geometrically',
   ]}
   fresh={[
     'The viewpoint and the combination; each proposition is an elementary consequence of known facts',
     'Momentum\'s velocity read as the exact gradient of a smoothed loss (Proposition 2)',
     'Gradient descent, SAM and momentum compared on one first-order surface (Proposition 1), and the least-squares surface applied to Adam (Proposition 3)',
+    'The smoothing schedule is not a new update (LAMB per tensor, normalized SGD with momentum when shared). New is reading its step as a smoothing length, which explains the schedule and the per-tensor norm',
   ]}
   materials={[
     { kind: 'demo', label: 'Optimizer playground', href: '/playground/optimizers/', note: 'five optimizers on one 2D loss, in the browser' },
@@ -196,7 +197,7 @@ $$
 v_{k+1} = \beta v_k + \nabla L(x_k), \qquad x_{k+1} = x_k - h\,v_{k+1}.
 $$
 
-Proposition 2, the central result, identifies the function whose gradient the velocity is. The algorithm below is built on it.
+Proposition 2, the central result, identifies the function whose gradient the velocity is. The schedule below is built on it.
 
 <Theorem kind="Proposition" n="2" title="Heavy ball descends a smoothed loss">
 
@@ -325,7 +326,7 @@ On an ill-conditioned quadratic with axes rotated by 20° (Fig. 5), Adam's rotat
 
 <AdamFig />
 
-## Our blur algorithm
+## A schedule for the smoothing length
 
 <Gist>
 - Heavy ball sets $\ell$ only indirectly, through its step length.
@@ -344,7 +345,7 @@ x_{k+1} &= x_k - \ell_k\,(1-\beta)\,\frac{v_{k+1}}{\lVert v_{k+1}\rVert} .
 \end{aligned}
 $$
 
-Every step has length $\ell_k(1-\beta)$, so by Proposition 2 the smoothing length is $\ell_k$. This is normalized SGD with momentum,[^nsgdm] with its step size read as a smoothing length; LPF-SGD instead averages gradients at random points around $x$.[^lpf] We hold the peak $\ell$ for half of the run, then decrease it to zero along a cosine (Fig. 6).
+Every step has length $\ell_k(1-\beta)$, so by Proposition 2 the smoothing length is $\ell_k$. This is normalized SGD with momentum,[^nsgdm] with its step size read as a smoothing length; LPF-SGD instead averages gradients at random points around $x$.[^lpf] We hold the peak $\ell$ for half of the run, then decrease it to zero along a cosine (Fig. 6). This is the known warmup-stable-decay schedule,[^wsd] read here as coarse-to-fine smoothing.
 
 <StepsCard />
 
@@ -367,7 +368,7 @@ For networks, a step shared by all weights lost to AdamW on transformers in our 
 <InShort label="What it gives">
 - Under a shared step, a block with a small share of the gradient gets almost no smoothing, and the blocks of a transformer differ by orders of magnitude.[^hess]
 - Under the relative rule, rescaling a block rescales its trajectory and nothing else, so one $\ell$ means the same for every tensor.
-- For design: set the smoothing length per tensor, relative to its norm, as LARS[^lars] and LAMB[^lamb] set their step.
+- For design: the relative rule is LAMB's update[^lamb] with learning rate $\ell(1-\beta)$. LARS[^lars] and LAMB introduced this trust ratio to stabilize large-batch training. Here it follows from asking that one $\ell$ mean the same smoothing for every tensor. The rule is known; the reason is new.
 </InShort>
 
 <Glance of="blocks" />
@@ -378,7 +379,7 @@ Part 1: block $b$ moves by $\ell(1-\beta)\lVert v_b\rVert/\lVert v\rVert$, respe
 Part 2 by induction on $k$. If the claim holds up to step $k$, then $\nabla_{\tilde x_b}\tilde L = c\,\nabla_{x_b}L$ at these steps and the other gradients agree, so $\tilde m_b = c\,m_b$, $\tilde s_b = c^2 s_b$, and $u_b$ is unchanged. The step length $\ell(1-\beta)\lVert\tilde x_b\rVert$ is $1/c$ times the original.
 </Proof>
 
-In code, with $\epsilon$, a floor on the norm of tensors that start at zero, and decoupled weight decay:
+In code, with $\epsilon$, a floor on the norm of tensors that start at zero, and weight decay added to the direction, as in LAMB:
 
 <RepoCode path="code/optimizer-geometry/experiments/bench.py" lines="98-110" title="bench.py: the blur step" />
 
@@ -390,7 +391,7 @@ In code, with $\epsilon$, a floor on the norm of tensors that start at zero, and
 - On the CNNs it is close to the best but not first; SAM wins there.
 </Gist>
 
-The blur method is the same on every task: per tensor, in Adam's direction. Each method chooses one of four step sizes (for the blur method, the peak $\ell$) on a held-out tenth of the training set and is retrained with three seeds. Warmup, $\beta = 0.9$ and batch size are shared, and every schedule decays to zero. Details are in `experiments/bench_results.json`.
+The blur method is the relative rule with the schedule of Fig. 6, the same on every task. Each method chooses one of four step sizes (for the blur method, the peak $\ell$) on a held-out tenth of the training set and is retrained with three seeds. Warmup, $\beta = 0.9$ and batch size are shared, and every schedule decays to zero. Details are in `experiments/bench_results.json`.
 
 <BenchFig />
 
@@ -404,7 +405,7 @@ On the ViT the blur method reaches 83.10 ± 0.18 against 82.57 ± 0.53 for AdamW
 - Open: how slowly $\ell$ must shrink.
 </Gist>
 
-Three lessons carry over to the design of optimizers. First, averaging gradients in time is smoothing the loss in space, so memory times step length sets the scale of the loss that an optimizer sees. Second, on our test loss it pays to shrink that scale during training, and it can be set directly, per tensor, instead of through the learning rate and momentum. Third, a step field that is not a gradient field has a rotational part, worth measuring before an optimizer is described as descent on a modified loss. The blur method is related to the per-matrix normalized updates of Muon.[^muon]
+Three lessons carry over to the design of optimizers. First, averaging gradients in time is smoothing the loss in space, so memory times step length sets the scale of the loss that an optimizer sees. Second, on our test loss it pays to shrink that scale during training, and it can be set directly, per tensor, instead of through the learning rate and momentum. Third, a step field that is not a gradient field has a rotational part, worth measuring before an optimizer is described as descent on a modified loss. The smoothing view recovers LAMB's update and is related to the per-matrix normalized updates of Muon.[^muon]
 
 The limits: the theory is deterministic, and the surface $k_\ell * L$ assumes uniform directions; in high dimensions the one-sided smoothing of Proposition 2, part 1, is the relevant object. No condition on the schedule yet guarantees convergence to the widest basin. The experiments are five small tasks; larger transformers come next.
 
@@ -427,4 +428,5 @@ The limits: the theory is deterministic, and the surface $k_\ell * L$ assumes un
 [^hess]: Y. Zhang, C. Chen, T. Ding, Z. Li, R. Sun, Z.-Q. Luo, [Why Transformers Need Adam: A Hessian Perspective](https://arxiv.org/abs/2402.16788), NeurIPS 2024.
 [^lars]: Y. You, I. Gitman, B. Ginsburg, [Large Batch Training of Convolutional Networks](https://arxiv.org/abs/1708.03888), 2017.
 [^lamb]: Y. You, J. Li, S. Reddi, J. Hseu, S. Kumar, S. Bhojanapalli, X. Song, J. Demmel, K. Keutzer, C.-J. Hsieh, [Large Batch Optimization for Deep Learning: Training BERT in 76 minutes](https://arxiv.org/abs/1904.00962), ICLR 2020.
+[^wsd]: K. Wen et al., [Understanding Warmup-Stable-Decay Learning Rates: A River Valley Loss Landscape Perspective](https://arxiv.org/abs/2410.05192), 2024.
 [^muon]: J. Liu, J. Su, X. Yao et al., [Muon is Scalable for LLM Training](https://arxiv.org/abs/2502.16982), 2025.
