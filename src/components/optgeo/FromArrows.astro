@@ -1,0 +1,118 @@
+---
+/**
+ * Integrating the arrows rebuilds the surface: given only the slopes g (the shadows of
+ * the normals),
+ * stack short pieces with those slopes. The result is the curve, up to a vertical shift.
+ */
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
+const L = (x: number) => 0.175 * x * x + 0.08 * (1 - Math.cos(4 * x));
+const g = (x: number) => 0.35 * x + 0.32 * Math.sin(4 * x);
+const N = 11,
+  xs = Array.from({ length: N }, (_, i) => -2.4 + (4.8 * i) / (N - 1));
+const dx = xs[1] - xs[0];
+// integrate Phi' = g piece by piece from the left edge (trapezoid rule), starting at
+// height L(-2.4)
+const phi: number[] = [L(xs[0])];
+for (let i = 1; i < N; i++) phi.push(phi[i - 1] + 0.5 * (g(xs[i - 1]) + g(xs[i])) * dx);
+const built = 6; // pieces drawn in panel 2
+const fine = Array.from({ length: 200 }, (_, i) => -2.5 + (5 * i) / 199);
+const FLOOR = -0.3;
+const floorArrows = (opacity: number) =>
+  xs.flatMap((x) => {
+    const v = Math.max(-1, Math.min(1, -g(x))) * 0.42;
+    return Math.abs(v) > 0.05 ? [{ x, y: FLOOR, dx: v, dy: 0, opacity }] : [];
+  });
+const floorDots = (opacity: number) =>
+  xs
+    .filter((x) => Math.abs(g(x)) * 0.42 <= 0.05)
+    .map((x) => ({ x, y: FLOOR, r: 2.4, opacity }));
+const base = {
+  x: [-2.7, 2.7] as [number, number],
+  y: [-0.55, 1.75] as [number, number],
+  aspect: 1.3,
+  aspectPhone: 1.6,
+};
+const floorLine = { x: [-2.7, 2.7], y: [FLOOR, FLOOR], width: 1, opacity: 0.3 };
+const p1: PlotSpec = {
+  ...base,
+  ariaLabel: 'Given: only the arrows, one slope per point, no heights',
+  series: [
+    floorLine,
+    ...xs.map((x) => ({
+      x: [x, x],
+      y: [FLOOR + 0.12, 1.2],
+      style: 'dotted' as const,
+      opacity: 0.25,
+      width: 1,
+    })),
+  ],
+  arrows: floorArrows(1),
+  points: floorDots(1),
+  labels: [{ x: 0, y: 1.42, text: 'heights: unknown', kind: 'tag', prefer: 'above' }],
+};
+const p2: PlotSpec = {
+  ...base,
+  ariaLabel: 'Integrate: each arrow fixes the tilt of one piece',
+  series: [
+    floorLine,
+    ...xs
+      .slice(0, built)
+      .map((x, i) => ({ x: [x, xs[i + 1]], y: [phi[i], phi[i + 1]], width: 2.4 })),
+    ...xs.slice(0, built).map((x, i) => ({
+      x: [x, x],
+      y: [FLOOR + 0.05, phi[i] - 0.05],
+      style: 'dotted' as const,
+      opacity: 0.35,
+      width: 1,
+    })),
+  ],
+  arrows: floorArrows(0.35),
+  points: [{ x: xs[0], y: phi[0], r: 3.5 }, ...floorDots(0.35)],
+  labels: [
+    { x: xs[0], y: phi[0], text: 'start: any height', kind: 'tag', prefer: 'above' },
+    { x: xs[built], y: phi[built], text: 'next piece', kind: 'tag', prefer: 'above' },
+  ],
+};
+const p3: PlotSpec = {
+  ...base,
+  ariaLabel: 'Result: the surface, unique up to a vertical shift',
+  series: [
+    floorLine,
+    { x: fine, y: fine.map((x) => L(x) + 0.35), style: 'dashed', opacity: 0.45 },
+    { x: fine, y: fine.map(L), accent: true },
+  ],
+  arrows: floorArrows(0.35),
+  points: floorDots(0.35),
+  labels: [
+    {
+      x: 1.6,
+      y: L(1.6) + 0.35,
+      text: 'shifted by C',
+      sub: 'same arrows',
+      prefer: 'left',
+    },
+  ],
+};
+---
+
+<Panels
+  panels={[
+    {
+      title: '1. Given: arrows',
+      sub: 'one slope per point, no heights',
+      spec: p1,
+    },
+    {
+      title: '2. Integrate `Φ′ = g`',
+      sub: 'each arrow fixes the tilt of one piece',
+      spec: p2,
+    },
+    { title: '3. Result: surface', sub: 'unique up to a vertical shift', spec: p3 },
+  ]}
+  caption={[
+    'Fig. 3 — The arrows on the floor are all we keep. Stacking short pieces with',
+    'their slopes rebuilds the curve; adding a constant gives a curve with exactly',
+    'the same arrows, and nothing else does.',
+  ].join(' ')}
+/>

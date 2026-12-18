@@ -1,0 +1,12 @@
+export { default as Hero } from './Hero.astro';
+export { default as NormalsFig } from './NormalsFig.astro';
+export { default as BlurLab } from './BlurLab.astro';
+export { default as Intuition2D } from './Intuition2D.astro';
+export { default as Recon2D } from './Recon2D.astro';
+export { default as Golf } from './Golf.astro';
+export { default as AdamFig } from './AdamFig.astro';
+export { default as FromArrows } from './FromArrows.astro';
+export { default as ScheduleFig } from './ScheduleFig.astro';
+export { default as Glance } from './Glance.astro';
+export { default as BenchFig } from './BenchFig.astro';
+export { default as StepsCard } from './StepsCard.astro';

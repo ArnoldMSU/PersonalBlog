@@ -1,0 +1,257 @@
+---
+/**
+ * Fig. 8: final numbers of four optimizers on five tasks, each method at its best setting
+ * (step size, and on ResNet-18 weight decay, picked on held-out data; on the transformers
+ * the better of the schedule shapes run for both AdamW and the blur). 3 test seeds.
+ * Numbers from code/optimizer-geometry/experiments/bench_results.json.
+ */
+import bench from '../../../code/optimizer-geometry/experiments/bench_results.json';
+
+type Cell = { mean: number; std: number };
+const B = bench as any;
+const R = B.results as Record<string, Record<string, Cell>>;
+const T = B.transformers as Record<string, Record<string, Cell>>;
+const W = B.wd_ablation;
+// best of the variants a method was run with (schedule shape, warmup), by mean
+const best = (lower: boolean, ...cs: (Cell | undefined)[]) =>
+  cs
+    .filter((c): c is Cell => !!c)
+    .reduce((a, c) => ((lower ? c.mean < a.mean : c.mean > a.mean) ? c : a));
+const wd = (m: string): Cell => {
+  const [mean, std] = W.test[m][String(W.picked[m])] ?? [];
+  return { mean, std };
+};
+const tf = (task: string, lower: boolean, ...keys: string[]) =>
+  best(lower, ...keys.map((k) => T[task][k]));
+// The same schedule (5% warmup, peak held for half the run, then cosine) for the
+// baselines on the MLP and CNN tasks, when present; each baseline keeps its better one.
+const HC = (B.hold_cnn ?? {}) as Record<string, Record<string, Cell>>;
+const BT = B.blur_tensor_cnn as Record<string, Cell>;
+const hold = (task: string, m: string, plain: Cell) =>
+  best(false, plain, HC[task]?.[`${m}_hold`]);
+const methods = [
+  { key: 'sgdm', name: 'SGD + mom.' },
+  { key: 'sam', name: 'SAM' },
+  { key: 'adamw', name: 'AdamW' },
+  { key: 'blur', name: 'Blur (ours)', accent: true },
+];
+const cnn = (task: string, sgdm: Cell, sam: Cell) => ({
+  sgdm: hold(task, 'sgdm', sgdm),
+  sam: hold(task, 'sam', sam),
+  adamw: hold(task, 'adamw', R[task].adamw),
+  blur: BT[task],
+});
+const tasks: {
+  name: string;
+  sub: string;
+  lower?: boolean;
+  cells: Record<string, Cell | undefined>;
+}[] = [
+  {
+    name: 'MNIST',
+    sub: 'MLP · 10 epochs',
+    cells: cnn('mnist', R.mnist.sgdm, R.mnist.sam),
+  },
+  {
+    name: 'Fashion-MNIST',
+    sub: 'CNN · 15 epochs',
+    cells: cnn('fmnist', R.fmnist.sgdm, R.fmnist.sam),
+  },
+  {
+    name: 'CIFAR-10',
+    sub: 'ResNet-18 · 50 epochs',
+    cells: cnn('cifar_resnet', wd('sgdm'), wd('sam')),
+  },
+  {
+    name: 'CIFAR-10',
+    sub: 'ViT, 3M · 50 epochs',
+    cells: {
+      sgdm: R.cifar_vit.sgdm,
+      sam: R.cifar_vit.sam,
+      adamw: tf('cifar_vit', false, 'adamw', 'adamw_hold', 'adamw_sq'),
+      blur: T.cifar_vit.blur_adam_hold,
+    },
+  },
+  {
+    name: 'char-GPT',
+    sub: 'Shakespeare · loss ↓',
+    lower: true,
+    cells: {
+      sgdm: R.chargpt.sgdm,
+      sam: R.chargpt.sam,
+      adamw: tf('chargpt', true, 'adamw', 'adamw_hold', 'adamw_sq'),
+      blur: T.chargpt.blur_adam_hold,
+    },
+  },
+];
+const rows = tasks.map((t) => {
+  const cells = methods.map((m) => t.cells[m.key]);
+  const ms = cells.filter((c): c is Cell => !!c).map((c) => c.mean);
+  const top = t.lower ? Math.min(...ms) : Math.max(...ms);
+  const d = t.lower ? 3 : 2;
+  return {
+    ...t,
+    cells: cells.map((c, i) =>
+      c
+        ? {
+            mean: c.mean.toFixed(d),
+            std: c.std.toFixed(d),
+            best: c.mean === top,
+            accent: methods[i].accent,
+          }
+        : { mean: '—', std: '', best: false, accent: false },
+    ),
+  };
+});
+---
+
+<figure class="rv acard bf">
+  <div
+    class="grid"
+    role="table"
+    aria-label="Test results of four optimizers on five tasks"
+  >
+    <div class="hd" role="row">
+      <span class="pl" role="columnheader">
+        Task
+      </span>
+      {methods.map((m) => (
+        <span class:list={['pl', 'num', { acc: m.accent }]} role="columnheader">
+          {m.name}
+        </span>
+      ))}
+    </div>
+    {rows.map((r) => (
+      <div class="tr" role="row">
+        <span class="task" role="cell">
+          <span class="tn">{r.name}</span>
+          <span class="ts mono">{r.sub}</span>
+        </span>
+        {r.cells.map((c) => (
+          <span class:list={['num', 'cell', { best: c.best, acc: c.accent }]} role="cell">
+            <span class="m">{c.mean}</span>
+            {c.std && <span class="sd mono">± {c.std}</span>}
+          </span>
+        ))}
+      </div>
+    ))}
+  </div>
+  <p class="mono s">
+    test accuracy, % (char-GPT: validation loss, lower is better) · 3 seeds · bold: best
+  </p>
+  <figcaption class="cap">
+    Fig. 8 — Final numbers, each method at its best setting with the same tuning budget.
+    The blur is one method on every task: one relative blur per tensor, in Adam's
+    direction.
+  </figcaption>
+</figure>
+
+<style>
+  .bf {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .hd,
+  .tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+    padding: 12px 4px;
+  }
+  .tr {
+    border-top: 1px solid #e8e8ed;
+  }
+  .pl {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .pl.acc {
+    color: #e8682a;
+  }
+  .num {
+    text-align: right;
+  }
+  .task {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .tn {
+    font-size: 15px;
+    color: var(--ink);
+  }
+  .ts,
+  .sd,
+  .s {
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .m {
+    font-size: 15px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .cell.acc .m {
+    color: #e8682a;
+  }
+  .cell.best .m {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .cell.best.acc .m {
+    color: #e8682a;
+  }
+  .s {
+    margin: 0 4px;
+  }
+  @media (max-width: 600px) {
+    .bf {
+      padding: 16px;
+    }
+    .hd,
+    .tr {
+      grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      padding: 10px 0;
+    }
+    .pl {
+      font-size: 9px;
+      letter-spacing: 0.02em;
+    }
+    .hd,
+    .tr {
+      grid-template-columns: minmax(0, 1.2fr) repeat(4, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .tn {
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    .m {
+      font-size: 12px;
+    }
+    .ts,
+    .sd {
+      font-size: 8px;
+    }
+    .ts {
+      overflow-wrap: anywhere;
+    }
+  }
+</style>

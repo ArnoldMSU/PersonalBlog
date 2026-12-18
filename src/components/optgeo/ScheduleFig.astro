@@ -1,0 +1,137 @@
+---
+/**
+ * Fig. 7: five optimizers on the 1D ball test. Share of 401 starts on the
+ * 1D loss of Fig. 3 that reach the global minimum (experiments/ball.py).
+ */
+
+const bars = [
+  { name: 'Gradient descent', v: 13 },
+  { name: 'Heavy ball', v: 27 },
+  { name: 'Adam', v: 43 },
+  { name: 'SAM with momentum', v: 78 },
+  { name: 'Blur schedule, ℓ: 2 → 0', v: 91, accent: true },
+];
+---
+
+<figure class="rv acard sf">
+  <div class="row">
+    <div class="card">
+      <span class="pl mono">1D loss of Fig. 3: starts that reach the global minimum</span>
+      <div class="tbl">
+        {bars.map((b) => (
+          <>
+            <span class="nm">{b.name}</span>
+            <span class="bar">
+              <span class="tr">
+                <i class:list={{ acc: b.accent }} style={`width:${b.v}%`} />
+              </span>
+              <b class="mono">{b.v}%</b>
+            </span>
+          </>
+        ))}
+      </div>
+      <p class="mono s">
+        401 starts, β = 0.9, cosine decay, best setting of each from a small grid
+      </p>
+    </div>
+  </div>
+  <figcaption class="cap">
+    Fig. 7 — Five optimizers on the 1D loss of Fig. 3, each at its best setting. Shrinking
+    the blur from ℓ = 2 to 0 takes 91% of starts to the global minimum.
+  </figcaption>
+</figure>
+<style>
+  .sf {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+  }
+  .pl {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .card {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .h {
+    margin: 0 4px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .s {
+    margin: 0 4px;
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .tbl {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    padding: 8px 4px;
+  }
+  .nm {
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: -8px;
+  }
+  .tr {
+    position: relative;
+    flex: 1;
+    height: 18px;
+    background: var(--chip);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .tr i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: #1d1d1f;
+    border-radius: 6px;
+  }
+  .tr i.acc {
+    background: #e8682a;
+  }
+  .bar b {
+    flex: 0 0 3em;
+    text-align: right;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--ink);
+  }
+  .host {
+    width: 100%;
+    aspect-ratio: 1.25;
+  }
+  .host :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+  @media (max-width: 900px) {
+    .sf {
+      padding: 20px 12px;
+    }
+    .row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .host {
+      aspect-ratio: 1.4;
+    }
+  }
+</style>

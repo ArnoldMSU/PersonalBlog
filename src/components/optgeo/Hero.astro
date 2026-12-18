@@ -1,0 +1,119 @@
+---
+/**
+ * The main picture: the same loss and start, without and with momentum, and the surface
+ * each one actually descends.
+ */
+import data from '../../content/writing/optimizer-geometry/data/hero.json';
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
+const at = (xs: number[], ys: (number | null)[], x: number) => {
+  let k = 0;
+  while (k < xs.length - 1 && xs[k + 1] < x) k++;
+  const t = (x - xs[k]) / (xs[k + 1] - xs[k] || 1);
+  return (ys[k] as number) * (1 - t) + (ys[k + 1] as number) * t;
+};
+const Lf = (x: number) => 0.5 * x * x + 0.5 * (1 - Math.cos(10 * x));
+const fineX = Array.from({ length: 1200 }, (_, i) => -4.975 + (9.95 * i) / 1199);
+const gd = data.gd,
+  hb = data.hb;
+// display only: a light Gaussian smoothing (sigma = 2 grid steps, 0.1 in x) of the
+// measured surface, which removes small kinks left by the finite number of runs
+const hbSmooth = hb.phi.map((_, i) => {
+  let s = 0,
+    w = 0;
+  for (let j = -6; j <= 6; j++) {
+    const k = i + j;
+    if (k < 0 || k >= hb.phi.length) continue;
+    const e = Math.exp(-(j * j) / 8);
+    s += e * (hb.phi[k] as number);
+    w += e;
+  }
+  return s / w;
+});
+const lift = 0.45; // balls sit on the curve, not in it
+const base = {
+  x: [-4.6, 4.6] as [number, number],
+  y: [0, 13.5] as [number, number],
+  aspect: 1.35,
+  aspectPhone: 1.3,
+  xAxis: { ends: ['−4.6', '4.6'] },
+};
+const left: PlotSpec = {
+  ...base,
+  ariaLabel: [
+    'Gradient descent from x = 4.5 stops in the first narrow local minimum; the surface it',
+    'descends is the loss itself',
+  ].join(' '),
+  series: [{ x: data.x, y: gd.phi }],
+  points: [
+    { x: 4.5, y: Lf(4.5) + lift, r: 5, hollow: true },
+    { x: gd.end, y: Lf(gd.end) + lift, r: 6 },
+  ],
+  labels: [
+    { x: gd.end, y: Lf(gd.end) + lift, text: 'stops in the first local minimum', prefer: 'left' },
+    {
+      x: 0,
+      y: 7.5,
+      text: `rebuilt surface = L`,
+      sub: `the same ${gd.minima.length} local minima`,
+      prefer: 'above',
+    },
+  ],
+};
+const right: PlotSpec = {
+  ...base,
+  ariaLabel: [
+    'Heavy ball from x = 4.5 reaches the bottom; the surface it descends is a',
+    'smooth bowl without the narrow local minima',
+  ].join(' '),
+  series: [
+    { x: fineX, y: fineX.map(Lf), style: 'dashed', opacity: 0.4, width: 1.3 },
+    { x: data.x, y: hbSmooth, accent: true },
+  ],
+  points: [
+    ...hb.path.slice(1, -1).map((x) => ({
+      x: x as number,
+      y: at(data.x, hbSmooth, x as number) + lift,
+      r: 2.2,
+      opacity: 0.3,
+    })),
+    { x: 4.5, y: at(data.x, hbSmooth, 4.5) + lift, r: 5, hollow: true },
+    { x: hb.end, y: at(data.x, hbSmooth, hb.end) + lift, r: 6 },
+  ],
+  labels: [
+    {
+      x: hb.end,
+      y: at(data.x, hbSmooth, hb.end) + 2.2,
+      text: 'reaches the bottom',
+      prefer: 'above',
+    },
+    {
+      x: 0,
+      y: 8.5,
+      text: 'rebuilt surface',
+      sub: `${hb.minima.length} minimum, no ripples`,
+      prefer: 'above',
+    },
+  ],
+};
+---
+
+<Panels
+  panels={[
+    { title: 'Without momentum', spec: left },
+    { title: 'With momentum, `β = 0.99`', spec: right },
+  ]}
+  legend={[
+    { label: 'rebuilt from gradient-descent steps' },
+    { label: 'rebuilt from heavy-ball steps', accent: true },
+    { label: 'the loss L', style: 'dashed' },
+    { label: 'start', style: 'hollow' },
+    { label: 'where it stops', style: 'point' },
+  ]}
+  caption={[
+    'Fig. 2 — Same loss, same start. Left: gradient descent. Right: heavy ball.',
+    "Each solid curve is the surface rebuilt from that optimizer's steps alone.",
+    'Momentum descends a smooth bowl, so the narrow local minima are not there for it (the',
+    'heavy-ball curve is lightly smoothed for display).',
+  ].join(' ')}
+/>

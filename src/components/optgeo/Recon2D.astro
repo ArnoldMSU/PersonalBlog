@@ -1,0 +1,43 @@
+---
+/**
+ * 2D contour panels: the loss, and surfaces solved from measured or predicted step
+ * fields.
+ */
+import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
+import Panels from './Panels.astro';
+import { contourSpec } from './plot';
+interface Panel {
+  key: string;
+  title: string;
+}
+interface Props {
+  panels: Panel[];
+  caption: string;
+  arrows?: boolean;
+  cols?: number;
+}
+const { panels, caption, arrows = false, cols = panels.length } = Astro.props;
+const all = (data as any).panels;
+const extent = data.extent as [number, number];
+const out = panels.map((p) => {
+  const d = all[p.key];
+  const n = d.minima.length;
+  const swirl = d.swirl !== undefined && d.swirl > 0.0005;
+  return {
+    title: p.title,
+    sub:
+      `${n} local ${n === 1 ? 'minimum' : 'minima'}` +
+      (swirl ? ` · rotational ${Math.round(d.swirl * 100)}%` : ''),
+    spec: contourSpec(extent, d.lines, {
+      minima: d.minima,
+      ariaLabel: `${p.title}: ${n} local minima`,
+      arrows:
+        arrows && d.arrows
+          ? d.arrows.filter((_: number[], i: number) => i % 2 === 0)
+          : [],
+    }),
+  };
+});
+---
+
+<Panels panels={out} cols={cols} caption={caption} />

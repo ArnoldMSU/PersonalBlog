@@ -1,0 +1,294 @@
+---
+/**
+ * One small figure per main statement, placed right after its proof, so the idea of
+ * the statement can be read without the proof. `of` picks the statement.
+ */
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
+import adam from '../../content/writing/optimizer-geometry/data/adam2d.json';
+
+interface Props {
+  of: 'split' | 'first-order' | 'blur' | 'blocks';
+}
+const { of } = Astro.props;
+const lin = (a: number, b: number, n = 240) =>
+  Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+const curve = (xs: number[], f: (x: number) => number, o: object = {}) => ({
+  x: xs,
+  y: xs.map(f),
+  ...o,
+});
+let panels: { title?: string; sub?: string; spec: PlotSpec }[] = [];
+let caption = '';
+
+if (of === 'split') {
+  // Prop. 2 on Adam's measured field: g = grad(Phi*) + r, with r orthogonal to grad
+  const A = adam as any;
+  const [a, b] = A.extent as [number, number];
+  const frame = { x: [a, b, b, a, a], y: [a, a, b, b, a], width: 1, opacity: 0.15 };
+  const key = (p: number[]) => `${p[0]},${p[1]}`;
+  const rs = new Map<string, number[]>(
+    A.adam.swirl_arrows.map((p: number[]) => [key(p), p]),
+  );
+  const g = A.adam.field.filter((p: number[]) => rs.has(key(p)));
+  const grad = g.map((p: number[]) => {
+    const q = rs.get(key(p))!;
+    return [p[0], p[1], p[2] - q[2], p[3] - q[3]];
+  });
+  const r = g.map((p: number[]) => rs.get(key(p))!);
+  const m = Math.max(...g.map((p: number[]) => Math.hypot(p[2], p[3])));
+  const arr = (f: number[][]) =>
+    f.flatMap(([x, y, u, v]) =>
+      Math.hypot(u, v) / m < 0.12
+        ? []
+        : [{ x, y, dx: (-u / m) * 0.45, dy: (-v / m) * 0.45, opacity: 0.8 }],
+    );
+  const share = Math.round(100 * A.adam.swirl ** 2); // swirl = norm ratio, as in Fig. 5
+  const base = {
+    x: [a, b] as [number, number],
+    y: [a, b] as [number, number],
+    aspect: 1,
+  };
+  const contours = A.adam.surface.map((ln: number[][]) => ({
+    x: ln.map((p) => p[0]),
+    y: ln.map((p) => p[1]),
+    width: 1,
+    opacity: 0.45,
+  }));
+  panels = [
+    {
+      title: '`g`: measured steps',
+      sub: 'Adam on a rotated quadratic',
+      spec: { ...base, series: [frame], arrows: arr(g) },
+    },
+    {
+      op: '=',
+      title: '`∇Φ⋆`: a surface',
+      sub: `${100 - share}% of ‖g‖², the rest ${share}%`,
+      spec: { ...base, series: [frame, ...contours], arrows: arr(grad) },
+    },
+    {
+      op: '+',
+      accent: true,
+      title: '`r`: the rotational part',
+      sub: `‖r‖/‖g‖ = ${A.adam.swirl.toFixed(2)}: no surface explains it`,
+      spec: { ...base, series: [frame], arrows: arr(r) },
+    },
+  ];
+  caption = [
+    'Proposition 3 at a glance — any step field is a gradient part plus a rotational part,',
+    'and their squared sizes add up. For gradient descent the rotational part is zero.',
+  ].join(' ');
+}
+
+if (of === 'first-order') {
+  // Prop. 1: first-order corrections (GD's c‖∇L‖², SAM / momentum's ℓ‖∇L‖) keep every
+  // well; the full blur k_ℓ * L removes the small ones. Exact for this loss in 1D.
+  const ell = 0.4;
+  const L = (x: number) => 0.5 * x * x + 0.35 * (1 - Math.cos(4 * x));
+  const dL = (x: number) => x + 1.4 * Math.sin(4 * x);
+  const first = (x: number) => L(x) + ell * Math.abs(dL(x));
+  const blur = (x: number) =>
+    0.5 * x * x + ell * ell + 0.35 - (0.35 * Math.cos(4 * x)) / (1 + 16 * ell * ell);
+  const xs = lin(-2.6, 2.6, 600);
+  const minsOf = (f: (x: number) => number) => {
+    const out: number[] = [];
+    for (let i = 1; i < xs.length - 1; i++)
+      if (f(xs[i]) < f(xs[i - 1]) && f(xs[i]) < f(xs[i + 1])) out.push(xs[i]);
+    return out;
+  };
+  const base = {
+    x: [-2.7, 2.7] as [number, number],
+    y: [-0.2, 4.2] as [number, number],
+    aspect: 1.5,
+    aspectPhone: 1.6,
+  };
+  const panel = (f: (x: number) => number, title: string, sub: string, tag: string) => {
+    // dots: the wells of L that are still wells of f
+    const ms = minsOf(L).filter((m) => minsOf(f).some((q) => Math.abs(q - m) < 0.05));
+    return {
+      title,
+      sub,
+      spec: {
+        ...base,
+        series: [
+          curve(xs, L, { width: 1, opacity: 0.25 }),
+          curve(xs, f, { accent: true }),
+        ],
+        points: ms.map((x) => ({ x, y: f(x), r: 3.5, accent: true })),
+        labels: [
+          { x: -2.2, y: L(-2.2), text: 'L', prefer: 'right' as const },
+          {
+            x: 0,
+            y: f(0),
+            text: tag,
+            kind: 'tag' as const,
+            prefer: 'above' as const,
+          },
+        ],
+      },
+    };
+  };
+  panels = [
+    panel(
+      first,
+      'First order',
+      'L + ℓ‖∇L‖: SAM, and momentum for small ℓ',
+      'all 3 local minima of L stay',
+    ),
+    panel(blur, 'Full blur', 'k_ℓ * L: momentum at the same ℓ = 0.4', 'only the middle minimum is left'),
+  ];
+  caption = [
+    'Proposition 1 at a glance — a first-order correction only steepens each basin, so',
+    'every local minimum survives (it also adds kinks at the maxima). Removing one takes the full',
+    'average over a length ℓ.',
+  ].join(' ');
+}
+
+if (of === 'blur') {
+  // Prop. 4: velocity weights (1-b) b^j behind the ball, and the blurred loss
+  const beta = 0.8,
+    s = 0.25,
+    ell = s / -Math.log(beta);
+  const bars = Array.from({ length: 16 }, (_, j) => ({
+    x: -j * s,
+    y: (1 - beta) * beta ** j,
+    accent: j === 0,
+  }));
+  const rs = lin(-4, 0, 200);
+  const dens = (r: number) => (s * Math.exp(r / ell)) / ell;
+  const A = 0.5,
+    w = 10,
+    l2 = 0.45,
+    xs = lin(-2.2, 2.2, 700);
+  const L = (x: number) => 0.5 * x * x + A * (1 - Math.cos(w * x));
+  const Lb = (x: number) =>
+    0.5 * x * x + l2 * l2 + A * (1 - Math.cos(w * x) / (1 + w * w * l2 * l2));
+  panels = [
+    {
+      title: '1. velocity = weighted past gradients',
+      sub: `weights (1−β)βʲ behind the iterate, β = ${beta}`,
+      spec: {
+        x: [-4.1, 0.4],
+        y: [0, 0.24],
+        aspect: 1.6,
+        xAxis: { ends: ['behind', 'iterate'] },
+        bars,
+        barWidth: 4,
+        series: [curve(rs, dens, { style: 'dashed', width: 1.4 })],
+        labels: [
+          {
+            x: -ell,
+            y: dens(-ell),
+            text: `e^(−r/ℓ), ℓ = ${ell.toFixed(2)}`,
+            kind: 'tag',
+            prefer: 'above',
+          },
+        ],
+      },
+    },
+    {
+      title: '2. averaged over directions: `k_ℓ * L`',
+      sub: 'the steps are normals of this one surface',
+      spec: {
+        x: [-2.3, 2.3],
+        y: [-0.1, 3.4],
+        aspect: 1.6,
+        xAxis: { ends: ['−2.3', '2.3'] },
+        series: [
+          curve(xs, L, { width: 1.2, opacity: 0.5 }),
+          curve(xs, Lb, { accent: true }),
+        ],
+        labels: [
+          { x: 1.75, y: L(1.75), text: 'L', prefer: 'right' },
+          { x: -1.7, y: Lb(-1.7), text: `ℓ = ${l2}`, accent: true, prefer: 'left' },
+        ],
+      },
+    },
+  ];
+  caption = [
+    'Proposition 2 at a glance — the velocity weights decay like e^(−r/ℓ) along the',
+    'path, so the iterate feels the loss averaged over a length ℓ behind it. Averaged over',
+    'all directions this is one blurred loss, which here has no ripple minima left.',
+  ].join(' ');
+}
+
+if (of === 'blocks') {
+  // Prop. 5: one shared step length vs one step length per block, on a valley that is
+  // 100 times stiffer in block 1 (vertical) than in block 2 (horizontal)
+  const A = 100;
+  const B = 1;
+  const s = 0.12;
+  const N = 10;
+  const x0 = 1.1;
+  const y0 = 0.3;
+  const run = (perBlock: boolean) => {
+    let [x, y] = [x0, y0];
+    const xs = [x];
+    const ys = [y];
+    for (let k = 0; k < N; k++) {
+      const gx = B * x;
+      const gy = A * y;
+      if (perBlock) {
+        x -= s * Math.sign(gx);
+        y -= s * Math.sign(gy);
+      } else {
+        const n = Math.hypot(gx, gy);
+        x -= (s * gx) / n;
+        y -= (s * gy) / n;
+      }
+      xs.push(x);
+      ys.push(y);
+    }
+    return { x: xs, y: ys };
+  };
+  // closed level sets of L = (B x² + A y²) / 2
+  const ell = (r: number) => {
+    const t = lin(0, 2 * Math.PI, 240);
+    return {
+      x: t.map((u) => r * Math.cos(u)),
+      y: t.map((u) => r * Math.sqrt(B / A) * Math.sin(u)),
+      width: 1,
+      opacity: 0.25,
+    };
+  };
+  const levels = [0.3, 0.6, 0.9, 1.2].map(ell);
+  const panel = (perBlock: boolean, title: string, sub: string, note: string) => {
+    const p = run(perBlock);
+    const end = { x: p.x[N], y: p.y[N] };
+    return {
+      title,
+      sub,
+      spec: {
+        x: [-1.3, 1.3] as [number, number],
+        y: [-0.15, 0.35] as [number, number],
+        aspect: 1.5,
+        aspectPhone: 1.7,
+        xAxis: { label: 'block 2 (flat) →' },
+        yAxis: { label: '↑ block 1 (stiff)' },
+        series: [...levels, { ...p, accent: true, width: 1.6, sharp: true }],
+        points: [
+          { x: x0, y: y0, r: 3 },
+          { x: 0, y: 0, r: 2.5 },
+          { ...end, r: 4, accent: true },
+        ],
+        labels: [
+          { x: x0, y: y0, text: 'start', kind: 'tag' as const, prefer: 'right' as const },
+          { ...end, text: note, accent: true, prefer: 'above' as const },
+        ],
+      },
+    };
+  };
+  panels = [
+    panel(false, 'One blur for all', 'shared step: ‖Δx‖ = s', `stuck after ${N} steps`),
+    panel(true, 'One blur per block', 'step per block: ‖Δx_b‖ = s', `at the min`),
+  ];
+  caption = [
+    `Proposition 4 at a glance — ${N} steps of length s each: the shared step spends`,
+    'them zig-zagging across the stiff block, the per-block step walks the flat block',
+    'to the minimum.',
+  ].join(' ');
+}
+---
+
+<Panels panels={panels} caption={caption} />
