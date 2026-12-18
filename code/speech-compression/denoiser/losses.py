@@ -24,10 +24,14 @@ def spectral(y, s, scales=(256, 512, 1024), c=0.3, w_cplx=0.3, w_asym=1.0):
     return loss / len(scales)
 
 
-def si_sdr(y, s, eps=1e-8):
-    """Negative SI-SDR in dB, averaged (lower is better)."""
+def si_sdr(y, s, cap_db=30.0, eps=1e-8):
+    """Negative SI-SDR in dB, averaged (lower is better), soft-capped at cap_db:
+    -10 log10(|e|^2/|t|^2 + 10^(-cap/10)). Without the cap, items the net already gets
+    almost right (clean input) have SI-SDR -> inf and a gradient ~ 1/|e|^2 that swamps the
+    batch and pins the net to pass-through (it collapsed to a constant gain that way)."""
     s = s - s.mean(-1, keepdim=True)
     y = y - y.mean(-1, keepdim=True)
     a = (y * s).sum(-1, keepdim=True) / (s.pow(2).sum(-1, keepdim=True) + eps)
     t = a * s
-    return -(10 * torch.log10(t.pow(2).sum(-1) / ((y - t).pow(2).sum(-1) + eps) + eps)).mean()
+    ratio = (y - t).pow(2).sum(-1) / (t.pow(2).sum(-1) + eps)
+    return (10 * torch.log10(ratio + 10 ** (-cap_db / 10))).mean()

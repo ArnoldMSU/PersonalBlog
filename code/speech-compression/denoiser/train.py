@@ -253,7 +253,7 @@ def main():
         if step % 200 == 0:
             dt = time.time() - t0
             t0 = time.time()
-            print(f"step {step} loss {float(rec):.4f} gn {float(gn):.2f} {200 / dt:.1f} it/s", flush=True)
+            print(f"step {step} loss {float(rec):.4f} gn {float(gn):.2f} gain std {float(gains.float().std()):.3f} {200 / dt:.1f} it/s", flush=True)
         if step % a.val_every == 0 or step == a.steps:
             val(net, tb, step)
         if step % 1000 == 0 or step == a.steps:
