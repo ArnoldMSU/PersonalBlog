@@ -34,9 +34,13 @@ export const b1 = blurred(0.15), b2 = blurred(0.5), b3 = blurred(1.2);
   learn={['Why gradient arrows are the normals of the loss surface', 'How to rebuild a surface from an optimizer\'s steps alone']}
   build={['A small solver that recovers the surface momentum descends, from logged steps']}
   fresh={['Heavy-ball momentum descends the loss blurred along its path: proved here (Proposition 1), not only observed', 'This connects momentum to smoothing methods that were studied separately']}
+  materials={[
+    { kind: 'demo', label: 'Call demo', href: '/call/', note: 'Example of a live demo: talk through each codec' },
+    { kind: 'code', label: 'Code for this post', href: 'code/why-neural-networks-should-be-continuous/', note: 'Runs on a laptop CPU' },
+  ]}
 />
 
-The lead paragraph says what the post shows in two or three sentences. The overview card under it says what the reader will learn, what we build and what is new compared with the literature. After that the post is ordinary prose: paragraphs that each make one point, with bullet lists only where the content really is a list.
+The lead paragraph says what the post shows in two or three sentences. The overview card under it says what the reader will learn, what we build and what is new compared with the literature, and its last row lists the materials: live demos first (in orange), then code, data and papers. After that the post is ordinary prose: paragraphs that each make one point, with bullet lists only where the content really is a list.
 
 ## Arrows are normals
 

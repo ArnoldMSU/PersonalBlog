@@ -81,7 +81,8 @@ All of these work in any post without an import.
 | `<Theorem kind="Proposition" title="…">…</Theorem>` | A stated result. Numbered automatically (Proposition 1, Lemma 2, …), or pass `n`. Kinds: Proposition, Lemma, Theorem, Corollary, Definition, Claim. |
 | `<Proof>…</Proof>` | Proof of the result above it, folded by default, ends with ∎. `<Proof open>` for short ones. |
 | `<Gist>…</Gist>` | The key message under **every section and subsection heading**: 2–4 bullets that form one chain of reasoning ("Voice = excitation + filter" → what the excitation is → what the filter is → what follows). Optional small vector sketch: `<MySketch slot="visual" />` (≤ 220 px wide, no text inside). `label="…"` replaces "Key message". |
-| `<Overview learn={[…]} build={[…]} fresh={[…]} />` | The opening card of every post (required). `$…$` works in items. `build` may be left out for a purely theoretical post. |
+| `<Overview learn={[…]} build={[…]} fresh={[…]} materials={[…]} />` | The opening card of every post (required). `$…$` works in items. `build` may be left out for a purely theoretical post. `materials` is its last row: `{ kind, label, href, note }` with kind `demo` (live demo or playground, shown first in orange), `code`, `data`, `paper` or `video`; an href starting `code/` points into this repo. Every post with code or a demo lists them here. |
+| `<Materials items={[…]} />` | The same list as a card of its own, e.g. again at the end of the post. |
 | `<InShort>` | The findings card under the lead. |
 | `<Plot spec caption legend size>` | Every data plot: vector SVG drawn in the page, labels placed without overlaps. See "Figures" below. |
 | `<Figure src caption size>` | Photos, screenshots and spectrograms only (things that are raster by nature). `size="body"` (default), `"wide"` (text + notes column), `"margin"` (small picture in the notes column). Captions start with "Fig. N —". |
