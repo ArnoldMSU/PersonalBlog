@@ -203,6 +203,15 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="load net (+disc) weights only; fresh optimizers, step 0")
     ap.add_argument("--no-init-disc", action="store_true")
+    ap.add_argument("--d-warmup", type=int, default=0,
+                    help="GAN phase starts with up to this many discriminator-only steps (generator frozen)")
+    ap.add_argument("--d-warmup-acc", type=float, default=0.8,
+                    help="warm-up ends early once D accuracy (EMA) reaches this")
+    ap.add_argument("--gan-controller", action="store_true",
+                    help="keep D accuracy in [--d-acc-lo, --d-acc-hi]: more D steps below, skip D above")
+    ap.add_argument("--d-acc-lo", type=float, default=0.65)
+    ap.add_argument("--d-acc-hi", type=float, default=0.85)
+    ap.add_argument("--adv-ramp", type=int, default=0, help="adversarial weights ramp in over this many steps")
     ap.add_argument("--d-every", type=int, default=2, help="generator steps per discriminator step")
     ap.add_argument("--rec-weight", type=float, default=1.0, help="weight of the reconstruction loss once GAN is on")
     ap.add_argument("--lr", type=float, default=8e-4, help="peak learning rate")
@@ -252,6 +261,7 @@ def main():
     sch_g = torch.optim.lr_scheduler.LambdaLR(opt_g, f)
     sch_d = torch.optim.lr_scheduler.LambdaLR(opt_d, f)
     step = 0
+    gan_t0, gan_g0, d_acc, d_warm_left = None, 0, 0.5, a.d_warmup
     if a.init:                           # fine-tune: weights only
         ck = torch.load(a.init, map_location=dev)
         net.load_state_dict(ck["net"])
@@ -342,17 +352,54 @@ def main():
             loss = loss_rec
             logs["loss/rec"] = loss_rec
             if gan:
-                if step % a.d_every == 0:   # d_every generator steps per discriminator step
+                if gan_t0 is None:
+                    gan_t0 = step
+                warming = d_warm_left > 0
+                # how many D updates this step: warm-up every step; controller keeps D
+                # accuracy inside [lo, hi]; else the fixed ratio
+                if warming:
+                    n_d = 1
+                elif a.gan_controller:
+                    n_d = 2 if d_acc < a.d_acc_lo else (0 if d_acc > a.d_acc_hi else 1)
+                else:
+                    n_d = int(step % a.d_every == 0)
+                y_d = y.detach()
+                for _ in range(n_d):
                     with torch.autocast(**amp):
-                        loss_d = lsgan_d_loss(disc_fwd(target), disc_fwd(y.detach()))
+                        r_out, f_out = disc_fwd(target), disc_fwd(y_d)
+                        loss_d = lsgan_d_loss(r_out, f_out)
                     opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
                     last_d = loss_d.detach()
-                logs["loss/d"] = last_d          # D runs on even steps; log its latest loss
-                with torch.autocast(**amp):
-                    d_real, d_fake = disc_fwd(target), disc_fwd(y)
-                loss_adv, loss_fm = lsgan_g_loss(d_fake), feature_matching(d_real, d_fake)
-                loss = a.rec_weight * loss_rec + a.adv_weight * loss_adv + a.fm_weight * loss_fm
-                logs["loss/g_adv"], logs["loss/fm"] = loss_adv, loss_fm
+                    acc = sum(((r.detach() > 0.5).float().mean() + (f.detach() < 0.5).float().mean()) / 2
+                              for (r, _), (f, _) in zip(r_out, f_out)) / len(r_out)
+                    d_acc = 0.95 * d_acc + 0.05 * float(acc)
+                logs["loss/d"] = last_d
+                logs["gan/d_accuracy"] = torch.tensor(d_acc)
+                logs["gan/d_steps"] = torch.tensor(float(n_d))
+                if warming:
+                    d_warm_left -= 1
+                    if d_acc >= a.d_warmup_acc and step - gan_t0 >= 200:
+                        d_warm_left = 0
+                    if d_warm_left == 0:
+                        gan_g0 = step + 1
+                        print(f"step {step}: D warm-up done, accuracy {d_acc:.2f}", flush=True)
+                    loss = None          # generator frozen
+                else:
+                    ramp = min(1.0, (step - gan_g0 + 1) / a.adv_ramp) if a.adv_ramp else 1.0
+                    with torch.autocast(**amp):
+                        d_real, d_fake = disc_fwd(target), disc_fwd(y)
+                    loss_adv, loss_fm = lsgan_g_loss(d_fake), feature_matching(d_real, d_fake)
+                    loss = (a.rec_weight * loss_rec
+                            + ramp * (a.adv_weight * loss_adv + a.fm_weight * loss_fm))
+                    logs["loss/g_adv"], logs["loss/fm"] = loss_adv, loss_fm
+                    logs["gan/adv_ramp"] = torch.tensor(ramp)
+        if loss is None:                 # D warm-up: no generator update
+            sch_g.step(); sch_d.step(); step += 1
+            if step % a.log_every == 0:
+                for k, v in logs.items():
+                    tb.add_scalar(k, v.item(), step)
+                print(f"step {step} D warm-up d {float(last_d):.4f} acc {d_acc:.3f}", flush=True)
+            continue
         opt_g.zero_grad(set_to_none=True); loss.backward()
         gnorm = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         if torch.isfinite(loss) and torch.isfinite(gnorm):
