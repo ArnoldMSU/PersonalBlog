@@ -8,9 +8,9 @@ export const site = {
   name: 'Kirill Solodskikh',
   /** Used in citations of posts (BibTeX, APA, Google Scholar meta tags). */
   author: { given: 'Kirill', family: 'Solodskikh', orcid: '' },
-  title: 'Kirill Solodskikh — research, companies, fast AI',
+  title: 'Kirill Solodskikh: notes on maths, neural networks and TheStage AI',
   description:
-    'Mathematician turned founder. Notes on research, companies, and making neural networks fast enough to run anywhere.',
+    "I'm a mathematician, deep learning engineer and co-founder of TheStage AI. Here I write up what I work on, with the code behind it.",
   role: 'CEO, TheStage AI',
   status: 'Building TheStage AI',
   portrait: '/images/portrait.jpg',
