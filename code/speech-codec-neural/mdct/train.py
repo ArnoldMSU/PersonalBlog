@@ -201,6 +201,10 @@ def main():
     ap.add_argument("--on-the-fly", action="store_true",
                     help="code the pulses on the GPU in the training loop (random bitrate per segment)")
     ap.add_argument("--resume", default="")
+    ap.add_argument("--init", default="", help="load net (+disc) weights only; fresh optimizers, step 0")
+    ap.add_argument("--no-init-disc", action="store_true")
+    ap.add_argument("--d-every", type=int, default=2, help="generator steps per discriminator step")
+    ap.add_argument("--rec-weight", type=float, default=1.0, help="weight of the reconstruction loss once GAN is on")
     ap.add_argument("--lr", type=float, default=8e-4, help="peak learning rate")
     ap.add_argument("--lr-min", type=float, default=1e-5)
     ap.add_argument("--lr-schedule", default="cyclic", choices=["cyclic", "cosine"])
@@ -248,6 +252,14 @@ def main():
     sch_g = torch.optim.lr_scheduler.LambdaLR(opt_g, f)
     sch_d = torch.optim.lr_scheduler.LambdaLR(opt_d, f)
     step = 0
+    if a.init:                           # fine-tune: weights only
+        ck = torch.load(a.init, map_location=dev)
+        net.load_state_dict(ck["net"])
+        if "disc" in ck and not a.no_init_disc:
+            try:
+                disc.load_state_dict(ck["disc"])
+            except RuntimeError as e:    # different discriminator layout: start it fresh
+                print(f"discriminator not loaded ({str(e)[:80]}...)", flush=True)
     if a.resume:
         ck = torch.load(a.resume, map_location=dev)
         net.load_state_dict(ck["net"]); disc.load_state_dict(ck["disc"])
@@ -330,7 +342,7 @@ def main():
             loss = loss_rec
             logs["loss/rec"] = loss_rec
             if gan:
-                if step % 2 == 0:        # 2 generator steps per discriminator step
+                if step % a.d_every == 0:   # d_every generator steps per discriminator step
                     with torch.autocast(**amp):
                         loss_d = lsgan_d_loss(disc_fwd(target), disc_fwd(y.detach()))
                     opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
@@ -339,7 +351,7 @@ def main():
                 with torch.autocast(**amp):
                     d_real, d_fake = disc_fwd(target), disc_fwd(y)
                 loss_adv, loss_fm = lsgan_g_loss(d_fake), feature_matching(d_real, d_fake)
-                loss = loss_rec + a.adv_weight * loss_adv + a.fm_weight * loss_fm
+                loss = a.rec_weight * loss_rec + a.adv_weight * loss_adv + a.fm_weight * loss_fm
                 logs["loss/g_adv"], logs["loss/fm"] = loss_adv, loss_fm
         opt_g.zero_grad(set_to_none=True); loss.backward()
         gnorm = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
