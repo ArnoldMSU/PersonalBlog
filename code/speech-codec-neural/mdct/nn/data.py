@@ -45,7 +45,9 @@ class Segments(torch.utils.data.IterableDataset):
             d = self.dirs[0] if self.audio_only else rng.choice(self.dirs)
             s = rng.choice(self.shards[d])
             if s not in open_:
-                open_[s] = [np.load(s + f"_{k}.npy", mmap_mode="r") for k in ("feats", "audio", "index")]
+                keys = ("audio", "index") if self.audio_only else ("feats", "audio", "index")
+                arrs = [np.load(s + f"_{k}.npy", mmap_mode="r") for k in keys]
+                open_[s] = [None] + arrs if self.audio_only else arrs
             F, A, I = open_[s]
             u = rng.randrange(min(VAL_UTTS, len(I) // 4) if s.endswith("shard_000") else 0, len(I))
             f0, n = I[u]
