@@ -16,11 +16,13 @@ V = "/vol"
 ROOT = f"{V}/denoise"
 RUNS = f"{ROOT}/runs"
 image = (modal.Image.debian_slim(python_version="3.11")
-         .apt_install("libsndfile1")
+         .apt_install("libsndfile1", "git", "gcc")
          .pip_install("torch==2.9.1", index_url="https://download.pytorch.org/whl/cu128")
          .pip_install("numpy<2", "scipy", "soundfile", "tensorboard", "pyarrow<20",
                       "huggingface_hub", "setuptools>=77")
          .run_commands("pip install --no-build-isolation pesq")
+         .add_local_dir(HERE.parent / "call" / "codec", "/call/codec")
+         .add_local_dir(HERE.parent / "call" / "tools", "/call/tools")
          .add_local_dir(HERE, "/app", ignore=["__pycache__", "*.pyc", "runs"]))
 vol = modal.Volume.from_name("speech-codec", create_if_missing=True)
 app = modal.App("speech-denoiser", image=image)
@@ -95,6 +97,24 @@ def diag(run: str = "M-v2"):
     """Data + model sanity check on the real shards; wavs to /vol/denoise/diag/<run>."""
     ck = f"{RUNS}/{run}/last.pt"
     sh(f"python diag.py --data {ROOT} --out {ROOT}/diag/{run}" + (f" --ckpt {ck}" if Path(ck).exists() else ""))
+    vol.commit()
+
+
+@app.function(volumes={V: vol}, cpu=8, memory=16384, timeout=1800)
+def clips(run: str = "M-v2"):
+    """Listening clips -> /vol/denoise/clips/<run>: noisy, ours, speex -12/-25 dB (the call's
+    own speexdsp wrapper, built here), clean; 16 and 24 kHz."""
+    S = "/tmp/speexdsp"
+    sh(f"git clone -q --depth 1 --branch SpeexDSP-1.2.1 https://github.com/xiph/speexdsp.git {S} && "
+       f"sed -e 's/@INCLUDE_STDINT@/#include <stdint.h>/' -e 's/@SIZE16@/int16_t/' -e 's/@USIZE16@/uint16_t/' "
+       f"-e 's/@SIZE32@/int32_t/' -e 's/@USIZE32@/uint32_t/' {S}/include/speex/speexdsp_config_types.h.in "
+       f"> {S}/include/speex/speexdsp_config_types.h")
+    src = " ".join(f"{S}/libspeexdsp/{f}.c" for f in ("mdf", "preprocess", "filterbank", "fftwrap", "smallft"))
+    for db in (12, 25):
+        sh(f"sed 's/int noise_db = -[0-9]*;/int noise_db = -{db};/' /call/codec/aec.c > /tmp/aec_{db}.c && "
+           f"cc -O2 -I/call/codec -DFLOATING_POINT -DUSE_SMALLFT -DEXPORT= -I{S}/include "
+           f"/call/tools/aec_cli.c /tmp/aec_{db}.c {src} -lm -o /tmp/aec_cli_{db}")
+    sh(f"python eval_clips.py --data {ROOT} --ckpt {RUNS}/{run}/last.pt --out {ROOT}/clips/{run} --speex /tmp")
     vol.commit()
 
 
