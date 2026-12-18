@@ -1,90 +1,183 @@
-"""Cover options for the speech write-up, in the style of the site's figures.
+"""Cover options for the speech write-up, in the style of the home page hero: a dark
+card of halftone dots and a wireframe object in front of it.
 
-A synthetic voice glides from /a/ to /i/ while its pitch rises and falls. Its spectrum
-at time t is the vocal-tract envelope (three formant resonances and a spectral tilt)
-times a harmonic comb at the pitch, which is the source-filter model of the post.
+The dots are real: the spectrogram of the post's 16 kHz demo clip (left half, 256 kbps
+PCM) and of the same clip after our 12 kbps coder (right half), one dot per time-frequency
+cell, sized by loudness. The wireframe lips are the mouth from the vocoder video, a
+surface over (corner-to-corner, inner edge-to-border), lines darker toward the viewer.
 
-    a  waterfall: spectra over time as a 3D wireframe, envelopes in orange
-    b  source x filter: one spectrum, harmonics under the orange envelope
-    c  waveform to bits: a vowel sampled, quantized and sent as bits
-    d  dot spectrogram: dots sized by energy, formant tracks in orange
+    a  hero: dark card of dots, lips in front of its edge, two pills
+    b  light: large lips over the real waveform of the clip
+    c  card only: dots with the lips drawn inside in white
 
-    python make_cover.py OUT_DIR   # writes cover-a.svg ... cover-d.svg
+    python make_cover.py OUT_DIR   # writes cover-a.svg, cover-b.svg, cover-c.svg
 """
 
-import math
 import sys
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
 import torch
 
+AUDIO = Path(__file__).resolve().parents[2] / "public/audio/speech-compression"
 W, H = 1600, 1200
-INK, SOFT, ACCENT, BG = "#1d1d1f", "#b8b8bd", "#E8682A", "#ffffff"
-F_MAX = 4000.0
+BG, CARD, INK, SOFT, ACCENT = "#f5f5f7", "#111113", "#1d1d1f", "#c7c7cc", "#E8682A"
+MONO = "JetBrains Mono, ui-monospace, monospace"
+OPEN_A = (200, 0.95, 130, 0.65, 44, 62, 0.0)  # mouth for /a/
 
 
 # ----------------------------------------------------------------------------------------
-# Synthetic voice
+# Real spectrogram as halftone dots
 # ----------------------------------------------------------------------------------------
 
 
-def formants(t):
-    """Formant frequencies and bandwidths gliding from /a/ (t = 0) to /i/ (t = 1)."""
-    s = 0.5 - 0.5 * math.cos(math.pi * t)
-    f = [700 + (300 - 700) * s, 1220 + (2300 - 1220) * s, 2600 + (3000 - 2600) * s]
-    return f, [90.0, 110.0, 160.0]
+def spectrogram(name, start=0.35, dur=1.5, rate=16000, hop=200, n_fft=1024):
+    x, sr = sf.read(AUDIO / name)
+    assert sr == rate, name
+    x = torch.tensor(x[int(start * sr) : int((start + dur) * sr)], dtype=torch.float64)
+    win = torch.hann_window(n_fft, dtype=torch.float64)
+    S = torch.stft(x, n_fft, hop, window=win, return_complex=True).abs() ** 2
+    return 10 * torch.log10(S + 1e-10)  # (freq, time) in dB
 
 
-def pitch(t):
-    return 125 + 45 * math.sin(math.pi * (0.2 + 0.9 * t))
+def cells(S, rows, cols, f_max=3600, rate=16000):
+    """Mean power in dB on a grid, linear in frequency so the harmonics show."""
+    n_f = S.shape[0]
+    edges = np.linspace(60, f_max, rows + 1)
+    bins = (edges / (rate / 2) * (n_f - 1)).round().astype(int)
+    t_edges = np.linspace(0, S.shape[1], cols + 1).round().astype(int)
+    P = 10 ** (S.numpy() / 10)
+    G = np.zeros((rows, cols))
+    for r in range(rows):
+        b0, b1 = bins[r], max(bins[r + 1], bins[r] + 1)
+        for c in range(cols):
+            G[r, c] = P[b0:b1, t_edges[c] : max(t_edges[c + 1], t_edges[c] + 1)].mean()
+    G = 10 * np.log10(G + 1e-12)
+    return G
 
 
-def envelope(f, t):
-    """Vocal-tract envelope in dB: three resonances and a -6 dB per octave tilt."""
-    fs, bs = formants(t)
-    e = torch.zeros_like(f)
-    for k, (fk, bk) in enumerate(zip(fs, bs)):
-        e = e + (1.0 - 0.25 * k) / (1 + ((f - fk) / bk) ** 2)
-    return 20 * torch.log10(e + 0.03) - 6 * torch.log2(1 + f / 500)
+def dots(G, x0, y0, w, h, top_db, color="#ffffff", rmax=None):
+    rows, cols = G.shape
+    dx, dy = w / cols, h / rows
+    rmax = rmax or 0.46 * min(dx, dy)
+    q = np.clip((G - (top_db - 46)) / 46, 0, 1) ** 1.4
+    out = []
+    for r in range(rows):
+        for c in range(cols):
+            rad = 0.8 + (rmax - 0.8) * q[r, c]
+            op = 0.18 + 0.82 * q[r, c]
+            cx, cy = x0 + (c + 0.5) * dx, y0 + h - (r + 0.5) * dy
+            out.append(
+                f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{rad:.2f}" fill="{color}" '
+                f'fill-opacity="{op:.2f}"/>'
+            )
+    return out
 
 
-def spectrum(f, t, width=18.0):
-    """Log spectrum of the voiced frame: the envelope times a harmonic comb."""
-    f0 = pitch(t)
-    comb = torch.zeros_like(f)
-    for k in range(1, int(F_MAX / f0) + 2):
-        comb = comb + torch.exp(-(((f - k * f0) / width) ** 2))
-    return envelope(f, t) + 20 * torch.log10(comb + 0.02)
-
-
-def unit(x, lo, hi):
-    return ((x - lo) / (hi - lo)).clamp(0, 1)
+def split_card(x0, y0, w, h, rows=84, cols=84):
+    """Left half the original, right half our 12 kbps decode, same moments in time."""
+    a = cells(spectrogram("board-orig.wav"), rows, cols)
+    b = cells(spectrogram("board-pulses-12.wav"), rows, cols)
+    top = max(a.max(), b.max())
+    half = cols // 2
+    G = np.concatenate([a[:, :half], b[:, half:]], 1)
+    return dots(G, x0 + 28, y0 + 28, w - 56, h - 56, top)
 
 
 # ----------------------------------------------------------------------------------------
-# SVG helpers
+# Wireframe lips (the vocoder video's mesh)
 # ----------------------------------------------------------------------------------------
 
 
-def path(points):
-    """Smooth path through points (Catmull-Rom as cubic Beziers)."""
-    p = [(float(x), float(y)) for x, y in points]
-    d = [f"M{p[0][0]:.2f},{p[0][1]:.2f}"]
-    for i in range(len(p) - 1):
-        a, b, c, e = p[max(i - 1, 0)], p[i], p[i + 1], p[min(i + 2, len(p) - 1)]
-        c1 = (b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6)
-        c2 = (c[0] - (e[0] - b[0]) / 6, c[1] - (e[1] - b[1]) / 6)
-        d.append(
-            f"C{c1[0]:.2f},{c1[1]:.2f} {c2[0]:.2f},{c2[1]:.2f} {c[0]:.2f},{c[1]:.2f}"
+def rotate(P, yaw, pitch):
+    cy, sy, cp, sp = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch)
+    x, y, z = P[..., 0], P[..., 1], P[..., 2]
+    x, z = cy * x + sy * z, -sy * x + cy * z
+    y, z = cp * y - sp * z, sp * y + cp * z
+    return np.stack([x, y, z], -1)
+
+
+def lips_mesh(Wc, ratio, h, p, tu, tl, yaw=0.0, pitch=0.12, nu=64, nv=14):
+    """Upper and lower lip grids (nu, nv, 3): x right, y up, z toward the viewer."""
+    v = np.linspace(0, 1, nv)[None, :]
+    s_ = 0.5 - 0.5 * np.cos(np.pi * v)
+    a = ratio * Wc
+    grids = []
+    for sign, b_ in ((1, 0.42 * h), (-1, 0.58 * h)):
+        u = np.linspace(-1, 1, nu)
+        xi = u * Wc
+        yi = sign * b_ * np.clip(1 - (xi / a) ** 2, 0, 1) ** p
+        au = np.abs(u)
+        if sign > 0:  # Cupid's bow
+            bow = (
+                1
+                + 0.16 * np.exp(-(((au - 0.2) / 0.11) ** 2))
+                - 0.22 * np.exp(-((u / 0.075) ** 2))
+            )
+            T = tu * np.clip(1 - au**2.4, 0, 1) ** 0.75 * bow
+            bulge = 0.55 * tu + 6
+        else:
+            T = tl * np.clip(1 - au**2.0, 0, 1) ** 0.55
+            bulge = 0.75 * tl + 8
+        d = np.gradient(np.c_[xi, yi], axis=0)
+        n = np.c_[-d[:, 1], d[:, 0]] * sign
+        n = 0 * n + np.c_[np.zeros(nu), sign * np.ones(nu)]
+        X = xi[:, None] + (T * n[:, 0])[:, None] * s_
+        Y = yi[:, None] + (T * n[:, 1])[:, None] * s_
+        Z = (
+            (bulge * T / max(tu, tl))[:, None]
+            * np.sin(np.pi * (0.12 + 0.88 * v))
+            * (0.35 + 0.65 * (1 - au**2))[:, None]
         )
-    return " ".join(d)
+        back = 0.55 * Wc * (1 - np.sqrt(np.clip(1 - (X / (1.45 * Wc)) ** 2, 0, 1)))
+        grids.append(rotate(np.stack([X, Y, Z - back], -1), yaw, pitch))
+    return grids
 
 
-def stroke(d, color=INK, width=1.4, opacity=1.0, extra=""):
+def lips(cx, cy, scale, ink, soft, yaw=-0.35, width=1.0):
+    Wc, ratio, h, p, tu, tl, _ = OPEN_A
+    grids = lips_mesh(Wc * scale, ratio, h * scale, p, tu * scale, tl * scale, yaw=yaw)
+    z_all = np.concatenate([g[..., 2].ravel() for g in grids])
+    lo, span = z_all.min(), np.ptp(z_all) + 1e-9
+    ink, soft = np.array(hex_rgb(ink)), np.array(hex_rgb(soft))
+    segs = []
+    for g in grids:
+        k = 1800.0 / (1800.0 - g[..., 2])
+        P = np.stack([cx + g[..., 0] * k, cy - g[..., 1] * k], -1)
+        for A, Z in ((P, g[..., 2]), (P.transpose(1, 0, 2), g[..., 2].T)):
+            for i in range(A.shape[0]):
+                for j in range(A.shape[1] - 1):
+                    q = ((Z[i, j] + Z[i, j + 1]) / 2 - lo) / span
+                    segs.append((q, A[i, j], A[i, j + 1]))
+    segs.sort(key=lambda s: s[0])
+    out = []
+    for q, a, b in segs:
+        col = soft + (ink - soft) * q**1.2
+        out.append(
+            f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" '
+            f'stroke="#{"".join(f"{int(c):02x}" for c in col)}" '
+            f'stroke-width="{width * (0.6 + 1.1 * q):.2f}" stroke-linecap="round"/>'
+        )
+    return out
+
+
+def hex_rgb(h):
+    return [int(h[i : i + 2], 16) for i in (1, 3, 5)]
+
+
+# ----------------------------------------------------------------------------------------
+# Pieces and options
+# ----------------------------------------------------------------------------------------
+
+
+def pill(x, y, text, dark=True):
+    w = 15.2 * len(text) + 40
+    fill, color = ("#2a2a2d", "#f5f5f7") if dark else ("#ffffff", INK)
     return (
-        f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" '
-        f'stroke-opacity="{opacity}" stroke-linecap="round" stroke-linejoin="round"'
-        f"{extra}/>"
+        f'<rect x="{x}" y="{y}" width="{w:.0f}" height="52" rx="26" fill="{fill}" '
+        f'fill-opacity="0.92"/><text x="{x + 20}" y="{y + 34}" font-family="{MONO}" '
+        f'font-size="25" fill="{color}">{text}</text>'
     )
 
 
@@ -97,161 +190,67 @@ def svg(body):
     )
 
 
-# ----------------------------------------------------------------------------------------
-# Options
-# ----------------------------------------------------------------------------------------
-
-
-def waterfall(frames=30, bins=500):
-    """Spectra over time as a wireframe; back frames fade, envelopes in orange."""
-    f = torch.linspace(60, F_MAX, bins, dtype=torch.float64)
-    body = []
-    for i in range(frames):
-        t = i / (frames - 1)
-        depth = 1 - t  # t = 0 at the back
-        x0, y0 = 170 + 230 * depth, 1000 - 560 * depth
-        width = 1150 - 260 * depth
-        height = 430 - 120 * depth
-        s = unit(spectrum(f, t, width=40.0), -55, 12)
-        e = unit(envelope(f, t) + 4, -55, 12)
-        xs = x0 + width * (f / F_MAX)
-        line = torch.stack([xs, y0 - height * s], -1)
-        env = torch.stack([xs, y0 - height * e], -1)
-        fade = 0.18 + 0.82 * t**1.5
-        # mask what is behind this frame
-        poly = torch.cat([line, torch.tensor([[xs[-1], y0 + 4], [xs[0], y0 + 4]])])
-        pts = " ".join(f"{x:.2f},{y:.2f}" for x, y in poly.tolist())
-        body.append(f'<polygon points="{pts}" fill="{BG}"/>')
-        body.append(stroke(path(line), INK, 1.3, 0.55 * fade))
-        body.append(stroke(path(env), ACCENT, 2.2 if i == frames - 1 else 1.2, fade))
+def option_a():
+    x0, y0, w, h = 520, 90, 1000, 1020
+    body = [f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56" fill="{CARD}"/>']
+    body += split_card(x0, y0, w, h)
+    body.append(
+        f'<line x1="{x0 + w / 2}" y1="{y0 + 40}" x2="{x0 + w / 2}" y2="{y0 + h - 40}" '
+        f'stroke="{ACCENT}" stroke-width="3" stroke-dasharray="2 10" '
+        f'stroke-linecap="round"/>'
+    )
+    body.append(pill(x0 + 36, y0 + 36, "PCM · 256 kbps"))
+    body.append(pill(x0 + w - 330, y0 + h - 88, "ours · 12 kbps"))
+    # dark lines on the page, light lines where the lips cross the card (as on the home)
+    clip = f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56"/>'
+    body.append(
+        f'<defs><clipPath id="in">{clip}</clipPath><mask id="out">'
+        f'<rect width="{W}" height="{H}" fill="#fff"/>'
+        f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56" fill="#000"/>'
+        "</mask></defs>"
+    )
+    args = dict(cx=560, cy=840, scale=1.9, yaw=-0.12, width=1.1)
+    body.append('<g mask="url(#out)">')
+    body += lips(ink=INK, soft="#b8b8bd", **args)
+    body.append('</g><g clip-path="url(#in)">')
+    body += lips(ink="#ffffff", soft="#4a4a4e", **args)
+    body.append("</g>")
     return svg(body)
 
 
-def source_filter(bins=900):
-    """One frame: harmonic lines under the orange envelope, a pulse train at left."""
-    t = 0.35
-    f = torch.linspace(60, F_MAX, bins, dtype=torch.float64)
-    x0, y0, width, height = 520, 930, 960, 640
-    lo, hi = -62, 6
-    e = unit(envelope(f, t), lo, hi)
-    xs = x0 + width * f / F_MAX
+def option_b():
+    x, sr = sf.read(AUDIO / "board-orig.wav")
+    x = x[int(0.35 * sr) : int(1.85 * sr)]
+    x = x / np.abs(x).max()
+    n = len(x)
     body = []
-    f0 = pitch(t)
-    for k in range(1, int(F_MAX / f0) + 1):
-        fk = torch.tensor([k * f0], dtype=torch.float64)
-        xk = float(x0 + width * fk / F_MAX)
-        yk = float(y0 - height * unit(envelope(fk, t), lo, hi))
-        body.append(stroke(f"M{xk:.2f},{y0} L{xk:.2f},{yk:.2f}", INK, 3, 0.85))
+    step = 6
+    for i in range(0, n - step, step):
+        seg = x[i : i + step]
+        xx = 100 + 1400 * i / n
+        hi, lo = seg.max(), seg.min()
+        accent = 0.66 < i / n < 0.9
         body.append(
-            f'<circle cx="{xk:.2f}" cy="{yk:.2f}" r="8" fill="{INK}" '
-            f'stroke="{BG}" stroke-width="3"/>'
+            f'<line x1="{xx:.1f}" y1="{960 - 170 * hi:.1f}" x2="{xx:.1f}" '
+            f'y2="{960 - 170 * lo:.1f}" stroke="{ACCENT if accent else INK}" '
+            f'stroke-opacity="{1 if accent else 0.55}" stroke-width="1.6"/>'
         )
-    body.append(stroke(path(torch.stack([xs, y0 - height * e], -1)), ACCENT, 5))
-    body.append(stroke(f"M{x0 - 10},{y0} L{x0 + width + 10},{y0}", SOFT, 1.5))
-    # source: a glottal pulse train, decaying into the filter
-    for k in range(6):
-        xk = 110 + 58 * k
-        body.append(stroke(f"M{xk},{y0} L{xk},{y0 - 360}", INK, 3, 0.85))
-        body.append(
-            f'<circle cx="{xk}" cy="{y0 - 360}" r="8" fill="{INK}" '
-            f'stroke="{BG}" stroke-width="3"/>'
-        )
-    body.append(stroke(f"M90,{y0} L430,{y0}", SOFT, 1.5))
+    body += lips(800, 470, 2.6, INK, "#c7c7cc", yaw=-0.25, width=1.3)
+    body.append(pill(100, 90, "/a/ · 198 Hz", dark=False))
     return svg(body)
 
 
-def vowel(n, t0=0.3):
-    """A short vowel waveform: harmonics weighted by the envelope, with an onset."""
-    t = torch.linspace(0, 1, n, dtype=torch.float64)
-    f0 = pitch(t0)
-    x = torch.zeros_like(t)
-    for k in range(1, 20):
-        a = 10 ** (float(envelope(torch.tensor([k * f0]), t0)) / 20)
-        x = x + a * torch.sin(2 * math.pi * k * 3.2 * t + 0.7 * k)
-    x = x * torch.sin(math.pi * t) ** 0.6
-    return t, x / x.abs().max()
-
-
-def waveform_bits():
-    """A vowel drawn smooth, then sampled and quantized, then sent as bits."""
-    body = []
-    t, x = vowel(1400)
-    yc, amp = 600, 330
-    left, right = 80, 1520
-    split1, split2 = 0.42, 0.7
-    xs = left + (right - left) * t
-    smooth = t <= split1
-    pts = torch.stack([xs[smooth], yc - amp * x[smooth]], -1)
-    body.append(stroke(path(pts), INK, 3.2))
-    # sampled and quantized
-    levels = 16
-    ts = torch.arange(split1, split2, 0.0085, dtype=torch.float64)
-    idx = (ts * (len(t) - 1)).round().long()
-    q = torch.round(x[idx] * (levels / 2)) / (levels / 2)
-    for tk, qk in zip(ts.tolist(), q.tolist()):
-        xk = left + (right - left) * tk
-        yk = yc - amp * qk
-        body.append(stroke(f"M{xk:.2f},{yc} L{xk:.2f},{yk:.2f}", SOFT, 2))
-        body.append(
-            f'<circle cx="{xk:.2f}" cy="{yk:.2f}" r="7" fill="{INK}" '
-            f'stroke="{BG}" stroke-width="3"/>'
-        )
-    # bits
-    gen = torch.Generator().manual_seed(7)
-    cols, rows, size, gap = 12, 14, 18, 8
-    bx0 = left + (right - left) * split2 + 40
-    by0 = yc - rows * (size + gap) / 2
-    for c in range(cols):
-        for r in range(rows):
-            on = bool(torch.rand(1, generator=gen) < 0.5)
-            fade = 1 - c / cols * 0.7
-            keep = abs(r - rows / 2 + 0.5) < (rows / 2) * (1 - 0.6 * c / cols) + 0.5
-            if not keep:
-                continue
-            x = bx0 + c * (size + gap)
-            y = by0 + r * (size + gap)
-            fill = ACCENT if on else BG
-            body.append(
-                f'<rect x="{x:.1f}" y="{y:.1f}" width="{size}" height="{size}" rx="4" '
-                f'fill="{fill}" fill-opacity="{fade:.2f}" stroke="{ACCENT}" '
-                f'stroke-opacity="{fade:.2f}" stroke-width="2"/>'
-            )
-    body.append(stroke(f"M{left},{yc} L{bx0 - 30:.0f},{yc}", SOFT, 1.2, 0.8))
+def option_c():
+    x0, y0, w, h = 80, 80, 1440, 1040
+    body = [f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="56" fill="{CARD}"/>']
+    body += split_card(x0, y0, w, h, rows=80, cols=120)
+    body += lips(800, 610, 2.1, "#ffffff", "#3a3a3e", yaw=-0.3, width=1.2)
+    body.append(pill(x0 + 36, y0 + 36, "PCM · 256 kbps"))
+    body.append(pill(x0 + w - 330, y0 + h - 88, "ours · 12 kbps"))
     return svg(body)
 
 
-def dot_spectrogram(cols=60, rows=44):
-    """Dots sized by energy over time and frequency; formant tracks in orange."""
-    x0, x1, y0, y1 = 110, 1490, 1060, 140
-    f = torch.linspace(80, F_MAX, rows, dtype=torch.float64)
-    body = []
-    for c in range(cols):
-        t = c / (cols - 1)
-        s = unit(spectrum(f, t, width=70.0), -48, 8) ** 1.6
-        x = x0 + (x1 - x0) * t
-        for r in range(rows):
-            y = y0 + (y1 - y0) * r / (rows - 1)
-            rad = 1.5 + 11 * float(s[r])
-            body.append(
-                f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{rad:.2f}" fill="{INK}" '
-                f'fill-opacity="{0.25 + 0.7 * float(s[r]):.2f}"/>'
-            )
-    ts = torch.linspace(0, 1, 200, dtype=torch.float64)
-    for k in range(3):
-        pts = [
-            (x0 + (x1 - x0) * t, y0 + (y1 - y0) * (formants(t)[0][k] - 80) / (F_MAX - 80))
-            for t in ts.tolist()
-        ]
-        body.append(stroke(path(pts), ACCENT, 5, 0.95))
-    return svg(body)
-
-
-OPTIONS = {
-    "a": waterfall,
-    "b": source_filter,
-    "c": waveform_bits,
-    "d": dot_spectrogram,
-}
+OPTIONS = {"a": option_a, "b": option_b, "c": option_c}
 
 
 def main(out):
