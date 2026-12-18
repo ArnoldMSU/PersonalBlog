@@ -12,22 +12,15 @@
 // who is in the room of the page's address and relays offers, answers and ICE candidates.
 
 // rate: the codec's sample rate. Fullband (24 kHz) carries 8-12 kHz too: s, f, th.
+// short: the name on the picker's buttons (the full name shows above them)
 const CODECS = [
-  { id: 'pulsesfb-12', kind: 'pulsesfb', bps: 12000, rate: 24000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulsesfb-16', kind: 'pulsesfb', bps: 16000, rate: 24000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulsesfb-24', kind: 'pulsesfb', bps: 24000, rate: 24000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulses2-8', kind: 'pulses2', bps: 8000, rate: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulses2-12', kind: 'pulses2', bps: 12000, rate: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulses2-16', kind: 'pulses2', bps: 16000, rate: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'bins-8', kind: 'bins', bps: 8000, rate: 16000, name: 'MDCT-LPC bins', group: 'ours' },
-  { id: 'bins-12', kind: 'bins', bps: 12000, rate: 16000, name: 'MDCT-LPC bins', group: 'ours' },
-  { id: 'bins-16', kind: 'bins', bps: 16000, rate: 16000, name: 'MDCT-LPC bins', group: 'ours' },
+  { id: 'pulsesfb-16', kind: 'pulsesfb', bps: 16000, rate: 24000, name: 'MDCT-LPC pulses', short: 'Pulses', group: 'ours' },
+  { id: 'pulsesfb-12', kind: 'pulsesfb', bps: 12000, rate: 24000, name: 'MDCT-LPC pulses', short: 'Pulses', group: 'ours' },
+  { id: 'pulses2-8', kind: 'pulses2', bps: 8000, rate: 16000, name: 'MDCT-LPC pulses', short: 'Pulses', group: 'ours' },
   { id: 'wax-48', kind: 'wax', bps: 48000, rate: 16000, name: 'WAX', group: 'ours' },
-  { id: 'mulaw', kind: 'mulaw', bps: 128000, rate: 16000, name: 'μ-law PCM', group: 'ours' },
-  { id: 'opus-8', kind: 'opus', bps: 8000, rate: 16000, name: 'Opus', group: 'ref' },
+  { id: 'mulaw', kind: 'mulaw', bps: 128000, rate: 16000, name: 'μ-law PCM', short: 'μ-law', group: 'ours' },
   { id: 'opus-12', kind: 'opus', bps: 12000, rate: 16000, name: 'Opus', group: 'ref' },
   { id: 'opus-16', kind: 'opus', bps: 16000, rate: 16000, name: 'Opus', group: 'ref' },
-  { id: 'opus-24', kind: 'opus', bps: 24000, rate: 16000, name: 'Opus', group: 'ref' },
 ];
 const KIND_NAMES = {
   1: 'μ-law PCM', 2: 'WAX', 3: 'MDCT-LPC pulses v1', 4: 'Opus', 5: 'MDCT-LPC bins', 6: 'MDCT-LPC pulses',
@@ -40,7 +33,7 @@ const SELF = 'self'; // "hear yourself": your own packets, decoded like another 
 const $ = (id) => document.getElementById(id);
 const state = {
   // default codec: MDCT-LPC pulses (version 2) at 24 kHz and 16 kbps, the best of ours
-  room: '', name: '', me: '', codec: CODECS[1], ws: null, worker: null, ctx: null,
+  room: '', name: '', me: '', codec: CODECS[0], ws: null, worker: null, ctx: null,
   started: false, muted: false, loopback: false, clean: 'ours', speaker: null, source: null,
   people: new Map(), // id -> { id, name, pc, dc, info, diag, rtt, route, connected, pending }
   ice: null, micId: '', checks: { silentSince: 0, unheardSince: 0 }, warning: '',
@@ -560,7 +553,7 @@ function buildPicker() {
       b.className = 'codec';
       b.type = 'button';
       b.dataset.id = c.id;
-      b.innerHTML = `<span>${c.name}</span><span class="mono">${c.bps / 1000} kbps · ${c.rate / 1000} kHz</span>`;
+      b.innerHTML = `<span>${c.short ?? c.name}</span><span class="mono">${c.bps / 1000} kbps · ${c.rate / 1000} kHz</span>`;
       b.onclick = () => pickCodec(c);
       row.append(b);
     }

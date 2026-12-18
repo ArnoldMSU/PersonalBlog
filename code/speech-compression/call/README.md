@@ -43,7 +43,7 @@ both directions of every pair.
 | Path | What it is |
 |---|---|
 | `codec/pulses.c` | MDCT-domain LPC with sparse pulses, 8/12/16 kbps (`PulseLPC`). Version 2 compands the flattened spectrum (power 0.7) before the pulse search, places pulses on the MDCT bins directly and weights the error by the Bark scale. It also runs at 24 kHz (12/16/24 kbps, order-16 LPC); 24 kHz at 16 kbps is the call's default |
-| `codec/bins.c` | MDCT-domain LPC, bins with ear-shaped bits and μ-law steps, 8/12/16 kbps (`DCTLPC` with `compand`, `bark`, `mask`) |
+| `codec/bins.c` | MDCT-domain LPC, bins with ear-shaped bits and μ-law steps, 8/12/16 kbps (`DCTLPC` with `compand`, `bark`, `mask`); built in, not offered on the page |
 | `codec/envelope.c` | the LPC envelope both MDCT-LPC coders send (LSF split VQ: order 10 in 30 bits at 16 kHz, order 16 in 40 bits at 24 kHz) |
 | `codec/aec.c` | echo canceller and noise suppression in front of the encoder (speexdsp) |
 | `codec/wax.c` | WAX: wavelet bands with adaptive bits, 48 kbps (`Wavelet` + `AdaptiveDelta`) |

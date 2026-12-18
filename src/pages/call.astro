@@ -87,8 +87,8 @@ const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/'
 
     <section class="notes in d3">
       <p>
-        The codecs run at 16 kHz, except MDCT-LPC pulses at 24 kHz, which also carries 8–12 kHz, where
-        s, f and th live. MDCT-LPC, WAX and μ-law are the codecs of the write-up, written in C and
+        MDCT-LPC pulses at 12 and 16 kbps run at 24 kHz, which also carries 8–12 kHz, where
+        s, f and th live; the others run at 16 kHz. MDCT-LPC, WAX and μ-law are the codecs of the write-up, written in C and
         compiled to WebAssembly; their output is identical, sample for sample, to the PyTorch code of the post.
         Opus (libopus, compiled the same way) is the reference. WebRTC cannot carry a codec it doesn’t know, so
         the packets travel over a WebRTC data channel that drops late packets instead of resending them, like
@@ -143,9 +143,9 @@ const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/'
   .sub { margin: 0; font-size: 14px; }
   .meter { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
   .meter span { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .1s linear; }
-  .codecs { display: flex; flex-wrap: wrap; gap: 8px; }
-  .codecs :global(.codec) { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; transition: background .2s, color .2s; }
-  .codecs :global(.codec .mono) { font-size: 12px; color: var(--ink-2); }
+  .codecs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .codecs :global(.codec) { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 10px 14px; text-align: left; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; transition: background .2s, color .2s; }
+  .codecs :global(.codec .mono) { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
   .codecs :global(.codec[aria-pressed='true']) { background: var(--ink); color: #fff; border-color: var(--ink); }
   .codecs :global(.codec[aria-pressed='true'] .mono) { color: rgba(255, 255, 255, .7); }
   .diag summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none; }
