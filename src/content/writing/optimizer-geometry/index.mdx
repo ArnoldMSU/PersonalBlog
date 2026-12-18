@@ -1,8 +1,8 @@
 ---
 title: What surface does
 titleMuted: your optimizer descend?
-subtitle: Gradient descent follows the gradient flow of the loss. Momentum, SAM and Adam follow other vector fields. Which of them are gradient fields of another function? For momentum it is the loss convolved with a smoothing kernel.
-excerpt: Gradient descent follows the gradient flow of the loss. Other optimizers follow other vector fields, and we ask when such a field is the gradient of another function. First-order corrections, like SAM's, keep every local minimum. Momentum averages the loss along its trajectory, and this smoothing removes narrow local minima. Setting the smoothing length directly, per tensor, recovers LAMB's update.
+subtitle: Seen as surfaces, momentum descends a smoothed loss without its narrow local minima, while small steps and SAM keep every one. Descending a heavily smoothed loss and then reducing the smoothing gives LAMB's per-tensor step with a schedule.
+excerpt: Momentum is usually described through mechanics, and the same dynamics is descent on a smoothed loss from which narrow local minima are removed. First-order corrections, like small steps and SAM, keep every strict local minimum. Starting on a heavily smoothed loss and reducing the smoothing per tensor gives LAMB's update with a schedule, which reaches the global minimum of a test loss from 91% of starts (13% for gradient descent) and is best on a ViT among tuned baselines.
 category: research
 date: 2026-12-16
 cover: ./cover.svg
@@ -13,7 +13,7 @@ tags: [Optimization, Gradient flow, Momentum, Adam, Geometry]
 
 import { Hero, NormalsFig, BlurLab, Recon2D, AdamFig, StepsCard, ScheduleFig, BenchFig, Glance } from '../../../components/optgeo';
 
-<p class="lead">Momentum is usually described through mechanics: a point mass with velocity, acceleration and friction. In the same way that gravity is a force for Newton and the geometry of spacetime for Einstein, the same dynamics can be described as descent on a changed surface. We can then watch how the surface changes, which gives intuition and design rules. The velocity of heavy-ball momentum is exactly the gradient of the loss averaged along the trajectory, so it descends a smoothed loss from which narrow local minima are absent. The smoothing length shrinks as the iterate slows, which makes training a coarse-to-fine search. Adam's step field splits into the gradient of a quadratic and a rotational part. Setting the smoothing length directly, per tensor, recovers LAMB's update.</p>
+<p class="lead">Momentum is usually described through mechanics: a point mass with velocity, acceleration and friction. In the same way that gravity is a force for Newton and the geometry of spacetime for Einstein, the same dynamics can be described as descent on a changed surface, and we can watch how that surface changes. Seen this way, the job of momentum is to smooth the loss: its velocity is exactly the gradient of the loss averaged along the trajectory, and the averaging removes narrow local minima. First-order corrections, such as small steps of gradient descent or SAM, keep every strict local minimum, so they do not escape one. Adam's step field splits into the gradient of a quadratic and a rotational part. The geometry gives a recipe: start on a heavily smoothed loss, descend it, reduce the smoothing and repeat, with the smoothing length set directly per tensor. The update that results is LAMB's per-tensor step with a schedule for the smoothing length. On a one-dimensional test loss with many local minima it reaches the global minimum from 91% of starting points, against 13% for gradient descent and 78% for SAM with momentum. On networks it is competitive with tuned baselines: best on the ViT (83.10% against 82.57% for AdamW), not first on the CNNs and the MLP, and slightly behind AdamW on char-GPT.</p>
 
 <Overview
   learn={[
@@ -368,7 +368,7 @@ For networks, a step shared by all weights lost to AdamW on transformers in our 
 <InShort label="What it gives">
 - Under a shared step, a block with a small share of the gradient gets almost no smoothing, and the blocks of a transformer differ by orders of magnitude.[^hess]
 - Under the relative rule, rescaling a block rescales its trajectory and nothing else, so one $\ell$ means the same for every tensor.
-- For design: the relative rule is LAMB's update[^lamb] with learning rate $\ell(1-\beta)$. LARS[^lars] and LAMB introduced this trust ratio to stabilize large-batch training. Here it follows from asking that one $\ell$ mean the same smoothing for every tensor. The rule is known; the reason is new.
+- For design: the relative rule is LAMB's update[^lamb] with learning rate $\ell(1-\beta)$. LARS[^lars] and LAMB introduced this trust ratio to stabilize large-batch training. LAMB was introduced to pretrain BERT in 76 minutes with very large batches; NVIDIA's BERT pretraining recipe uses it,[^nvbert] it ships in NVIDIA Apex (as FusedLAMB), DeepSpeed and timm, and timm's A1 recipe trained ResNet-50 with it.[^rsb] Here it follows from asking that one $\ell$ mean the same smoothing for every tensor. The rule is known; the reason is new.
 </InShort>
 
 <Glance of="blocks" />
@@ -428,5 +428,7 @@ The limits: the theory is deterministic, and the surface $k_\ell * L$ assumes un
 [^hess]: Y. Zhang, C. Chen, T. Ding, Z. Li, R. Sun, Z.-Q. Luo, [Why Transformers Need Adam: A Hessian Perspective](https://arxiv.org/abs/2402.16788), NeurIPS 2024.
 [^lars]: Y. You, I. Gitman, B. Ginsburg, [Large Batch Training of Convolutional Networks](https://arxiv.org/abs/1708.03888), 2017.
 [^lamb]: Y. You, J. Li, S. Reddi, J. Hseu, S. Kumar, S. Bhojanapalli, X. Song, J. Demmel, K. Keutzer, C.-J. Hsieh, [Large Batch Optimization for Deep Learning: Training BERT in 76 minutes](https://arxiv.org/abs/1904.00962), ICLR 2020.
+[^nvbert]: NVIDIA, [BERT for PyTorch](https://github.com/NVIDIA/DeepLearningExamples/tree/master/PyTorch/LanguageModeling/BERT), DeepLearningExamples.
+[^rsb]: R. Wightman, H. Touvron, H. Jégou, [ResNet strikes back: An improved training procedure in timm](https://arxiv.org/abs/2110.00476), 2021.
 [^wsd]: K. Wen et al., [Understanding Warmup-Stable-Decay Learning Rates: A River Valley Loss Landscape Perspective](https://arxiv.org/abs/2410.05192), 2024.
 [^muon]: J. Liu, J. Su, X. Yao et al., [Muon is Scalable for LLM Training](https://arxiv.org/abs/2502.16982), 2025.
