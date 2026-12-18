@@ -7,13 +7,15 @@
  *     learn={['Why gradient arrows are the normals of the loss surface']}
  *     build={['A solver that rebuilds a surface from optimizer steps']}
  *     fresh={['Momentum descends a blurred loss (proved, Proposition 1)']}
+ *     materials={[{ kind: 'demo', label: 'Playground', href: '/playground/' }, { kind: 'code', label: 'Solver', href: 'code/<slug>/' }]}
  *   />
  *
  * Items are plain text; `$…$` becomes math. One to three items per row, one line each if possible.
  */
 import { inlineTex } from '../../lib/tex';
-interface Props { learn: string[]; build?: string[]; fresh: string[]; label?: string }
-const { learn, build = [], fresh, label = 'In this write-up' } = Astro.props;
+import Materials, { type Material } from './Materials.astro';
+interface Props { learn: string[]; build?: string[]; fresh: string[]; label?: string; /** code, live demos, data: see Materials.astro */ materials?: Material[] }
+const { learn, build = [], fresh, label = 'In this write-up', materials = [] } = Astro.props;
 const rows = [
   { k: 'We learn', items: learn },
   { k: 'We build', items: build },
@@ -29,6 +31,12 @@ const rows = [
         <dd><ul>{r.items.map((i) => <li set:html={inlineTex(i)} />)}</ul></dd>
       </div>
     ))}
+    {materials.length > 0 && (
+      <div class="row">
+        <dt class="mono">Materials</dt>
+        <dd><Materials items={materials} card={false} /></dd>
+      </div>
+    )}
   </dl>
 </aside>
 <style>

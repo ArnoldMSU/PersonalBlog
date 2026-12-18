@@ -16,7 +16,11 @@ from codecflow.post import dispersion
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 BOOKS = {"wb": "lsf-wb-30", "nb": "lsf-nb-30"}
-FILTERS = {"wb": "wb-pulses-learned-amr", "nb": "nb-pulses-learned-amr"}
+FILTERS = {  # C name: learned post-filter, per sample rate and coder
+    "WB": "wb-pulses-learned-amr",
+    "NB": "nb-pulses-learned-amr",
+    "WB_BINS": "wb-bins-learned-amr",
+}
 
 
 def floats(name: str, values: torch.Tensor) -> str:
@@ -39,8 +43,8 @@ def main(src: str) -> None:
             out.append(floats(f"LSF_{tag.upper()}_{i}", b))
     for tag, name in FILTERS.items():
         learned = torch.load(src / "filters" / f"{name}.pt")
-        out.append(floats(f"POST_{tag.upper()}_MIX", learned["mix"]))
-        out.append(floats(f"POST_{tag.upper()}_EQ", learned["eq"]))
+        out.append(floats(f"POST_{tag}_MIX", learned["mix"]))
+        out.append(floats(f"POST_{tag}_EQ", learned["eq"]))
     for tag, rate in (("wb", 16000), ("nb", 8000)):  # the post-filter's dispersion FIR
         out.append(floats(f"POST_{tag.upper()}_DISPERSION", dispersion(rate)))
     (HERE / "codec" / "tables.c").write_text("\n".join(out))

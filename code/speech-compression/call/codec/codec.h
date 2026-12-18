@@ -19,6 +19,7 @@ typedef enum {
     CODEC_WAX = 2,    /* wavelet bands + adaptive bits per band */
     CODEC_PULSES = 3, /* MDCT-domain LPC with the flat spectrum sent as sparse pulses */
     CODEC_OPUS = 4,   /* libopus, the reference (built with -DWITH_OPUS) */
+    CODEC_BINS = 5,   /* MDCT-domain LPC with the flat spectrum sent bin by bin, ear-shaped */
 } CodecKind;
 
 typedef struct Codec Codec;
@@ -40,5 +41,6 @@ Codec *mulaw_create(int rate);
 Codec *wax_create(int rate, int bps);
 Codec *pulses_create(int rate, int bps);
 Codec *opus_create(int rate, int bps);
+Codec *bins_create(int rate, int bps);
 
 #endif

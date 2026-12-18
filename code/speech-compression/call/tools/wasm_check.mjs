@@ -1,7 +1,7 @@
 // Runs the WebAssembly codecs in Node on a raw float32 file and compares them with the
 // native tool, sample for sample; prints the encoder time per frame.
 //
-//     node tools/wasm_check.mjs in.f32 kind bps     (kind: 1 mu-law, 2 WAX, 3 pulses, 4 Opus)
+//     node tools/wasm_check.mjs in.f32 kind bps     (kind: 1 mu-law, 2 WAX, 3 pulses, 4 Opus, 5 bins)
 import { readFileSync, writeFileSync } from "node:fs";
 
 const [file, kind, bps] = process.argv.slice(2);
