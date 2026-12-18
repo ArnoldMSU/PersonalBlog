@@ -203,6 +203,7 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="load net (+disc) weights only; fresh optimizers, step 0")
     ap.add_argument("--no-init-disc", action="store_true")
+    ap.add_argument("--bd-size", default="64,128,5", help="bindec channels,inner,blocks (0.76M default; 160,320,6 = 4.9M)")
     ap.add_argument("--d-warmup", type=int, default=0,
                     help="GAN phase starts with up to this many discriminator-only steps (generator frozen)")
     ap.add_argument("--d-warmup-acc", type=float, default=0.8,
@@ -238,7 +239,9 @@ def main():
     N, fs = ds.hop, ds.fs
     scales = tuple((n * fs // 8000, h * fs // 8000) for n, h in STFT_8K)
     if a.arch == "bindec":   # per-bin conv decoder (the 2023 design on our features)
-        net = BinConvDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
+        ch, inner, nb = (int(v) for v in a.bd_size.split(","))
+        net = BinConvDecoder(N, ch=ch, inner=inner, blocks=nb, mastering=not a.no_mastering,
+                             postnet=a.postnet).to(dev)
     elif a.arch == "waxdec":   # octave bands decoded coarse to fine (2023 WAX design)
         net = BandSplitDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
     else:
@@ -443,7 +446,7 @@ def main():
             net.train()
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
-                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
+                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, bd_size=a.bd_size, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet,
                             feedback=a.feedback, head=a.head, periods=a.periods), out / "last.pt")
             tb.flush()
