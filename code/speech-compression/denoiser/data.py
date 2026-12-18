@@ -31,7 +31,7 @@ class Crops(torch.utils.data.IterableDataset):
         self.nw = noise_weights or {k: 1.0 for k in self.noise}
 
     def _crop(self, rng, cache, files, n):
-        f = rng.choice(files)
+        f = files[0] if self.val else rng.choice(files)          # held-out audio is in shard_000
         if f not in cache:
             cache[f] = np.load(f, mmap_mode="r")
         a = cache[f]

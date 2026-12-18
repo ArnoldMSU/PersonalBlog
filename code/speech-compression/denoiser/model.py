@@ -96,6 +96,15 @@ class Denoiser(nn.Module):
         st["conv"] = f[..., -2:]
         h = torch.relu(self.norm(self.conv(f).transpose(1, 2)))
         h, st["h"] = self.gru(h, st["h"].contiguous())
+        return self._heads(X, h, st)
+
+    @torch.autocast("cuda", enabled=False)
+    @torch.autocast("cpu", enabled=False)
+    def _heads(self, X, h, st):
+        """Heads and filtering in fp32 (complex math has no bf16)."""
+        B, T, _ = X.shape
+        h = h.float()
+        st["h"] = st["h"].float()
         g = torch.sigmoid(self.gain(h))                           # (B, T, 32)
         Y = X * (g @ self.Mt)
         c = torch.tanh(self.df(h).view(B, T, dsp.DF_BINS, dsp.DF_ORDER, 2))
