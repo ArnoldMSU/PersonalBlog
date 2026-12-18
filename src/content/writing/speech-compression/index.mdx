@@ -26,6 +26,7 @@ import visuals from './data/visuals.json';
 import wb from './data/wideband.json';
 import audio from './data/audio.json';
 import coders from './data/coders.json';
+import pulsePipe from './data/pulse_pipeline.json';
 import frames from './data/frames.json';
 import spec from './data/spectrogram.json';
 import dctmdct from './data/dctmdct.json';
@@ -79,7 +80,7 @@ export const au = (f) => `/audio/speech-compression/${f}`;
   ]}
   fresh={[
     'All coders rebuilt in one framework and measured at shared bitrates next to AMR, AMR-WB and Opus',
-    'Sparse pulses for the MDCT coefficients, searched on a power-law companded spectrum that the decoder expands',
+    'One combination we did not find in the codecs we checked: unit pulses on the LPC-normalized MDCT, searched on a power-law companded spectrum that the decoder expands',
     'Every stage itself is known and is cited where it appears',
   ]}
   materials={[
@@ -89,7 +90,7 @@ export const au = (f) => `/audio/speech-compression/${f}`;
   ]}
 />
 
-**Listen first.** One 16 kHz clip through our coders and four standards. Scores are means over four speakers: PESQ and STOI compare with the original, and DNSMOS[^dnsmos] rates naturalness from the clip alone.
+**Listen first.** One 16 kHz clip through our coders and three standards. Scores are means over four speakers: PESQ and STOI compare with the original, and DNSMOS[^dnsmos] rates naturalness from the clip alone.
 
 <ListeningBoard title="One clip, every codec · 16 kHz" rows={board} />
 
@@ -97,7 +98,7 @@ export const au = (f) => `/audio/speech-compression/${f}`;
 
 <Gist>
 - Telephone, voice-message and video-call audio all pass through a speech codec.
-- The telephone band ends at 3.4 kHz, and a mobile codec has 1 to 2 bits per sample.
+- The telephone band ends at 3.4 kHz, and a mobile codec has about 1 bit per sample.
 - At such rates a codec transmits a model of the voice, not the waveform.
 <GistSketch kind="band" slot="visual" />
 </Gist>
@@ -152,7 +153,7 @@ Fig. 2 shows the codec that this post builds. The encoder splits each 20 ms fram
 - A post-filter built from the decoded envelope and pitch attenuates noise between formants and between harmonics.
 </InShort>
 
-**What is new.** Every stage is known and is cited where it appears. Our contribution is the rebuild of all coders in one framework, their measurement at shared bitrates next to AMR, AMR-WB and Opus, and one combination: MDCT coefficients, normalized by the LPC envelope and coded as sparse pulses, with power-law companding in the pulse search.
+**What is new.** Every stage is known and is cited where it appears: the LPC envelope on MDCT coefficients is TCX as in EVS, unit pulses on normalized transform coefficients are the pulse vector quantizers of CELT and EVS, and power-law companding is from AAC. Our contribution is the rebuild of all coders in one framework and their measurement at shared bitrates next to AMR, AMR-WB and Opus. The one combination we did not find in the codecs we checked is pulses on the LPC-normalized MDCT, searched on a companded spectrum that the decoder expands; we claim it only with its measured gain, not as a new principle.
 
 The framework is `codecflow`: a codec is a chain of stages joined with `>>`, and the decoder sees only the quantized parameters, so every bitrate is counted from what was sent. Each listing below is a runnable file that prints its bitrate and PESQ.
 
@@ -177,7 +178,7 @@ $$
 
 <RepoCode path="code/speech-compression/examples/mulaw.py" title="μ-law in codecflow" />
 
-Fig. 3 shows the effect. With 8 uniform bits the error level is constant and exceeds the quiet parts of the speech. With 8 bits of μ-law the error level follows the speech level and stays below it. The PESQ is 4.09 at 64 kbps.
+Fig. 3 shows the effect. With 8 uniform bits the error level is constant and reaches the level of the quietest parts of the speech. With 8 bits of μ-law the error level follows the speech level and stays below it. The PESQ is 4.09 at 64 kbps.
 
 <Figure caption="Fig. 3 — Before and after μ-law, 8 bits each, on one 8 kHz sentence. Curve: F (orange) against no companding (grey). Levels: per 20 ms, of the speech (black), the error of 8 uniform bits (grey) and the error of 8 bits of μ-law (orange).">
   <Panels>
@@ -206,15 +207,15 @@ where $\theta$ is chosen so that the frame meets the bit budget.
 
 <WaveletSplit data={visuals.wavelet} caption="Fig. 4 — Three levels of low-pass (LP) and high-pass (HP) filters, each followed by dropping every second sample (↓2). Top: what each band passes. Below: 20 ms of a vowel and its four bands; each dot is one coefficient that is sent." />
 
-The low bands carry the energy of voiced speech and receive most of the bits. At 24 kbps this gives PESQ 3.28, against 2.86 with equal bits per band (Fig. 5). Below 24 kbps the quality falls quickly, since one step per octave cannot separate a harmonic from the gap next to it.
+The low bands carry the energy of voiced speech and receive most of the bits. At 24 kbps this gives PESQ 3.28, against 2.86 with equal bits per band. Below 24 kbps the quality falls quickly, since one step per octave cannot separate a harmonic from the gap next to it.
 
-<CodecPipeline family="Simple encoding · wavelet bands (WAX)" data={coders.wavelet.pipeline} caption="Fig. 5 — Four octave bands, 24 kbps. Each band plays alone." />
+<CodecPipeline family="Simple encoding · wavelet bands (WAX)" data={coders.wavelet.pipeline} caption="Fig. 5 — Four octave bands at 24 kbps with fixed bits per sample (5, 4, 3, 2), for illustration; the adaptive rule above changes them every frame. Each band plays alone." />
 
 ### Closed-loop delta coding
 
 A delta coder quantizes the difference between adjacent samples. If the decoder sums quantized differences of the input, it also sums their errors (Fig. 6, open loop). In a closed loop the encoder subtracts the decoder's own previous output $\hat x_{n-1}$. Proposition 1, the classical DPCM result[^dpcm], gives the condition under which the error stays bounded.
 
-<DeltaLoop caption="Fig. 6 — A smooth signal coded by its differences with a b-bit quantizer. Open loop: quantize xₙ − xₙ₋₁ and sum; the errors accumulate. Closed loop: quantize the difference from the decoder's last value; the error stays inside ±Δ/2 (grey band)." />
+<DeltaLoop caption="Fig. 6 — A smooth signal coded by its differences with a b-bit quantizer. Open loop: quantize xₙ − xₙ₋₁ and sum; the errors accumulate. Closed loop: quantize the difference from the decoder's last value; the error stays inside ±Δ/2." />
 
 <Where items={{ 'Q': '$b$-bit midrise quantizer: the nearest of the $2^b$ levels $(i + \\frac12)\\Delta$', '\\Delta': 'quantization step', '\\hat x_n': 'decoder output after step $n$', '\\varepsilon_n': 'reconstruction error $x_n - \\hat x_n$' }} />
 
@@ -338,7 +339,7 @@ A split vector quantizer[^splitvq] divides the ten angles into groups of 3, 3 an
 Transform coding quantizes the coefficients of a frame in a cosine basis. A block transform codes each 20 ms frame separately, so the error is discontinuous at every frame edge. Its rectangular window also spreads each harmonic into sidelobes at −13 dB, which fill the gaps between harmonics (Fig. 11). A tapered, overlapping window avoids both, but in general doubles the number of coefficients. The MDCT[^mdct] does not.
 
 <Plot
-  caption="Fig. 11 — Leakage of a pure tone: the spectrum of the frame's window against the distance from the tone in transform bins (25 Hz at 8 kHz). Black: the rectangular 20 ms frame of a block DCT, sidelobes at −13.6, −17.9 and −20.8 dB. Orange: the 40 ms sine window of the MDCT, −31, −40 and −46 dB at the same bins."
+  caption="Fig. 11 — Leakage of a pure tone: the spectrum of the frame's window against the distance from the tone in transform bins (25 Hz at 8 kHz). Black: the rectangular 20 ms frame of a block DCT, sidelobes at −13.5, −17.9 and −20.8 dB. Orange: the 40 ms sine window of the MDCT, −31, −40 and −46 dB at the same bins."
   legend={[{ label: 'rectangular, 20 ms', style: 'solid' }, { label: 'sine window, 40 ms', accent: true }]}
   spec={{
     x: [0, 8], y: [-66, 2], aspect: 2.2, aspectPhone: 1.3,
@@ -403,7 +404,7 @@ This coder sends one energy per band and allocates bits from the energies. At eq
 
 ### MDCT-domain LPC with sparse pulses
 
-The LPC envelope now replaces the band energies, as in transform coded excitation (TCX)[^tcx]. The decoder has the same envelope $E_k$, so the encoder divides by it and codes a flat spectrum $U$:
+The LPC envelope now replaces the band energies, as in transform coded excitation (TCX)[^tcx], which EVS applies to MDCT coefficients[^evs]. The decoder has the same envelope $E_k$, so the encoder divides by it and codes a flat spectrum $U$:
 
 <Where items={{ 'X_k': 'MDCT coefficient $k$ of the frame', 'E_k': 'LPC envelope at coefficient $k$', 'U_k': 'normalized coefficient', 'g': 'one gain per frame, 6 bits' }} />
 
@@ -411,7 +412,7 @@ $$
 U_k = \frac{X_k}{g\,E_k}, \qquad \hat X_k = g\,E_k\,\hat U_k .
 $$
 
-At 12 kbps a frame has about 200 bits for 160 coefficients, too few to quantize each one. For voiced speech $U$ is close to a comb of harmonics, and the cosine transform of a comb is a few pulses, one per pitch period. The coder therefore sends a pulse signal $p$: a pitch train plus $K$ signed pulses with 3-bit amplitudes, a sparse excitation as in ACELP and TCX. The positions are sent as a set, in $\lceil \log_2 \binom{P}{K} \rceil$ bits for $P$ positions. The encoder chooses the pulses by analysis-by-synthesis, as in CELP[^celp]: one at a time, each minimising the error weighted by $E_k^{-1/2}$, with all amplitudes refitted by least squares after every step.
+At 12 kbps a frame has about 200 bits for 160 coefficients, too few to quantize each one. For voiced speech $U$ is close to a comb of harmonics, and the cosine transform of a comb is a few pulses, one per pitch period. The coder therefore sends a pulse signal $p$: a pitch train plus $K$ signed pulses with 3-bit amplitudes, a sparse excitation as in ACELP. Unit pulses on normalized MDCT coefficients are also what CELT[^celt] and the MDCT coder of EVS[^evspvq] send; they normalize by band energies instead of the LPC envelope. The positions are sent as a set, in $\lceil \log_2 \binom{P}{K} \rceil$ bits for $P$ positions. The encoder chooses the pulses by analysis-by-synthesis, as in CELP[^celp]: one at a time, each minimising the error weighted by $E_k^{-1/2}$, with all amplitudes refitted by least squares after every step.
 
 Three details of the search matter in our measurements. First, the search runs on a companded spectrum $\tilde U$, and the decoder expands the pulse spectrum $V = Dp$:
 
@@ -425,15 +426,15 @@ Power-law companding before quantization is known from AAC[^aac], which quantize
 
 <RepoCode path="code/speech-compression/examples/mdct_lpc.py" title="MDCT-domain LPC with sparse pulses, post-filter and mastering" />
 
-The listing prints 11.9 kbps and PESQ 3.72 on one 8 kHz sentence, after post-processing. We also measured ear-weighted quantization of every coefficient, with μ-law levels and bits allocated by the Bark scale and a masking threshold[^painter]: it scores higher in DNSMOS and lower in PESQ, and to our ears it sounds rougher. Fig. 12 plays the stages of the coder with a uniform quantizer in place of the pulses.
+The listing prints 11.9 kbps and PESQ 3.72 on one 8 kHz sentence, after post-processing. We also measured ear-weighted quantization of every coefficient, with μ-law levels and bits allocated by the Bark scale and a masking threshold[^painter]: it scores higher in DNSMOS and lower in PESQ, and to our ears it sounds rougher. Fig. 12 plays the coder stage by stage.
 
-<CodecPipeline family="MDCT-domain LPC" data={coders.dct_lpc.pipeline} caption="Fig. 12 — The LPC envelope applied in the MDCT domain, 16 kbps, uniform quantizer. Bits per coefficient follow the envelope and are not sent." />
+<CodecPipeline family="MDCT-domain LPC · sparse pulses" data={pulsePipe} caption="Fig. 12 — The pulse coder at 12 kbps on one voiced frame. The encoder divides the MDCT by the envelope, compands it and searches pulses on the 160 folded positions; only the envelope, the gain and the pulses are sent. The decoder expands the pulse spectrum, multiplies by the envelope, inverts the MDCT, then applies the post-filter and mastering. PESQ after the post-filter." />
 
 <Audio src={au('board-nb-pulses-12.wav')} label="Sparse pulses, with post-filter and mastering" meta={kb(au('board-nb-pulses-12.wav'), 12)} note={sz(au('board-nb-pulses-12.wav'), 12)} accent />
 
 ### Post-processing
 
-The decoder has the filter $A$ and can estimate the pitch period $T$ from its own output. The adaptive post-filter of Chen and Gersho[^postfilter], used in G.729 and AMR, applies to each frame
+The decoder has the filter $A$ and can estimate the pitch period $T$ from its own output. The adaptive post-filter of Chen and Gersho[^postfilter], as in G.729 (AMR keeps only its first factor), applies to each frame
 
 <Where items={{ 'A(z/\\gamma)': '$A$ with every root scaled by $\\gamma$: a flatter copy of the envelope', 'T': 'pitch period, from the decoded signal', 'c': 'comb gain, 0.5 times the voicing' }} />
 
@@ -445,7 +446,7 @@ The first factor attenuates the valleys between formants, and the comb filter at
 
 <RepoCode path="code/codecflow/codecflow/post.py" region="postfilter" title="The post-filter chain" />
 
-Mastering follows, as for a voice recording: a low cut, a compressor, a light low-pass and a limiter. It lowers PESQ, which penalises any change of timbre, so we report PESQ after the post-filter and DNSMOS after mastering. The clips are the pulse coder at 8 kbps, where the stages are easiest to tell apart.
+Mastering follows, as for a voice recording: a low cut, a compressor, a light low-pass and a limiter. It also smooths the spectrogram, deepens the valleys between harmonics above 2 kHz and shapes the noise above 2.5 kHz in vowels into harmonics, so it is partly an enhancer, not only level control. It lowers PESQ, which penalises any change of timbre, so we report PESQ after the post-filter and DNSMOS after mastering. The clips are the pulse coder at 8 kbps, where the stages are easiest to tell apart.
 
 <Audio src={au('pulses-v2-nb8-raw.wav')} label="No post-processing" meta={kb(au('pulses-v2-nb8-raw.wav'), 8)} note={sz(au('pulses-v2-nb8-raw.wav'), 8)} />
 <Audio src={au('pulses-v2-nb8-post.wav')} label="With post-filter" meta={kb(au('pulses-v2-nb8-post.wav'), 8)} note={sz(au('pulses-v2-nb8-post.wav'), 8)} />
@@ -514,9 +515,9 @@ A classical decoder reproduces what was sent, plus quantization noise. A neural 
 
 Part 2 builds on this intuition. It keeps the bitstream of this post and adds a small causal network at the decoder that predicts the part of the excitation lost in quantization (Fig. 13), trains it, compares it with LPCNet, SoundStream and EnCodec, and runs it in the same browser call.
 
-<CodecScheme neural caption="Fig. 13 — The planned neural decoder: the same bitstream, with a small streaming network in place of the hand-made excitation." />
+<CodecScheme neural caption="Fig. 13 — The planned neural decoder: the same bitstream; a small streaming network adds the part of the excitation lost in quantization before the rebuild, in place of the post-filter." />
 
-**Try it in a call.** Our low-rate coder at 8, 12 and 16 kbps (with post-filter and mastering), WAX and μ-law run in the browser at [solodskikh.dev/call](/call/): the codecflow code ported to C and compiled to WebAssembly; its output matches the PyTorch version to float32 rounding (152 dB SNR), and mastering runs on running levels, so it differs slightly. WebRTC cannot carry a custom codec, so each 20 ms frame goes as a packet over an unreliable data channel; Opus is there for comparison. The encoder takes 1.3 ms per 20 ms frame. Delay is 40 ms for the codec (frame plus MDCT overlap), 20 ms for the post-filter and about 140 ms for mastering, against about 27 ms for Opus. Code: [`code/speech-compression/call`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression/call).
+**Try it in a call.** Our low-rate coder at 8, 12 and 16 kbps (with post-filter and mastering), WAX and μ-law run in the browser at [solodskikh.dev/call](/call/): the codecflow code ported to C and compiled to WebAssembly; its output matches the PyTorch version to 152 dB SNR, and mastering runs on running levels, so it differs slightly. A WebRTC audio track negotiates only built-in codecs, so each 20 ms frame goes as a packet over an unreliable data channel; Opus is there for comparison. The encoder takes 1 to 2 ms per 20 ms frame on a laptop. Delay is 40 ms for the codec (frame plus MDCT overlap), 20 ms for the post-filter and about 140 ms for mastering, against about 27 ms for Opus. Code: [`code/speech-compression/call`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression/call).
 
 Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/speech-compression) and the framework [`code/codecflow`](https://github.com/ArnoldMSU/PersonalBlog/tree/main/code/codecflow).
 
@@ -533,6 +534,9 @@ Code: [`code/speech-compression`](https://github.com/ArnoldMSU/PersonalBlog/tree
 [^lbg]: Y. Linde, A. Buzo, R. M. Gray, [Vector quantizer design](https://doi.org/10.1109/TCOM.1980.1094577), IEEE TCOM 1980.
 [^mdct]: J. Princen, A. Bradley, [Time domain aliasing cancellation](https://doi.org/10.1109/TASSP.1986.1164954), IEEE TASSP 1986.
 [^tcx]: R. Lefebvre et al., Transform coded excitation (TCX), ICASSP 1994.
+[^evs]: 3GPP TS 26.445, [EVS detailed algorithmic description](https://www.etsi.org/deliver/etsi_ts/126400_126499/126445/12.01.00_60/ts_126445v120100p.pdf), 2014: MDCT-based TCX shaped by the LPC envelope.
+[^celt]: J.-M. Valin et al., [High-quality, low-delay music coding in the Opus codec](https://arxiv.org/abs/1602.04845), AES 2013.
+[^evspvq]: J. Svedberg et al., [MDCT audio coding with pulse vector quantizers](https://www.ericsson.com/en/reports-and-papers/research-papers/mdct-audio-coding-with-pulse-vector-quantizers), ICASSP 2015.
 [^bark]: E. Zwicker, E. Terhardt, Analytical expressions for critical-band rate, JASA 1980.
 [^aac]: ISO/IEC 13818-7, MPEG-2 AAC, 1997.
 [^painter]: T. Painter, A. Spanias, [Perceptual coding of digital audio](https://doi.org/10.1109/5.842996), Proc. IEEE 2000.
