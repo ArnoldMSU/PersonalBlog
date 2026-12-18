@@ -13,5 +13,8 @@ code/speech-compression/data/train/
 *.egg-info/
 # copied from code/speech-compression/call/web at build time
 public/call/
+# copied from code/speech-compression/mdctlpc/web at build time
+public/codec/
+code/speech-compression/mdctlpc/build/
 code/speech-compression/call/build/
 __pycache__/

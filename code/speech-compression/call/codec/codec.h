@@ -29,6 +29,7 @@ struct Codec {
     CodecKind kind;
     int rate, bps;               /* sample rate and nominal bitrate */
     int frame, max_bytes, delay; /* samples per frame, bytes per frame, delay */
+    int frame_bits;              /* exact bits of every frame when fixed (pulses), else 0 */
     int (*encode)(Codec *c, const float *pcm, uint8_t *out);
     void (*decode)(Codec *c, const uint8_t *in, int size, float *pcm);
     void (*destroy)(Codec *c);
