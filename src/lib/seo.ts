@@ -108,3 +108,23 @@ export function patentLd(patent: Patent, url: string, image: string) {
     ...(d.topics.length ? { keywords: d.topics.join(', ') } : {}),
   };
 }
+
+/** A live demo page of a write-up (runs in the browser, free, linked to its post and code). */
+export function demoLd(o: { name: string; description: string; path: string; post: string; code: string }) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: o.name,
+    description: o.description,
+    url: abs(o.path),
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Any (runs in a web browser)',
+    browserRequirements: 'Requires WebAssembly and the Web Audio API',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    author: authorRef,
+    isPartOf: { '@id': ids.website },
+    subjectOf: { '@type': 'BlogPosting', url: abs(o.post) },
+    codeRepository: o.code,
+  };
+}

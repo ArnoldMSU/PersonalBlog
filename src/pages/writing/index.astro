@@ -8,7 +8,7 @@ import { getPosts } from '../../lib/content';
 
 const posts = await getPosts();
 ---
-<Base title="Writing" current="writing" description="Notes on research, companies, and making neural networks fast.">
+<Base title="Writing" current="writing" description="Write-ups by Kirill Solodskikh on speech and neural network compression, quantization and fast inference, with code, proofs and live demos.">
   <main class="wrap main">
     <section class="sec">
       <SectionHead as="h1" eyebrow={`${posts.length} ${posts.length === 1 ? 'post' : 'posts'} · Research · Companies · TheStage AI`} title="Writing">

@@ -13,7 +13,7 @@ const [papers, patents] = await Promise.all([getPapers(), getPatents()]);
       <SectionHead as="h1" eyebrow="Peer-reviewed · Patented" title="Papers" muted="& Patents">
         <a class="pill dark" style="font-size:14px" href={site.links.scholar}>Google Scholar ↗</a>
       </SectionHead>
-      <PapersPatents papers={papers} patents={patents} />
+      <PapersPatents papers={papers} patents={patents} level={2} />
     </section>
     <Newsletter />
   </main>

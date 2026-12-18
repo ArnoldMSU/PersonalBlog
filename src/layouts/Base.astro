@@ -20,16 +20,21 @@ interface Props {
   jsonLd?: object | object[];
   /** Article metadata (Open Graph article:* tags). */
   article?: { published: Date; modified?: Date; section?: string; tags?: string[] };
+  /** What the preview image shows, for og:image:alt (defaults to the generic card text). */
+  imageAlt?: string;
 }
 const { title, description = site.description, type = 'website', home, current, progress, noindex, jsonLd, article } = Astro.props;
-const fullTitle = title ? `${title} — ${site.name}` : site.title;
+// Search results show about 60 characters: long titles go without the name suffix, which
+// og:site_name and the structured data still carry. Shares use the bare title.
+const fullTitle = !title ? site.title : `${title} — ${site.name}`.length <= 70 ? `${title} — ${site.name}` : title;
+const shareTitle = title ?? site.title;
 const base = Astro.site ?? site.url;
 const canonical = new URL(Astro.url.pathname, base);
 // Social preview: a geometric card rendered at build time for every page (src/og), unless a page passes its own.
 const image = Astro.props.image ?? `${ogPathFor(Astro.url.pathname)}?v=${await ogVersion(Astro.url.pathname)}`;
 const ogImage = new URL(image, base);
 const isCard = image.startsWith('/og/');
-const imageAlt = `${title ?? site.name}: preview card with a wireframe geometric figure`;
+const imageAlt = Astro.props.imageAlt ?? `${title ?? site.name}: preview card with a wireframe geometric figure`;
 const crumbs = breadcrumbLd(Astro.url.pathname, title);
 const ld = [...(crumbs ? [crumbs] : []), ...(jsonLd ? [jsonLd].flat() : [])];
 const xHandle = site.links.x.match(/x\.com\/(\w+)/)?.[1];
@@ -51,7 +56,7 @@ const xHandle = site.links.x.match(/x\.com\/(\w+)/)?.[1];
     <meta property="og:type" content={type} />
     <meta property="og:site_name" content={site.name} />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:title" content={fullTitle} />
+    <meta property="og:title" content={shareTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
@@ -65,7 +70,7 @@ const xHandle = site.links.x.match(/x\.com\/(\w+)/)?.[1];
       {article.tags?.map((t) => <meta property="article:tag" content={t} />)}
     </>}
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:title" content={shareTitle} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
     <meta name="twitter:image:alt" content={imageAlt} />

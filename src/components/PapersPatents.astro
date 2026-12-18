@@ -4,8 +4,10 @@ import type { Paper, Patent } from '../lib/content';
 import { stats } from '../lib/content';
 import PaperRow from './PaperRow.astro';
 import PatentCard from './PatentCard.astro';
-interface Props { papers: Paper[]; patents: Patent[] }
-const { papers, patents } = Astro.props;
+/** `level`: heading level of "Papers" and "Patents" (2 right under the page's h1, 3 under a section). */
+interface Props { papers: Paper[]; patents: Patent[]; level?: 2 | 3 }
+const { papers, patents, level = 3 } = Astro.props;
+const H = `h${level}` as 'h2' | 'h3';
 const assignees = [...new Set(patents.map((p) => p.data.assignee))].join(', ');
 ---
 <div class="rv stats">
@@ -14,13 +16,13 @@ const assignees = [...new Set(patents.map((p) => p.data.assignee))].join(', ');
   ))}
 </div>
 
-<h3 class="rv h3" id="paper-list">Papers</h3>
+<H class="rv h3" id="paper-list">Papers</H>
 <div class="rows">
   {papers.map((p) => <PaperRow paper={p} />)}
 </div>
 
 <div class="rv sec-head pt" id="patent-list">
-  <h3 class="h3">Patents</h3>
+  <H class="h3">Patents</H>
   <span class="dim note">Quantization, pruning and efficient inference. Assignee: {assignees}.</span>
 </div>
 <div class="rail patents">

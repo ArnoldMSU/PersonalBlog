@@ -8,13 +8,16 @@
 import Base from '../layouts/Base.astro';
 import { site } from '../site.config';
 import BackToPost from '../components/BackToPost.astro';
+import { demoLd } from '../lib/seo';
 
 const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/mdctlpc`;
+const description = 'Record or upload speech and compress it at 8 to 24 kbps with our MDCT-LPC codec, compiled from C to WebAssembly. Runs in your browser; listen and download the file.';
+const ld = demoLd({ name: 'Compress speech in your browser', description, path: '/codec/', post: '/writing/speech-compression/', code });
 ---
 <Base
   title="Compress speech in your browser"
-  description="Code a recording with the MDCT-LPC speech codec of the write-up, compiled from C to WebAssembly, listen to it and download the compressed file."
-  noindex
+  description={description}
+  jsonLd={ld}
 >
   <main class="wrap codec">
     <header class="head">
