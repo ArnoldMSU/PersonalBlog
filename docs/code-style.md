@@ -56,5 +56,5 @@ class MDCTCoder(Stage):
 ## Checks
 
 ```bash
-cd code && ruff format codecflow speech-compression && ruff check --select E501,F .
+cd code && ruff format speech-compression && ruff check --select E501,F .
 ```

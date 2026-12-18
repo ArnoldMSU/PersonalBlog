@@ -11,7 +11,7 @@ left half is the original, the right half the same moments after our 12 kbps cod
 Text is converted to outlines with the site's fonts (src/og/fonts), so the SVG looks the
 same everywhere, also as an <img> and in link previews.
 
-    python make_cover.py ../../src/content/writing/speech-compression/cover.svg
+    python make_cover.py ../../../src/content/writing/speech-compression/cover.svg
 """
 
 import sys
@@ -24,7 +24,7 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 AUDIO = ROOT / "public/audio/speech-compression"
 MONO = TTFont(ROOT / "src/og/fonts/JetBrainsMono-Regular.ttf")
 W, H = 1600, 1000

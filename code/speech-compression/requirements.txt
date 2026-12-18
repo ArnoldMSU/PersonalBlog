@@ -1,0 +1,14 @@
+# Everything the examples and experiments of the speech write-up need.
+# From this folder: pip install -r requirements.txt
+-e ./codecflow[audio]
+torch>=2.2
+torchaudio>=2.2
+numpy>=1.26
+scipy>=1.11
+soundfile>=0.12
+pesq>=0.0.4
+pystoi>=0.4
+PyWavelets>=1.5
+# only for experiments/dnsmos.py and experiments/make_cover.py
+onnxruntime>=1.17
+fonttools>=4.47

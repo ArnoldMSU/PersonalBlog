@@ -1,9 +1,9 @@
 # Write-up template
 
-Every long post on the site uses one layout and one structure. The live example is
-[/writing/write-up-template/](https://solodskikh.dev/writing/write-up-template/) (unlisted: reachable by URL,
-kept out of lists, feeds and search). Start a new post by copying [`post-template.mdx`](post-template.mdx)
-to `src/content/writing/<slug>/index.mdx`.
+Every long post on the site uses one layout and one structure; the published
+[speech write-up](../src/content/writing/speech-compression/index.mdx) is the reference example.
+Start a new post by copying [`post-template.mdx`](post-template.mdx) to
+`src/content/writing/<slug>/index.mdx`.
 
 ## Page layout and style
 

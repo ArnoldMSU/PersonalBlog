@@ -16,7 +16,7 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
-OUT = pathlib.Path(__file__).parent / "data" / "clips"
+OUT = pathlib.Path(__file__).resolve().parents[1] / "data" / "clips"
 ROWS = "https://datasets-server.huggingface.co/rows?dataset={ds}&config={cfg}&split={split}&offset={i}&length=1"
 
 ENGLISH = [  # (name, LibriTTS-R dev-clean row, speaker label)

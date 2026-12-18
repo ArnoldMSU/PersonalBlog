@@ -29,7 +29,7 @@ from codecflow import (
 
 NAMES = ["en-male", "en-female", "en-male-2", "en-female-2"]
 LAR10 = LAR([5, 5, 5, 5, 4, 4, 4, 4, 3, 2])  # 41 bits for 10 reflection coefficients
-BOOKS = pathlib.Path(__file__).parent / "codebooks"
+BOOKS = pathlib.Path(__file__).resolve().parents[1] / "codebooks"
 
 
 def lsf_vq(name: str) -> LSFSplitVQ:

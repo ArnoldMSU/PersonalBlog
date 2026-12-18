@@ -5,14 +5,21 @@ and fast neural networks, with the code behind every figure and number.
 
 ## Write-ups
 
-| Write-up | Code | Start here |
+| Write-up | Code | Try it |
 |---|---|---|
-| **What surface does your optimizer descend?** Every optimizer walks on its own version of the loss surface; for momentum it is a blurred copy. | `code/optimizer-geometry/` | coming soon |
-| **Speech compression: from a vocal tract to a neural codec in the browser.** Classic speech codecs rebuilt one stage at a time in Python, with audio at every step. | `code/speech-compression/` | coming soon |
+| **[Speech compression, part 1: from a vocal tract to a codec in the browser](https://solodskikh.dev/writing/speech-compression/)**. Classic speech codecs rebuilt one stage at a time in PyTorch, with audio at every step, down to a 12 kbps codec that runs in the browser. | [`code/speech-compression/`](code/speech-compression/) | [voice call](https://solodskikh.dev/call/) · [compress your own recording](https://solodskikh.dev/codec/) |
 
-Each write-up has one folder in [`code/`](code/), named like the post. Every folder runs on its own
-(`pip install -r requirements.txt`, then the scripts listed in its README) and the posts embed these
-exact files, so what you read is what runs.
+Each write-up has one folder in [`code/`](code/), named like the post, with a README that maps
+every folder to the part of the post it belongs to. Posts embed these exact files, so what you
+read is what runs.
+
+### Libraries
+
+| Library | Language | What it does |
+|---|---|---|
+| [codecflow](code/speech-compression/codecflow/) | Python (PyTorch) | build speech codecs as readable chains of stages; bitrates counted from what is sent |
+| [mdctlpc](code/speech-compression/mdctlpc/) | C, WebAssembly | the speech post's low-rate codec as a library: `.mlpc` files, command line, browser build |
+| [call](code/speech-compression/call/) | C, JavaScript | peer-to-peer browser voice call with our codecs |
 
 ## Papers and patents
 
@@ -23,7 +30,7 @@ Papers and patent families, each with a short summary and BibTeX:
 ## Repository layout
 
 ```
-code/<post>/          runnable code for each write-up
+code/<post>/          the code of each write-up: libraries, examples, experiments
 src/content/writing/  the write-ups (MDX)
 src/data/             papers.yaml, patents.yaml
 src/                  the site itself (Astro)

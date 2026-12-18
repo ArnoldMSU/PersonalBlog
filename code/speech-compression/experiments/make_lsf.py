@@ -20,7 +20,7 @@ from make_coders import LAR10, NAMES, lsf_vq
 
 from codecflow import DCTLPC, LAR, LogUniform, dsp
 
-HERE = pathlib.Path(__file__).parent
+HERE = pathlib.Path(__file__).resolve().parents[1]
 BOOKS = HERE / "codebooks"
 TRAIN = HERE / "data" / "train" / "train.npz"
 

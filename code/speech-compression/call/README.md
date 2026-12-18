@@ -70,7 +70,7 @@ The page itself is `src/pages/call.astro`; `npm run build` copies `web/` to `/ca
 ## Same numbers as the PyTorch code
 
 ```bash
-python tools/parity.py ..                      # needs codecflow importable
+python tools/parity.py ..                      # imports ../codecflow and ../experiments
 node tools/wasm_check.mjs clip.f32 6 16000 24000  # kind, bps, rate: 1 μ-law, 2 WAX,
                                                   # 3 pulses v1, 4 Opus, 5 bins, 6 pulses
 ```

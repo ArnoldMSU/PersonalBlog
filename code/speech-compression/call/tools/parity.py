@@ -1,9 +1,9 @@
 """Checks the C codecs against the PyTorch reference (codecflow) on the write-up's clips.
 
-    python tools/parity.py ../../speech-compression        # needs build/codec_cli
+    python tools/parity.py ..        # needs build/codec_cli
 
 The argument is the folder of the write-up's code (with codebooks/, filters/ and
-data/clips/), and codecflow must be importable. The 24 kHz coder (pulses2fb) is checked
+data/clips/); codecflow and the experiments are imported from there. The 24 kHz coder (pulses2fb) is checked
 on the dev-clean clips that `make_fullband.py fetch` writes to data/fullband/test/.
 The bins coder fills empty bins with
 noise from a different generator than PyTorch's, so it is compared with the noise off on
@@ -34,7 +34,7 @@ RATE_FB = 24000
 
 def reference(src: pathlib.Path):
     """The write-up's codecs, built exactly as make_board.py builds them."""
-    sys.path.insert(0, str(src))
+    sys.path[:0] = [str(src / "experiments"), str(src / "codecflow")]
     from codecflow import PCM, Frames, MuLaw
     from make_coders import wavelet_codec
     from make_fixed_post import CODERS
