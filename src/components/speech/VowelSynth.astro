@@ -1,0 +1,95 @@
+---
+/** Live vowel synthesizer: pick a vowel, drag the pitch, hear and see source × filter. */
+import { VOWELS } from './formants';
+---
+<figure class="rv vs" data-vowels={JSON.stringify(VOWELS)}>
+  <div class="card dots white">
+    <div class="ctl">
+      <button type="button" class="go" aria-label="Play or stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg></button>
+      <div class="vw" role="group" aria-label="Vowel">
+        {Object.keys(VOWELS).map((v, i) => <button type="button" class:list={['chip', 'mono', { on: i === 0 }]} data-v={v}>/{v}/</button>)}
+      </div>
+      <div class="vw" role="group" aria-label="Source">
+        <button type="button" class="chip mono on" data-src="pulse">voiced</button>
+        <button type="button" class="chip mono" data-src="noise">whisper</button>
+      </div>
+    </div>
+    <label class="mono sl">F₀ <input type="range" min="70" max="320" value="120" step="1" /> <output>120 Hz</output></label>
+    <div class="plot" data-vplot role="img" aria-label="Spectrum of the synthesized vowel"></div>
+  </div>
+  <figcaption class="mono">Try it: the vowel buttons move the formants (the filter), the slider moves the harmonics (the source). Whisper replaces the pulses with noise.</figcaption>
+</figure>
+<script>
+  import { envelopeDb } from './formants';
+  import { el, text, axis, canvas, path, INK, LINE, ACCENT, W_MAIN, W_SOFT, W_ACCENT } from './svg';
+  document.querySelectorAll<HTMLElement>('.vs').forEach((fig) => {
+    const vowels = JSON.parse(fig.dataset.vowels!) as Record<string, number[]>;
+    const host = fig.querySelector<HTMLElement>('[data-vplot]')!;
+    const range = fig.querySelector<HTMLInputElement>('input')!, out = fig.querySelector('output')!;
+    let vowel = 'a', src = 'pulse', f0 = 120;
+    let ac: AudioContext | null = null, nodes: { osc?: OscillatorNode; noise?: AudioBufferSourceNode; filters: BiquadFilterNode[]; gain: GainNode } | null = null;
+    const fmax = 4000;
+    const draw = () => {
+      const w0 = Math.max(240, host.clientWidth), phone = w0 < 520;
+      const { svg, w, h } = canvas(host, phone ? 200 : 240, 'Spectrum of the synthesized vowel');
+      const fm = vowels[vowel], pad = 28;
+      const X = (f: number) => 8 + (f / fmax) * (w - 16);
+      const Y = (db: number) => h - pad - ((-45 + 4 * Math.log1p(Math.exp((db + 45) / 4)) + 45) / 75) * (h - pad - 22);
+      el('line', { x1: 8, x2: w - 8, y1: h - pad, y2: h - pad, stroke: LINE }, svg);
+      axis(svg, X(0), h - 8, '0');
+      axis(svg, X(fmax), h - 8, '4 kHz', { 'text-anchor': 'end' });
+      let top = -1e9;
+      for (let i = 0; i <= 200; i++) top = Math.max(top, envelopeDb((i / 200) * fmax, fm));
+      const env = (f: number) => envelopeDb(f, fm) - top + 28;
+      const fs = Array.from({ length: 301 }, (_, i) => (i / 300) * fmax);
+      if (src === 'pulse') {
+        const g = el('g', { stroke: INK, 'stroke-width': W_MAIN, 'stroke-linecap': 'round' }, svg);
+        for (let f = f0; f < fmax; f += f0) el('line', { x1: X(f), x2: X(f), y1: h - pad, y2: Y(env(f)) }, g);
+      } else {
+        const ns = Array.from({ length: 401 }, (_, i) => i);
+        const n = (i: number) => env((i / 400) * fmax) - 6 + 6 * Math.sin(i * 12.9898) * Math.sin(i * 78.233);
+        el('path', { d: path(ns.map((i) => X((i / 400) * fmax)), ns.map((i) => Y(n(i)))), fill: 'none', stroke: INK, 'stroke-width': W_SOFT }, svg);
+      }
+      el('path', { d: path(fs.map(X), fs.map((f) => Y(env(f)))), fill: 'none', stroke: ACCENT, 'stroke-width': W_ACCENT, 'stroke-linejoin': 'round' }, svg);
+      fm.forEach((F, i) => text(svg, X(F), 13, `F${i + 1}`, { 'text-anchor': 'middle', fill: ACCENT, 'font-size': 12 }));
+    };
+    const build = () => {
+      if (!ac || !nodes) return;
+      nodes.filters.forEach((b, i) => { b.frequency.setTargetAtTime(vowels[vowel][i], ac!.currentTime, 0.03); });
+      nodes.osc?.frequency.setTargetAtTime(f0, ac.currentTime, 0.03);
+    };
+    const start = () => {
+      ac = new AudioContext();
+      const gain = ac.createGain(); gain.gain.value = 0.25; gain.connect(ac.destination);
+      const mix = ac.createGain(); mix.gain.value = 1;
+      const filters = [0, 1, 2].map((i) => { const b = ac!.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = vowels[vowel][i]; b.Q.value = vowels[vowel][i] / [80, 100, 140][i]; const g = ac!.createGain(); g.gain.value = [1, 0.6, 0.3][i] * 3; mix.connect(b); b.connect(g); g.connect(gain); return b; });
+      let osc, noise;
+      if (src === 'pulse') { osc = ac.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = f0; osc.connect(mix); osc.start(); }
+      else { const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; noise = ac.createBufferSource(); noise.buffer = buf; noise.loop = true; noise.connect(mix); noise.start(); }
+      nodes = { osc, noise, filters, gain }; fig.classList.add('on');
+    };
+    const stop = () => { ac?.close(); ac = null; nodes = null; fig.classList.remove('on'); };
+    fig.querySelector('.go')!.addEventListener('click', () => (ac ? stop() : start()));
+    fig.querySelectorAll<HTMLButtonElement>('[data-v]').forEach((b) => b.addEventListener('click', () => { vowel = b.dataset.v!; fig.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x === b)); build(); draw(); }));
+    fig.querySelectorAll<HTMLButtonElement>('[data-src]').forEach((b) => b.addEventListener('click', () => { src = b.dataset.src!; fig.querySelectorAll('[data-src]').forEach((x) => x.classList.toggle('on', x === b)); if (ac) { stop(); start(); } draw(); }));
+    range.addEventListener('input', () => { f0 = +range.value; out.textContent = `${f0} Hz`; build(); draw(); });
+    let lw = -1;
+    new ResizeObserver(() => { if (host.clientWidth !== lw) { lw = host.clientWidth; draw(); } }).observe(host);
+  });
+</script>
+<style>
+  .vs { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .ctl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .go { all: unset; cursor: pointer; width: 44px; height: 44px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  .go svg { width: 22px; height: 22px; fill: #fff; }
+  .i-pause, .vs.on .i-play { display: none; } .vs.on .i-pause { display: inline; }
+  .vw { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { all: unset; cursor: pointer; font-size: 12px; padding: 8px 12px; border-radius: 999px; background: var(--chip); }
+  .chip.on { background: var(--ink); color: #fff; }
+  .sl { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink); }
+  .sl input { flex: 1; accent-color: #1d1d1f; min-width: 0; }
+  .sl output { min-width: 64px; text-align: right; color: var(--ink-2); }
+  .plot { width: 100%; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+</style>

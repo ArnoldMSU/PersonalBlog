@@ -17,7 +17,7 @@ export async function ogVersion(pathname: string): Promise<string> {
 
 export const ogPathFor = (pathname: string) => `/og${pathname === '/' ? '/index' : pathname.replace(/\/$/, '')}.png`;
 
-const visualShape: Record<string, OgShape> = { wind: 'torus', klein: 'klein', hopf: 'hopf', inn: 'inn' };
+const visualShape: Record<string, OgShape> = { wind: 'torus', klein: 'klein', hopf: 'hopf', inn: 'inn', speech: 'speech' };
 
 function paperShape(topics: string[]): OgShape {
   const t = topics.join(' ').toLowerCase();
@@ -29,18 +29,19 @@ function paperShape(topics: string[]): OgShape {
 
 /** The post's cover image, cropped to the card's photo panel (2x), as a JPEG data URI. */
 async function coverPhoto(p: Post): Promise<string | undefined> {
-  // Raster covers carry fsPath. SVG covers do not, so read the cover path from the post's frontmatter.
-  const c = p.data.cover as { fsPath?: string; format?: string } | undefined;
-  let fsPath = c?.fsPath;
-  if (!fsPath && c?.format === 'svg' && p.filePath) {
-    const { readFileSync } = await import('node:fs');
-    const { resolve, dirname } = await import('node:path');
-    const rel = readFileSync(p.filePath, 'utf8').match(/^cover:\s*['"]?([^'"\n]+?)['"]?\s*$/m)?.[1];
-    if (rel) fsPath = resolve(dirname(p.filePath), rel);
+  const cover = p.data.cover as { fsPath?: string; src?: string } | undefined;
+  let fsPath = cover?.fsPath;
+  // SVG covers come without fsPath: find the file next to the post by its hashed name
+  if (!fsPath && cover?.src && p.filePath) {
+    const { dirname, join, basename } = await import('node:path');
+    const { existsSync } = await import('node:fs');
+    const name = basename(cover.src).replace(/\.[\w-]+(\.\w+)$/, '$1');
+    const guess = join(dirname(p.filePath), name);
+    if (existsSync(guess)) fsPath = guess;
   }
   if (!fsPath) return undefined;
   const sharp = (await import('sharp')).default;
-  const jpg = await sharp(fsPath).rotate().resize(1008, 1100, p.data.coverFit === 'contain' ? { fit: 'contain', background: '#ffffff' } : { fit: 'cover', position: 'attention' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
+  const jpg = await sharp(fsPath).rotate().resize(1008, 1100, cover?.src?.endsWith('.svg') ? { fit: 'contain', background: '#ffffff' } : { fit: 'cover', position: 'attention' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
   return `data:image/jpeg;base64,${jpg.toString('base64')}`;
 }
 

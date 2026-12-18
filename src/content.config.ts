@@ -36,7 +36,7 @@ const writing = defineCollection({
       cover: image().optional(),
       coverAlt: z.string().optional(),
       /** A live visual instead of a cover image: inn | hopf | wind | klein */
-      coverVisual: z.enum(['inn', 'hopf', 'wind', 'klein']).optional(),
+      coverVisual: z.enum(['inn', 'hopf', 'wind', 'klein', 'speech']).optional(),
       coverCaption: z.string().optional(),
       /** How the post header shows the cover: crop it to the wide band (cover, default) or show it whole in a shorter box (contain). */
       coverFit: z.enum(['cover', 'contain']).default('cover'),

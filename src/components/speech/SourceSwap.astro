@@ -1,0 +1,98 @@
+---
+/**
+ * Same vocal tract, different source. Pick a source: its spectrogram goes in, the filter
+ * (the same 41 bits per frame for every choice) shapes it, the output comes out.
+ */
+interface Item { id: string; label: string; note: string; src: string; out: string }
+interface Props { data: { orig: string; items: Item[] }; caption?: string }
+const grid = (k: string) => `/data/speech-compression/spec-swap-${k}.json`;
+const { data, caption } = Astro.props;
+const first = data.items[1] ?? data.items[0];
+const play = (src: string, label: string) => (
+  `<button type="button" class="play" data-src="${src}" aria-label="Play: ${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg></button>`
+);
+---
+<figure class="rv sw">
+  <div class="panel dots white ladder" data-swap>
+    <div class="seg tabs" role="tablist" aria-label="Source">
+      {data.items.map((it) => (
+        <button type="button" role="tab" class:list={['tab', { on: it.id === first.id }]} data-id={it.id} aria-selected={it.id === first.id ? 'true' : 'false'}>{it.label}</button>
+      ))}
+    </div>
+
+    {data.items.map((it) => (
+      <div class:list={['flow', { hide: it.id !== first.id }]} data-for={it.id}>
+        <div class="step" data-item>
+          <div class="cap"><span class="sym">e[n]</span><span class="mono lab">source · {it.note}</span><Fragment set:html={play(it.src, `${it.label} source`)} /></div>
+          <div class="spec" data-grid={grid(`${it.id}-src`)} role="img" aria-label={`Spectrogram of the source: ${it.label}`} />
+          <span class="bar"><span class="fill" /></span>
+        </div>
+        <div class="filter"><span class="mono">× vocal tract</span><span class="tf">G / A(z)</span><span class="mono dim">same 41 + 5 bits every 22.5 ms</span></div>
+        <div class="step" data-item>
+          <div class="cap"><span class="sym">x̂[n]</span><span class="mono lab">what you hear</span><Fragment set:html={play(it.out, `${it.label} output`)} /></div>
+          <div class="spec" data-grid={grid(`${it.id}-out`)} role="img" aria-label={`Spectrogram of the output with ${it.label}`} />
+          <span class="bar"><span class="fill" /></span>
+        </div>
+      </div>
+    ))}
+
+    <div class="step ref" data-item>
+      <div class="cap"><span class="sym">x[n]</span><span class="mono lab">original, for reference</span><Fragment set:html={play(data.orig, 'original')} /></div>
+      <div class="spec" data-grid={grid('orig')} role="img" aria-label="Spectrogram of the original sentence" />
+      <span class="bar"><span class="fill" /></span>
+    </div>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { initPlayer } from './player';
+  import { canvas, mount, loadSpec, drawSpec } from './svg';
+  initPlayer();
+  // vector spectrograms, drawn when their box has a width (hidden tabs draw when shown)
+  document.querySelectorAll<HTMLElement>('[data-swap] .spec').forEach((host) => {
+    loadSpec(host.dataset.grid!).then((s) => mount(host, () => {
+      if (!host.clientWidth) return;
+      const { svg, w, h } = canvas(host, host.clientHeight);
+      drawSpec(svg, s, 0, 0, w, h);
+    }));
+  });
+  document.querySelectorAll<HTMLElement>('[data-swap]').forEach((root) => {
+    root.querySelectorAll<HTMLButtonElement>('.tab').forEach((tab) => tab.addEventListener('click', () => {
+      root.querySelectorAll<HTMLButtonElement>('.tab').forEach((t) => { t.classList.toggle('on', t === tab); t.setAttribute('aria-selected', String(t === tab)); });
+      root.querySelectorAll<HTMLElement>('.flow').forEach((f) => f.classList.toggle('hide', f.dataset.for !== tab.dataset.id));
+    }));
+  });
+</script>
+<style>
+  .sw { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .panel { border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .tabs { align-self: flex-start; background: var(--chip); }
+  .tab { all: unset; cursor: pointer; padding: 10px 16px; border-radius: 999px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+  .tab.on { background: #fff; color: var(--ink); }
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .hide { display: none; }
+  .step { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+  .spec { display: block; width: 100%; height: 84px; border-radius: 8px; overflow: hidden; }
+  .cap { display: flex; align-items: center; gap: 10px; }
+  .sym { font-size: 18px; font-weight: 500; }
+  .lab { font-size: 11px; color: var(--ink-2); flex: 1; }
+  .filter { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 20px; border-radius: 999px; background: var(--ink); color: #f5f5f7; }
+  .filter .mono { font-size: 11px; }
+  .filter .tf { font-size: 18px; font-weight: 500; }
+  .filter .dim { color: var(--muted); font-size: 10px; }
+  .ref { opacity: .75; }
+  .step :global(.play) { all: unset; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; flex: none; }
+  .step :global(.play svg) { width: 14px; height: 14px; fill: #fff; }
+  .step :global(.i-pause), .step:global(.on) :global(.i-play) { display: none; }
+  .step:global(.on) :global(.i-pause) { display: inline; }
+  .bar { position: absolute; left: 12px; right: 12px; bottom: 6px; height: 2px; }
+  .fill { display: block; height: 100%; width: 0; background: var(--ink); }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .sw { margin: 40px calc(-1 * var(--pad)); }
+    .panel { border-radius: 0; padding: 20px var(--pad); }
+    figcaption { padding: 0 var(--pad); }
+    .tabs { max-width: 100%; flex-wrap: wrap; white-space: normal; border-radius: 22px; }
+    .spec { height: 64px; }
+  }
+</style>

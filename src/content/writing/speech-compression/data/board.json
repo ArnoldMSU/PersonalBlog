@@ -1,0 +1,175 @@
+[
+ {
+  "slug": "orig",
+  "label": "Original",
+  "note": "16-bit PCM, 16 kHz",
+  "kbps": null,
+  "dnsmos": 3.39,
+  "src": "/audio/speech-compression/board-orig.wav"
+ },
+ {
+  "slug": "mulaw",
+  "label": "μ-law PCM",
+  "note": "waveform, ours",
+  "kbps": 128,
+  "pesq": 3.7,
+  "stoi": 0.997,
+  "dnsmos": 3.38,
+  "ref": false,
+  "src": "/audio/speech-compression/board-mulaw.wav"
+ },
+ {
+  "slug": "g722",
+  "label": "G.722",
+  "note": "ITU-T standard: ADPCM in two bands",
+  "kbps": 64,
+  "pesq": 4.28,
+  "stoi": 0.994,
+  "dnsmos": 3.37,
+  "ref": true,
+  "src": "/audio/speech-compression/board-g722.wav"
+ },
+ {
+  "slug": "wax",
+  "label": "WAX",
+  "note": "wavelet + adaptive bits, ours",
+  "kbps": 48,
+  "pesq": 3.5,
+  "stoi": 0.989,
+  "dnsmos": 3.37,
+  "ref": false,
+  "src": "/audio/speech-compression/board-wax.wav"
+ },
+ {
+  "slug": "mdct",
+  "label": "MDCT transform coder",
+  "note": "transform, ours",
+  "kbps": 32,
+  "pesq": 3.6,
+  "stoi": 0.986,
+  "dnsmos": 3.38,
+  "ref": false,
+  "src": "/audio/speech-compression/board-mdct.wav"
+ },
+ {
+  "slug": "mdctlpc-32",
+  "label": "MDCT-domain LPC",
+  "note": "transform + vocal tract, ours",
+  "kbps": 32,
+  "pesq": 3.76,
+  "stoi": 0.983,
+  "dnsmos": 3.33,
+  "ref": false,
+  "src": "/audio/speech-compression/board-mdctlpc-32.wav"
+ },
+ {
+  "slug": "opus-24",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 24,
+  "pesq": 4.43,
+  "stoi": 0.995,
+  "dnsmos": 3.35,
+  "ref": true,
+  "src": "/audio/speech-compression/board-opus-24.wav"
+ },
+ {
+  "slug": "mdctlpc-24",
+  "label": "MDCT-domain LPC",
+  "note": "transform + vocal tract, ours",
+  "kbps": 24,
+  "pesq": 3.48,
+  "stoi": 0.972,
+  "dnsmos": 3.32,
+  "ref": false,
+  "src": "/audio/speech-compression/board-mdctlpc-24.wav"
+ },
+ {
+  "slug": "opus-16",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 16,
+  "pesq": 4.23,
+  "stoi": 0.988,
+  "dnsmos": 3.37,
+  "ref": true,
+  "src": "/audio/speech-compression/board-opus-16.wav"
+ },
+ {
+  "slug": "amrwb-16",
+  "label": "AMR-WB",
+  "note": "3GPP standard, 15.85 kbps",
+  "kbps": 15.85,
+  "pesq": 3.75,
+  "stoi": 0.926,
+  "dnsmos": 3.32,
+  "ref": true,
+  "src": "/audio/speech-compression/board-amrwb-16.wav"
+ },
+ {
+  "slug": "pulses-16",
+  "label": "MDCT-LPC",
+  "note": "sparse pulses + post-filter + mastering, ours",
+  "kbps": 16,
+  "pesq": 2.91,
+  "stoi": 0.926,
+  "dnsmos": 3.21,
+  "ref": false,
+  "src": "/audio/speech-compression/board-pulses-16.wav"
+ },
+ {
+  "slug": "amrwb-12",
+  "label": "AMR-WB",
+  "note": "3GPP standard, 12.65 kbps",
+  "kbps": 12.65,
+  "pesq": 3.65,
+  "stoi": 0.923,
+  "dnsmos": 3.31,
+  "ref": true,
+  "src": "/audio/speech-compression/board-amrwb-12.wav"
+ },
+ {
+  "slug": "opus-12",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 12,
+  "pesq": 3.92,
+  "stoi": 0.976,
+  "dnsmos": 3.34,
+  "ref": true,
+  "src": "/audio/speech-compression/board-opus-12.wav"
+ },
+ {
+  "slug": "pulses-12",
+  "label": "MDCT-LPC",
+  "note": "sparse pulses + post-filter + mastering, ours",
+  "kbps": 12,
+  "pesq": 2.65,
+  "stoi": 0.911,
+  "dnsmos": 3.19,
+  "ref": false,
+  "src": "/audio/speech-compression/board-pulses-12.wav"
+ },
+ {
+  "slug": "amrwb-8",
+  "label": "AMR-WB",
+  "note": "3GPP standard, 8.85 kbps",
+  "kbps": 8.85,
+  "pesq": 3.19,
+  "stoi": 0.909,
+  "dnsmos": 3.28,
+  "ref": true,
+  "src": "/audio/speech-compression/board-amrwb-8.wav"
+ },
+ {
+  "slug": "pulses-8",
+  "label": "MDCT-LPC",
+  "note": "sparse pulses + post-filter + mastering, ours",
+  "kbps": 8,
+  "pesq": 2.12,
+  "stoi": 0.883,
+  "dnsmos": 2.98,
+  "ref": false,
+  "src": "/audio/speech-compression/board-pulses-8.wav"
+ }
+]

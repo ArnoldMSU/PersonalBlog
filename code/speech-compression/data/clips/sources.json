@@ -1,0 +1,58 @@
+[
+ {
+  "file": "en-male.wav",
+  "lang": "English",
+  "speaker": "male",
+  "text": "The jailer may forget that he is on guard; the prisoner never forgets that he is guarded.",
+  "source": "LibriTTS-R dev-clean 2803_154328_000016_000001",
+  "license": "CC BY 4.0"
+ },
+ {
+  "file": "en-female.wav",
+  "lang": "English",
+  "speaker": "female",
+  "text": "Curiosity, applause, receipts, crowds, the Laughing Man monopolized everything.",
+  "source": "LibriTTS-R dev-clean 5895_34629_000020_000000",
+  "license": "CC BY 4.0"
+ },
+ {
+  "file": "en-male-2.wav",
+  "lang": "English",
+  "speaker": "male",
+  "text": "Oh, you ministers of Christ--wolves in sheep's clothing--you shall be judged for this!\"",
+  "source": "LibriTTS-R dev-clean 3752_4943_000022_000004",
+  "license": "CC BY 4.0"
+ },
+ {
+  "file": "en-female-2.wav",
+  "lang": "English",
+  "speaker": "female",
+  "text": "Warm the butter till it is in a liquid state; well whisk the eggs, and work these up with the pounded lobster-meat.",
+  "source": "LibriTTS-R dev-clean 1919_142785_000085_000002",
+  "license": "CC BY 4.0"
+ },
+ {
+  "file": "de.wav",
+  "lang": "German",
+  "speaker": "10870",
+  "text": null,
+  "source": "Multilingual LibriSpeech german dev, row 32",
+  "license": "CC BY 4.0"
+ },
+ {
+  "file": "es.wav",
+  "lang": "Spanish",
+  "speaker": "10367",
+  "text": null,
+  "source": "Multilingual LibriSpeech spanish dev, row 48",
+  "license": "CC BY 4.0"
+ },
+ {
+  "file": "it.wav",
+  "lang": "Italian",
+  "speaker": "10362",
+  "text": null,
+  "source": "Multilingual LibriSpeech italian dev, row 28",
+  "license": "CC BY 4.0"
+ }
+]

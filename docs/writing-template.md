@@ -90,6 +90,21 @@ on writing. Go through it before sending a draft.
     the next card answers each in one line and says what is new here. Sections then give the details.
 13. **Audio and figures prove the point.** For codecs: a listening board near the top, audio at every stage,
     and only good-sounding examples. A figure shows one idea and is labelled so it reads without the text.
+14. **Margin notes sit beside what they explain.** A note floats from where it is in the source, so put
+    `<Where>` on the line right before its formula (or code block), never after it or after the next
+    paragraph. A reference shows next to its citation: keep each one short (authors, short title, venue,
+    year; under about 90 characters) and cite at most two or three works per paragraph, each where its
+    idea is used, so the notes do not pile up and slide down the page. Check on desktop that every note
+    starts within a line or two of its anchor.
+15. **Every codec (or method) part has one short shape.** Main idea in two or three sentences, an
+    optional small proposition, the real code that builds it with the post's framework (imports,
+    the chain of stages, encode/decode, printed kbps and quality; a runnable file under
+    code/<post>/examples/ shown with <RepoCode>, at most 44 columns so it fits a phone), the intuition as a figure, and an audio (or result) example of it working. Nothing
+    more: no second example, no history beyond one line.
+16. **Side topics: schematic plus a strict statement, proof by citation.** A topic the reader should know
+    but that is not the post's contribution (for example line spectral frequencies) gets one figure, a
+    precise proposition and a citation for the proof. Show, don't argue: where a claim is about what a
+    method does to a signal, a before/after figure replaces the paragraph.
 
 ## Writing rules
 

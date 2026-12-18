@@ -1,0 +1,13 @@
+[project]
+name = "codecflow"
+version = "0.1.0"
+description = "Small framework for composing speech codecs as readable pipelines of stages"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.2"]
+
+[project.optional-dependencies]
+audio = ["soundfile>=0.12"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

@@ -1,0 +1,109 @@
+[
+ {
+  "slug": "orig",
+  "label": "Original",
+  "note": "16-bit PCM, 8 kHz",
+  "kbps": null,
+  "dnsmos": 3.38,
+  "src": "/audio/speech-compression/board-nb-orig.wav"
+ },
+ {
+  "slug": "mulaw",
+  "label": "μ-law PCM",
+  "note": "G.711, ours",
+  "kbps": 64,
+  "pesq": 4.09,
+  "stoi": 0.994,
+  "dnsmos": 3.38,
+  "ref": false,
+  "src": "/audio/speech-compression/board-nb-mulaw.wav"
+ },
+ {
+  "slug": "pulses-16",
+  "label": "MDCT-LPC",
+  "note": "sparse pulses + post-filter + mastering, ours",
+  "kbps": 16,
+  "pesq": 3.75,
+  "stoi": 0.932,
+  "dnsmos": 3.25,
+  "ref": false,
+  "src": "/audio/speech-compression/board-nb-pulses-16.wav"
+ },
+ {
+  "slug": "amr-12",
+  "label": "AMR",
+  "note": "3GPP standard, 12.2 kbps",
+  "kbps": 12.2,
+  "pesq": 4.1,
+  "stoi": 0.924,
+  "dnsmos": 3.32,
+  "ref": true,
+  "src": "/audio/speech-compression/board-nb-amr-12.wav"
+ },
+ {
+  "slug": "opus-12",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 12,
+  "pesq": 4.32,
+  "stoi": 0.983,
+  "dnsmos": 3.34,
+  "ref": true,
+  "src": "/audio/speech-compression/board-nb-opus-12.wav"
+ },
+ {
+  "slug": "pulses-12",
+  "label": "MDCT-LPC",
+  "note": "sparse pulses + post-filter + mastering, ours",
+  "kbps": 12,
+  "pesq": 3.57,
+  "stoi": 0.917,
+  "dnsmos": 3.19,
+  "ref": false,
+  "src": "/audio/speech-compression/board-nb-pulses-12.wav"
+ },
+ {
+  "slug": "opus-8",
+  "label": "Opus",
+  "note": "libopus, VoIP mode",
+  "kbps": 8,
+  "pesq": 3.92,
+  "stoi": 0.963,
+  "dnsmos": 3.24,
+  "ref": true,
+  "src": "/audio/speech-compression/board-nb-opus-8.wav"
+ },
+ {
+  "slug": "amr-8",
+  "label": "AMR",
+  "note": "3GPP standard, 7.95 kbps",
+  "kbps": 7.95,
+  "pesq": 3.83,
+  "stoi": 0.908,
+  "dnsmos": 3.28,
+  "ref": true,
+  "src": "/audio/speech-compression/board-nb-amr-8.wav"
+ },
+ {
+  "slug": "pulses-8",
+  "label": "MDCT-LPC",
+  "note": "sparse pulses + post-filter + mastering, ours",
+  "kbps": 8,
+  "pesq": 3.21,
+  "stoi": 0.89,
+  "dnsmos": 3.09,
+  "ref": false,
+  "src": "/audio/speech-compression/board-nb-pulses-8.wav"
+ },
+ {
+  "slug": "amr-6",
+  "label": "AMR",
+  "note": "3GPP standard, 5.9 kbps",
+  "kbps": 5.9,
+  "pesq": 3.5,
+  "stoi": 0.895,
+  "dnsmos": 3.25,
+  "ref": true,
+  "src": "/audio/speech-compression/board-nb-amr-6.wav"
+ }
+]

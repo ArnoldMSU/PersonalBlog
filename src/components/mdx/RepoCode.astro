@@ -4,13 +4,16 @@
  * The post always shows the same code that lives in the repo.
  *   <RepoCode path="code/why-neural-networks-should-be-continuous/resample.py" />
  *   <RepoCode path="code/…/resample.py" lines="12-30" title="Resampling a layer" />
+ *   <RepoCode path="code/…/stages.py" region="adpcm" />  shows the lines between
+ *     `# region: adpcm` and `# endregion` (markers hidden, common indent removed),
+ *     so the excerpt survives edits and reformatting of the rest of the file.
  */
 import { Code } from 'astro:components';
 import theme from '../../styles/code-theme.json';
 import { site } from '../../site.config';
 
-interface Props { path: string; lines?: string; title?: string; lang?: string }
-const { path, lines, title, lang } = Astro.props;
+interface Props { path: string; lines?: string; region?: string; title?: string; lang?: string }
+const { path, lines, region, title, lang } = Astro.props;
 
 const files = import.meta.glob('/code/**/*.{py,ipynb,js,ts,jsx,tsx,c,cc,cpp,h,hpp,cu,rs,go,java,jl,m,r,R,sh,toml,yaml,yml,json,md,txt,cfg,ini,sql}', {
   query: '?raw', import: 'default', eager: true,
@@ -22,7 +25,16 @@ if (source === undefined) throw new Error(`RepoCode: file not found in repo: ${p
 
 let code = source.replace(/\n$/, '');
 let from = 1, to = 0;
-if (lines) {
+if (region) {
+  const all = code.split('\n');
+  const start = all.findIndex((l) => l.trim() === `# region: ${region}`);
+  const end = all.findIndex((l, i) => i > start && l.trim() === '# endregion');
+  if (start < 0 || end < 0) throw new Error(`RepoCode: region "${region}" not found in ${path}`);
+  const body = all.slice(start + 1, end);
+  const pad = Math.min(...body.filter((l) => l.trim()).map((l) => l.match(/^ */)![0].length));
+  code = body.map((l) => l.slice(pad)).join('\n');
+  from = start + 2; to = end;
+} else if (lines) {
   const [a, b] = lines.split('-').map(Number);
   from = a; to = b || a;
   code = code.split('\n').slice(from - 1, to).join('\n');
@@ -30,12 +42,12 @@ if (lines) {
 const ext = path.split('.').pop()!.toLowerCase();
 const langMap: Record<string, string> = { py: 'python', ts: 'typescript', js: 'javascript', cu: 'cuda', cc: 'cpp', h: 'c', hpp: 'cpp', rs: 'rust', jl: 'julia', sh: 'bash', yml: 'yaml', m: 'matlab', md: 'markdown', txt: 'text', cfg: 'ini' };
 const language = (lang ?? langMap[ext] ?? ext) as any;
-const href = `${site.repo}/blob/${site.repoBranch}/${path.replace(/^\/+/, '')}${lines ? `#L${from}-L${to}` : ''}`;
+const href = `${site.repo}/blob/${site.repoBranch}/${path.replace(/^\/+/, '')}${lines || region ? `#L${from}-L${to}` : ''}`;
 const name = title ?? path.split('/').pop();
 ---
 <div class="rv repo acard">
   <div class="bar">
-    <span class="nm mono">{name}{lines && <span> · lines {from}–{to}</span>}</span>
+    <span class="nm mono">{name}{(lines || region) && <span> · lines {from}–{to}</span>}</span>
     <span class="act">
       <button type="button" class="b" data-copy-code>Copy</button>
       <a class="b" href={href} target="_blank" rel="noopener">GitHub ↗</a>

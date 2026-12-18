@@ -1,0 +1,119 @@
+---
+/**
+ * One codec as a row of stages: what the signal looks like after each step, with a play
+ * button where there is something to hear. Data comes from code/speech-compression/make_assets.py.
+ *   <CodecPipeline family="Waveform coder" data={audio.pipelines.waveform} />
+ */
+interface Plot { kind: 'wave' | 'bars' | 'curve'; v: number[]; steps?: boolean }
+interface StageData { sym: string; label: string; note?: string; plot: Plot; src?: string }
+interface Props { family: string; data: { codec: string; kbps: number; pesq: number; stoi: number; stages: StageData[] }; caption?: string }
+import { rate, kbpsText, sizeText } from '../../lib/bitrate';
+import { path as smooth } from './svg';
+// Bitrate and clip size for the input (uncompressed PCM) and the decoded output.
+const { family, data, caption } = Astro.props;
+const last = data.stages.length - 1;
+const size = (s: StageData, i: number) => {
+  if (!s.src || (i !== 0 && i !== last)) return null;
+  const r = rate(s.src, i === 0 ? null : data.kbps);
+  return [kbpsText(r), `${Math.round(r.kb)} KB`];
+};
+// A note that only repeats the bitrate is dropped: the size line says it.
+const noteOf = (s: StageData) => (s.note && !/^[\d.]+ kbps$/.test(s.note) ? s.note : null);
+const out = rate(data.stages[0].src!, data.kbps);
+const W = 120, H = 44;
+function path(p: Plot) {
+  const n = p.v.length;
+  if (p.kind === 'bars') {
+    const w = W / n;
+    return p.v.map((v, i) => `M${(i * w + w / 2).toFixed(1)} ${H}V${(H - Math.max(0.5, v * (H - 2))).toFixed(1)}`).join('');
+  }
+  // thumbnails: light [1 2 1] smoothing, then every 3rd point, so the curve reads as a
+  // shape at 120 px instead of a 1-px scribble
+  if (p.kind === 'wave' && n > 48) {
+    const v = p.v.map((u, i) => (2 * u + (p.v[i - 1] ?? u) + (p.v[i + 1] ?? u)) / 4).filter((_, i) => i % 3 === 0);
+    p = { ...p, v };
+  }
+  const y = (v: number) => (p.kind === 'wave' ? H / 2 - v * (H / 2 - 2) : H - 1 - v * (H - 4));
+  const m = p.v.length;
+  return smooth(p.v.map((_, i) => (i / (m - 1)) * W), p.v.map(y));
+}
+---
+<figure class="rv cp">
+  <div class="panel dots white ladder">
+    <div class="head">
+      <span class="mono fam">{family}</span>
+      <span class="chips"><span class="chip">{kbpsText(out)}</span><span class="chip">{sizeText(out).split(' · ')[0]}</span><span class="chip">PESQ {data.pesq.toFixed(1)}</span></span>
+    </div>
+    <ol class="stages">
+      {data.stages.map((s, i) => (
+        <li class="st" data-item>
+          {i > 0 && <span class="arr" aria-hidden="true" />}
+          <div class="card">
+            <span class="sym">{s.sym}</span>
+            <span class="mono lab">{s.label}</span>
+            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class:list={['plot', s.plot.kind, i === last && 'out']} aria-hidden="true"><path d={path(s.plot)} /></svg>
+            {noteOf(s) && <span class="mono note">{noteOf(s)}</span>}
+            {size(s, i) && <span class="mono size">{size(s, i)!.map((t) => <span>{t}</span>)}</span>}
+            {s.src && (
+              <div class="prow">
+                <button type="button" class="play" data-src={s.src} aria-label={`Play: ${s.label}`}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z" /><g class="i-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1" /><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" /></g></svg>
+                </button>
+                <span class="bar"><span class="fill" /></span>
+              </div>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { initPlayer } from './player';
+  initPlayer();
+</script>
+<style>
+  .cp { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .panel { border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .fam { font-size: 12px; text-transform: uppercase; color: var(--ink-2); }
+  .chips { display: flex; gap: 6px; }
+  .chips .chip { background: #fff; }
+  .stages { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; }
+  .st { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: stretch; margin: 0 !important; }
+  .arr { flex: 0 0 14px; align-self: center; height: 1px; background: var(--ink); position: relative; margin: 0 2px; }
+  .arr::after { content: ''; position: absolute; right: -1px; top: -3px; border: 3.5px solid transparent; border-left: 5px solid var(--ink); border-right: 0; }
+  .card { flex: 1; min-width: 0; background: #fff; border-radius: 16px; padding: 12px 10px 12px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 0 0 1px var(--line); }
+  .sym { font-size: 18px; font-weight: 500; line-height: 1.15; color: var(--ink); white-space: nowrap; }
+  .lab { font-size: 11px; color: var(--ink); line-height: 1.3; }
+  .note { font-size: 10px; color: var(--ink-2); line-height: 1.35; }
+  .size { font-size: 10px; color: var(--ink); line-height: 1.35; display: flex; flex-direction: column; }
+  .plot { width: 100%; height: 40px; margin: 4px 0; overflow: visible; }
+  .plot path { fill: none; stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  .plot.bars path { stroke-width: 2; stroke-linecap: butt; }
+  .plot.out path { stroke: var(--accent); stroke-width: 2; }
+  .prow { margin-top: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .play { all: unset; cursor: pointer; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+  .play svg { width: 15px; height: 15px; fill: #fff; }
+  .i-pause, .st:global(.on) .i-play { display: none; }
+  .st:global(.on) .i-pause { display: inline; }
+  .bar { flex: 1 1 auto; min-width: 0; max-width: 60px; height: 2px; background: var(--line); opacity: 0; overflow: hidden; }
+  .st:global(.on) .bar { opacity: 1; }
+  .fill { display: block; height: 100%; width: 0; background: var(--ink); }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .cp { margin: 40px calc(-1 * var(--pad)); }
+    .panel { border-radius: 0; padding: 20px var(--pad); }
+    figcaption { padding: 0 var(--pad); }
+    .stages { flex-direction: column; }
+    .st { flex-direction: column; }
+    .arr { flex: 0 0 16px; width: 1px; height: 16px; align-self: flex-start; margin: 0 0 0 28px; }
+    .arr::after { right: auto; top: auto; left: -3px; bottom: -1px; border: 3.5px solid transparent; border-top: 5px solid var(--ink); border-bottom: 0; }
+    .card { display: grid; grid-template-columns: 1fr 120px 32px; grid-template-areas: 'sym plot play' 'lab plot play' 'note plot play' 'size plot play'; column-gap: 12px; row-gap: 2px; align-items: center; padding: 12px 14px; }
+    .sym { grid-area: sym; } .lab { grid-area: lab; } .note { grid-area: note; } .size { grid-area: size; }
+    .plot { grid-area: plot; margin: 0; }
+    .prow { grid-area: play; margin: 0; align-self: center; flex-direction: column; gap: 4px; }
+    .bar { flex: none; width: 32px; }
+  }
+</style>

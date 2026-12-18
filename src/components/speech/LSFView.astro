@@ -1,0 +1,149 @@
+---
+/**
+ * How the LPC envelope is sent. Top: one frame's envelope 1/|A| (ink) and the envelope after
+ * quantization (orange, dashed), in dB over 0–4 kHz; under it the line spectral frequencies
+ * (ink ticks) and their quantized values (orange dots), grouped into the sub-vectors of the
+ * split vector quantizer with the bits of each. Bottom: the codebook of the first sub-vector
+ * (grey dots, a slice through its third coordinate), the frame's sub-vector (ring) and the
+ * entry it is sent as (orange). Chips switch the quantizer.
+ * Data: lsf.json → view (make_lsf.py).
+ */
+interface Props { data: unknown; caption?: string }
+const { data, caption } = Astro.props;
+---
+<figure class="rv lv" data-lsfview={JSON.stringify(data)}>
+  <div class="card panel dots white">
+    <div class="grp" role="group" aria-label="Quantizer">
+      <span class="mono k">quantizer</span>
+      {(data as any).modes.map((m: any, i: number) => (
+        <button type="button" class={`chip${i === 0 ? ' on' : ''}`} data-mode={i}>{m.name}</button>
+      ))}
+    </div>
+    <div class="plot" data-lenv role="img" aria-label="LPC envelope, its line spectral frequencies and the quantized envelope"></div>
+    <ul class="legend mono" aria-hidden="true">
+      <li><i class="ln solid"></i>envelope 1/|A|</li>
+      <li><i class="ln dashed"></i>after quantization</li>
+    </ul>
+    <div class="nums">
+      <div><span class="mono k">bits per frame</span><span class="v" data-bv>–</span></div>
+      <div><span class="mono k">spectral distortion, this frame</span><span class="v" data-sv>–</span></div>
+      <div><span class="mono k">mean over the test clips</span><span class="v" data-mv>–</span></div>
+    </div>
+    <div class="plot" data-lbook role="img" aria-label="Codebook of the first sub-vector and the nearest entry"></div>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<script>
+  import { el, text, axis, canvas, path, mount, INK, INK2, LINE, SOFT, ACCENT } from './svg';
+
+  interface Mode { name: string; bits: number; envq: number[]; lsfq: number[]; sd: number; mean: number; vq: boolean }
+  interface View {
+    f: number[]; env: number[]; lsf: number[]; split: number[]; bits: number[]; modes: Mode[];
+    book: { x: number[]; y: number[] }; target: number[]; pick: number[]; slice: number;
+  }
+
+  function envelope(host: HTMLElement, v: View, m: Mode) {
+    const phone = host.clientWidth < 520;
+    const H = phone ? 264 : 270;
+    const { svg, w } = canvas(host, H, 'Envelope and line spectral frequencies');
+    const pad = 8, top = 8, bot = H - 96;
+    const lo = Math.min(...v.env, ...m.envq) - 4, hi = Math.max(...v.env, ...m.envq) + 4;
+    const X = (f: number) => pad + (f / 4000) * (w - 2 * pad);
+    const Y = (d: number) => bot - ((d - lo) / (hi - lo)) * (bot - top);
+    el('path', { d: path(v.f.map(X), v.env.map(Y)), fill: 'none', stroke: INK, 'stroke-width': 2 }, svg);
+    el('path', { d: path(v.f.map(X), m.envq.map(Y)), fill: 'none', stroke: ACCENT, 'stroke-width': 2.5, 'stroke-dasharray': '6 5' }, svg);
+    el('line', { x1: pad, x2: w - pad, y1: bot + 6, y2: bot + 6, stroke: LINE, 'stroke-width': 1 }, svg);
+    // LSFs: ticks (input) and dots (quantized), on their own row under the plot
+    const row = bot + 30;
+    v.lsf.forEach((f, i) => {
+      el('line', { x1: X(f), x2: X(f), y1: row - 9, y2: row + 9, stroke: INK, 'stroke-width': 1.5 }, svg);
+      el('circle', { cx: X(m.lsfq[i]), cy: row, r: 3.5, fill: ACCENT, stroke: '#fff', 'stroke-width': 1.5 }, svg);
+    });
+    // sub-vectors: a bracket under each group, with its bits (VQ only)
+    if (m.vq) {
+      let s = 0;
+      v.split.forEach((n, j) => {
+        const a = X(v.lsf[s]) - 4, b = X(v.lsf[s + n - 1]) + 4, y = row + 16;
+        el('path', { d: `M${a} ${y}v5H${b}v-5`, fill: 'none', stroke: INK2, 'stroke-width': 1.2 }, svg);
+        // stagger the labels when brackets are narrow (phones)
+        const lift = b - a < 64 && j % 2 ? 14 : 0;
+        text(svg, (a + b) / 2, y + 19 + lift, `${v.bits[j]} bits`, { 'text-anchor': 'middle' });
+        s += n;
+      });
+    } else {
+      text(svg, w / 2, row + 32, 'scalar: each coefficient on its own', { 'text-anchor': 'middle' });
+    }
+    axis(svg, pad, H - 4, '0');
+    axis(svg, w - pad, H - 4, '4 kHz', { 'text-anchor': 'end' });
+    text(svg, w - pad, top + 12, 'ticks: LSFs · dots: sent', { 'text-anchor': 'end' });
+  }
+
+  function book(host: HTMLElement, v: View) {
+    const H = 220;
+    const { svg, w } = canvas(host, H, 'Codebook of the first sub-vector');
+    const phone = w < 520;
+    const pad = 8, top = phone ? 44 : 26, bot = H - 26;
+    const xs = v.book.x, ys = v.book.y;
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const side = Math.min(w - 2 * pad, (bot - top) * 1.6);
+    const left = pad + (w - 2 * pad - side) / 2;
+    const X = (f: number) => left + ((f - x0) / (x1 - x0)) * side;
+    const Y = (f: number) => bot - ((f - y0) / (y1 - y0)) * (bot - top);
+    xs.forEach((x, i) => el('circle', { cx: X(x), cy: Y(ys[i]), r: 1.6, fill: SOFT }, svg));
+    el('line', { x1: X(v.target[0]), y1: Y(v.target[1]), x2: X(v.pick[0]), y2: Y(v.pick[1]), stroke: INK2, 'stroke-width': 1, 'stroke-dasharray': '3 3' }, svg);
+    el('circle', { cx: X(v.target[0]), cy: Y(v.target[1]), r: 6, fill: 'none', stroke: INK, 'stroke-width': 2 }, svg);
+    el('circle', { cx: X(v.pick[0]), cy: Y(v.pick[1]), r: 4.5, fill: ACCENT, stroke: '#fff', 'stroke-width': 2 }, svg);
+    text(svg, pad, 14, 'codebook 1: ω₁ across, ω₂ up', { fill: INK });
+    axis(svg, left, H - 6, `${Math.round(x0)} Hz`);
+    axis(svg, left + side, H - 6, `${Math.round(x1)} Hz`, { 'text-anchor': 'end' });
+    if (phone) text(svg, pad, 30, 'ring: this frame · dot: entry sent');
+    else text(svg, w - pad, 14, 'ring: this frame · dot: entry sent', { 'text-anchor': 'end' });
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-lsfview]').forEach((fig) => {
+    const v: View = JSON.parse(fig.dataset.lsfview!);
+    const env = fig.querySelector<HTMLElement>('[data-lenv]')!;
+    const bk = fig.querySelector<HTMLElement>('[data-lbook]')!;
+    let mode = 0;
+    const draw = () => {
+      const m = v.modes[mode];
+      envelope(env, v, m);
+      fig.querySelector('[data-bv]')!.textContent = `${m.bits}`;
+      fig.querySelector('[data-sv]')!.textContent = `${m.sd.toFixed(2)} dB`;
+      fig.querySelector('[data-mv]')!.textContent = `${m.mean.toFixed(2)} dB`;
+      bk.style.display = m.vq ? '' : 'none';
+      if (m.vq) book(bk, v);
+    };
+    fig.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      mode = Number(b.dataset.mode);
+      fig.querySelectorAll('[data-mode]').forEach((c) => c.classList.toggle('on', c === b));
+      draw();
+    }));
+    mount(env, draw);
+  });
+</script>
+<style>
+  .lv { margin: 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .grp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .k { font-size: 12px; color: var(--ink-2); }
+  .chip { all: unset; cursor: pointer; font: 400 13px var(--mono); padding: 8px 14px; border-radius: 999px; background: var(--chip); }
+  .chip.on { background: var(--ink); color: #fff; }
+  .plot { width: 100%; }
+  .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .lv .legend li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font: 400 12px var(--mono); color: var(--ink-2); }
+  .lv .legend li::before { content: none; }
+  .ln { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ink); }
+  .ln.dashed { border-top: 2.5px dashed var(--accent); }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .nums div { display: flex; flex-direction: column; gap: 4px; }
+  .v { font: 400 20px var(--mono); color: var(--ink); }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 600px) {
+    .card { padding: 16px; }
+    .chip { padding: 7px 11px; font-size: 12px; }
+    .nums { grid-template-columns: 1fr; }
+    .nums div { flex-direction: row; justify-content: space-between; align-items: baseline; }
+    .v { font-size: 16px; }
+  }
+</style>

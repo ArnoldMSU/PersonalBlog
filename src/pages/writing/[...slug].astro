@@ -137,12 +137,12 @@ const fmtDay = (dt: Date) => dt.toLocaleDateString('en-US', { month: 'short', da
 
   // Desktop margin notes are placed by script, each beside the thing it explains:
   //   numbered note → the line with its number;
-  //   <Where> → the nearest display formula within three blocks (the next one wins a tie),
+  //   <Where> → the nearest display formula or code block within three blocks (the next one wins a tie),
   //             otherwise the block after it;
   //   <Aside>, margin figure → the block after it.
   // A note that would overlap the one above is pushed down just enough; nothing else moves.
   const prose = document.querySelector<HTMLElement>('.prose');
-  const MATH = '.katex-display, .formula, .math-display';
+  const MATH = '.katex-display, .formula, .math-display, pre';
   const isNote = (e: Element | null) => !!e && (e.classList.contains('mn') || e.classList.contains('sn'));
   const block = (e: Element | null, dir: 'previousElementSibling' | 'nextElementSibling') => {
     let x = e?.[dir] ?? null;

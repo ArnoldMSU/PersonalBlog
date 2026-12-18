@@ -1,0 +1,72 @@
+---
+/** Source × filter = speech, drawn in the frequency domain for the vowel /a/ at F0 = 120 Hz.
+ *  Each panel is SVG drawn at its real size, so labels stay 11 px on every screen. */
+const panels = [
+  { t: 'Source: glottal pulses', s: 'harmonics at k·F₀', kind: 'src' },
+  { t: 'Filter: vocal tract 1/A(z)', s: 'formant peaks F₁ F₂ F₃', kind: 'flt' },
+  { t: 'Speech: source × filter', s: 'harmonics sample the envelope', kind: 'out' },
+];
+---
+<figure class="rv sf">
+  <div class="trio">
+    {panels.map((p, i) => (
+      <>
+        <div class="card dots white">
+          <p class="mono h">{p.t}</p>
+          <div class="plot" data-sfk={p.kind} role="img" aria-label={p.t} />
+          <p class="mono s">{p.s}</p>
+        </div>
+        {i < 2 && <span class="op" aria-hidden="true">{i === 0 ? '×' : '='}</span>}
+      </>
+    ))}
+  </div>
+  <figcaption class="mono">The source–filter model of a vowel. The source decides the pitch, the filter decides which vowel you hear.</figcaption>
+</figure>
+<script>
+  import { envelopeDb, VOWELS } from './formants';
+  import { el, axis, canvas, path, mount, INK, LINE, SOFT, ACCENT, W_MAIN, W_SOFT, W_ACCENT } from './svg';
+  const F0 = 120, fmax = 4000, fm = VOWELS.a;
+  document.querySelectorAll<HTMLElement>('[data-sfk]').forEach((host) => mount(host, () => {
+    const { svg, w, h } = canvas(host, 150);
+    const l = 6, r = 6, t = 8, b = 24, iw = w - l - r, ih = h - t - b;
+    const X = (f: number) => l + (f / fmax) * iw;
+    // soft floor: the curve eases onto the axis instead of a corner
+    const floor = (db: number, lo: number) => lo + 4 * Math.log1p(Math.exp((db - lo) / 4));
+    const Y = (db: number, lo = -40, hi = 30) => t + ih - ((Math.min(floor(db, lo), hi) - lo) / (hi - lo)) * ih;
+    const harm = Array.from({ length: Math.floor(fmax / F0) }, (_, k) => (k + 1) * F0);
+    const fs = Array.from({ length: 400 }, (_, i) => (i / 399) * fmax);
+    const env = (f: number) => envelopeDb(f, fm, 16000, false) - 25;
+    el('line', { x1: l, x2: w - r, y1: t + ih, y2: t + ih, stroke: LINE }, svg);
+    const kind = host.dataset.sfk;
+    const stems = (top: (f: number) => number) => {
+      const g = el('g', { stroke: INK, 'stroke-width': W_MAIN, 'stroke-linecap': 'round' }, svg);
+      harm.forEach((f) => el('line', { x1: X(f), x2: X(f), y1: t + ih, y2: Y(top(f)) }, g));
+    };
+    const curve = (ghost: boolean) => el('path', {
+      d: path(fs.map(X), fs.map((f) => Y(env(f)))), fill: 'none', stroke: ghost ? SOFT : ACCENT, 'stroke-width': ghost ? W_SOFT : W_ACCENT,
+      'stroke-dasharray': ghost ? '3 4' : '', 'stroke-linejoin': 'round',
+    }, svg);
+    if (kind === 'src') stems((f) => 20 - 6 * Math.log2(f / F0));
+    if (kind === 'flt') curve(false);
+    if (kind === 'out') { curve(true); stems(env); }
+    axis(svg, X(0), h - 6, '0');
+    axis(svg, X(fmax), h - 6, '4 kHz', { 'text-anchor': 'end' });
+  }));
+</script>
+<style>
+  .sf { margin: 48px 0; display: flex; flex-direction: column; gap: 12px; }
+  .trio { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 8px; }
+  .trio > .card { min-width: 0; }
+  .trio > .op { align-self: center; }
+  .card { border-radius: 20px; padding: 12px 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+  .h { margin: 0 6px; font-size: 11px; color: var(--ink); }
+  .s { margin: 0 6px; font-size: 10px; color: var(--ink-2); }
+  .plot { width: 100%; margin: 6px 0; }
+  .op { font: 500 28px var(--sans); color: var(--ink); text-align: center; }
+  figcaption { font-size: 12px; color: var(--ink-2); }
+  @media (max-width: 900px) {
+    .trio { grid-template-columns: 1fr; }
+    .op { line-height: 1; }
+    .h { font-size: 13px; } .s { font-size: 12px; }
+  }
+</style>

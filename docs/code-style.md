@@ -6,6 +6,9 @@ The rules for code in this repo (`code/`, `src/`). They follow the Qlip.Swift co
 ## Layout
 
 - **90 characters per line**, checked by ruff (`code/pyproject.toml`, rule E501).
+- **Code shown in a post** (a `<RepoCode>` range) keeps every line within **46 characters**,
+  so it fits a 390 px phone without scrolling or wrapping. Break long calls one argument
+  per line and put comments on their own line rather than after the code.
 - **Section separators**: a 90-character comment line, the title, another separator, and
   the code right under it with no blank line. Use them to split a module into areas
   (helpers, one family of stages, …) and a long class into Constructor / Public Methods /
