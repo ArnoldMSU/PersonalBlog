@@ -1,0 +1,3 @@
+torch>=2.4
+matplotlib>=3.8  # contour tracing and the cover only
+numpy>=2.0  # used by matplotlib

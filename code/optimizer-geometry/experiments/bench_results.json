@@ -1,0 +1,614 @@
+{
+ "note": "Test scores at the value picked on validation (seed 0), seeds 1-3. Accuracy in %, chargpt: validation loss in nats/char. Run with modal_app.py on L40S, main grid cost $7.39; the weight-decay check on ResNet-18 about $2.55 more.",
+ "results": {
+  "mnist": {
+   "sgdm": {
+    "value": 0.05,
+    "test": [
+     0.9821,
+     0.9817,
+     0.9827
+    ],
+    "mean": 98.22,
+    "std": 0.05
+   },
+   "sam": {
+    "value": 0.05,
+    "test": [
+     0.981,
+     0.9816,
+     0.9817
+    ],
+    "mean": 98.14,
+    "std": 0.04
+   },
+   "adamw": {
+    "value": 0.003,
+    "test": [
+     0.9825,
+     0.9826,
+     0.9837
+    ],
+    "mean": 98.29,
+    "std": 0.07
+   },
+   "blur": {
+    "value": 1,
+    "test": [
+     0.9839,
+     0.9823,
+     0.9832
+    ],
+    "mean": 98.31,
+    "std": 0.08
+   }
+  },
+  "fmnist": {
+   "sgdm": {
+    "value": 0.1,
+    "test": [
+     0.924,
+     0.9279,
+     0.9284
+    ],
+    "mean": 92.68,
+    "std": 0.24
+   },
+   "sam": {
+    "value": 0.1,
+    "test": [
+     0.9271,
+     0.9272,
+     0.9283
+    ],
+    "mean": 92.75,
+    "std": 0.07
+   },
+   "adamw": {
+    "value": 0.003,
+    "test": [
+     0.9266,
+     0.9294,
+     0.9293
+    ],
+    "mean": 92.84,
+    "std": 0.16
+   },
+   "blur": {
+    "value": 1,
+    "test": [
+     0.9333,
+     0.9299,
+     0.9284
+    ],
+    "mean": 93.05,
+    "std": 0.25
+   }
+  },
+  "cifar_resnet": {
+   "sgdm": {
+    "value": 0.1,
+    "test": [
+     0.9399,
+     0.9375,
+     0.9391
+    ],
+    "mean": 93.88,
+    "std": 0.12
+   },
+   "sam": {
+    "value": 0.2,
+    "test": [
+     0.9443,
+     0.9421,
+     0.9395
+    ],
+    "mean": 94.2,
+    "std": 0.24
+   },
+   "adamw": {
+    "value": 0.01,
+    "test": [
+     0.9335,
+     0.9395,
+     0.9384
+    ],
+    "mean": 93.71,
+    "std": 0.32
+   },
+   "blur": {
+    "value": 4,
+    "test": [
+     0.9445,
+     0.9449,
+     0.9422
+    ],
+    "mean": 94.39,
+    "std": 0.15
+   }
+  },
+  "cifar_vit": {
+   "sgdm": {
+    "value": 0.025,
+    "test": [
+     0.7829,
+     0.7849,
+     0.7811
+    ],
+    "mean": 78.3,
+    "std": 0.19
+   },
+   "sam": {
+    "value": 0.025,
+    "test": [
+     0.7331,
+     0.7231,
+     0.7296
+    ],
+    "mean": 72.86,
+    "std": 0.51
+   },
+   "adamw": {
+    "value": 0.0003,
+    "test": [
+     0.7973,
+     0.7887,
+     0.7925
+    ],
+    "mean": 79.28,
+    "std": 0.43
+   },
+   "blur": {
+    "value": 1,
+    "test": [
+     0.776,
+     0.7819,
+     0.7687
+    ],
+    "mean": 77.55,
+    "std": 0.66
+   }
+  },
+  "chargpt": {
+   "sgdm": {
+    "value": 0.1,
+    "test": [
+     1.6383,
+     1.6346,
+     1.6548
+    ],
+    "mean": 1.643,
+    "std": 0.011
+   },
+   "sam": {
+    "value": 0.1,
+    "test": [
+     1.6578,
+     1.667,
+     1.6715
+    ],
+    "mean": 1.665,
+    "std": 0.007
+   },
+   "adamw": {
+    "value": 0.0003,
+    "test": [
+     1.5377,
+     1.5354,
+     1.5267
+    ],
+    "mean": 1.533,
+    "std": 0.006
+   },
+   "blur": {
+    "value": 2,
+    "test": [
+     1.56,
+     1.562,
+     1.5493
+    ],
+    "mean": 1.557,
+    "std": 0.007
+   }
+  }
+ },
+ "wd_ablation": {
+  "task": "cifar_resnet",
+  "note": "Weight decay (L2 term in the gradient) tuned on the held-out split at the method's chosen step size; test = 3 seeds, mean and sample std. Missing values were not run on test because validation was worse.",
+  "grid": [
+   0,
+   0.0001,
+   0.0005,
+   0.001,
+   0.002
+  ],
+  "val_seed0": {
+   "sgdm": [
+    90.22,
+    90.62,
+    93.48,
+    93.72,
+    94.42
+   ],
+   "sam": [
+    85.64,
+    90.8,
+    93.28,
+    93.98,
+    93.58
+   ],
+   "blur": [
+    92.32,
+    93.22,
+    94.6,
+    93.52,
+    null
+   ]
+  },
+  "test": {
+   "sgdm": {
+    "0": [
+     91.76,
+     0.11
+    ],
+    "0.0005": [
+     93.88,
+     0.12
+    ],
+    "0.001": [
+     94.41,
+     0.08
+    ],
+    "0.002": [
+     94.44,
+     0.19
+    ]
+   },
+   "sam": {
+    "0.0005": [
+     94.2,
+     0.24
+    ],
+    "0.001": [
+     94.18,
+     0.52
+    ]
+   },
+   "blur": {
+    "0": [
+     92.35,
+     0.24
+    ],
+    "0.0005": [
+     94.39,
+     0.15
+    ]
+   }
+  },
+  "picked": {
+   "sgdm": 0.002,
+   "sam": 0.001,
+   "blur": 0.0005
+  }
+ },
+ "transformers": {
+  "note": "Every method with a 5% linear warmup; 4 values tuned on held-out data (seed 0), one extra value past an edge when the best sat on it; test = 3 seeds, sample std. cosine: cosine decay; hold: peak for half the run, then a cosine tail. blur_adam: Adam's preconditioned momentum, normalized per tensor to length ell*(1-beta)*||W_b|| (BlockBlur in bench.py). ViT: accuracy %, chargpt: loss nats/char. About $9 on Modal.",
+  "cifar_vit": {
+   "adamw": {
+    "value": 0.001,
+    "test": [
+     81.92,
+     81.57,
+     81.57
+    ],
+    "mean": 81.69,
+    "std": 0.2
+   },
+   "adamw_hold": {
+    "value": 0.001,
+    "test": [
+     82.9,
+     81.96,
+     82.84
+    ],
+    "mean": 82.57,
+    "std": 0.53
+   },
+   "blur": {
+    "value": 1,
+    "test": [
+     78.82,
+     78.71,
+     79.13
+    ],
+    "mean": 78.89,
+    "std": 0.22
+   },
+   "blur_adam": {
+    "value": 0.1,
+    "test": [
+     82.27,
+     81.95,
+     82.28
+    ],
+    "mean": 82.17,
+    "std": 0.19
+   },
+   "blur_adam_hold": {
+    "value": 0.1,
+    "test": [
+     83.23,
+     83.18,
+     82.9
+    ],
+    "mean": 83.1,
+    "std": 0.18
+   },
+   "blur_block": {
+    "value": 0.03,
+    "test": [
+     33.4,
+     34.03,
+     32.84
+    ],
+    "mean": 33.42,
+    "std": 0.6
+   },
+   "adamw_sq": {
+    "value": 0.001,
+    "test": [
+     81.16,
+     81.54,
+     81.14
+    ],
+    "mean": 81.28,
+    "std": 0.23
+   },
+   "blur_adam_sq": {
+    "value": 0.1,
+    "test": [
+     81.21,
+     81.55,
+     81.67
+    ],
+    "mean": 81.48,
+    "std": 0.24
+   }
+  },
+  "chargpt": {
+   "adamw": {
+    "value": 0.0003,
+    "test": [
+     1.534,
+     1.537,
+     1.534
+    ],
+    "mean": 1.535,
+    "std": 0.002
+   },
+   "adamw_hold": {
+    "value": 0.0003,
+    "test": [
+     1.541,
+     1.544,
+     1.536
+    ],
+    "mean": 1.54,
+    "std": 0.004
+   },
+   "blur": {
+    "value": 2,
+    "test": [
+     1.559,
+     1.55,
+     1.543
+    ],
+    "mean": 1.551,
+    "std": 0.008
+   },
+   "blur_adam": {
+    "value": 0.01,
+    "test": [
+     1.584,
+     1.578,
+     1.588
+    ],
+    "mean": 1.583,
+    "std": 0.005
+   },
+   "blur_adam_hold": {
+    "value": 0.01,
+    "test": [
+     1.54,
+     1.54,
+     1.547
+    ],
+    "mean": 1.542,
+    "std": 0.004
+   },
+   "blur_block": {
+    "value": 0.3,
+    "test": [
+     2.64,
+     2.675,
+     2.647
+    ],
+    "mean": 2.654,
+    "std": 0.019
+   },
+   "adamw_sq": {
+    "value": 0.0003,
+    "test": [
+     1.572,
+     1.576,
+     1.572
+    ],
+    "mean": 1.573,
+    "std": 0.002
+   },
+   "blur_adam_sq": {
+    "value": 0.03,
+    "test": [
+     1.628,
+     1.607,
+     1.582
+    ],
+    "mean": 1.606,
+    "std": 0.023
+   }
+  }
+ },
+ "blur_tensor_cnn": {
+  "note": "blur_adam_hold (per-tensor blur in Adam's direction, peak held for half the run then cosine, 5% warmup) on the MLP and CNN tasks; 4 values on held-out data (+0.3 past the edge on ResNet-18), 3 test seeds, sample std. About $1.20 on Modal.",
+  "val_seed0": {
+   "mnist": {
+    "0.003": 92.33,
+    "0.01": 96.62,
+    "0.03": 98.18,
+    "0.1": 97.85
+   },
+   "fmnist": {
+    "0.003": 87.18,
+    "0.01": 90.92,
+    "0.03": 93.03,
+    "0.1": 92.53
+   },
+   "cifar_resnet": {
+    "0.003": 84.68,
+    "0.01": 91.02,
+    "0.03": 93.34,
+    "0.1": 93.88,
+    "0.3": 85.26
+   }
+  },
+  "mnist": {
+   "value": 0.03,
+   "test": [
+    98.08,
+    98.26,
+    98.25
+   ],
+   "mean": 98.2,
+   "std": 0.1
+  },
+  "fmnist": {
+   "value": 0.03,
+   "test": [
+    93.06,
+    92.93,
+    92.86
+   ],
+   "mean": 92.95,
+   "std": 0.1
+  },
+  "cifar_resnet": {
+   "value": 0.1,
+   "test": [
+    94.31,
+    94.27,
+    94.23
+   ],
+   "mean": 94.27,
+   "std": 0.04
+  }
+ },
+ "hold_cnn": {
+  "note": "Baselines with the blur's schedule on the MLP and CNN tasks: 5% warmup, peak held for half the run, then cosine; 4 values on held-out data (+0.4 past the edge for ResNet-18 SGDM), 3 test seeds, sample std. About $2.20 on Modal.",
+  "mnist": {
+   "sgdm_hold": {
+    "value": 0.05,
+    "test": [
+     98.24,
+     98.24,
+     98.39
+    ],
+    "mean": 98.29,
+    "std": 0.09
+   },
+   "sam_hold": {
+    "value": 0.05,
+    "test": [
+     98.42,
+     98.31,
+     98.34
+    ],
+    "mean": 98.36,
+    "std": 0.06
+   },
+   "adamw_hold": {
+    "value": 0.003,
+    "test": [
+     98.34,
+     98.34,
+     98.56
+    ],
+    "mean": 98.41,
+    "std": 0.13
+   }
+  },
+  "fmnist": {
+   "sgdm_hold": {
+    "value": 0.05,
+    "test": [
+     92.56,
+     93.01,
+     93.01
+    ],
+    "mean": 92.86,
+    "std": 0.26
+   },
+   "sam_hold": {
+    "value": 0.05,
+    "test": [
+     93.13,
+     92.91,
+     93.04
+    ],
+    "mean": 93.03,
+    "std": 0.11
+   },
+   "adamw_hold": {
+    "value": 0.003,
+    "test": [
+     92.95,
+     92.88,
+     92.55
+    ],
+    "mean": 92.79,
+    "std": 0.21
+   }
+  },
+  "cifar_resnet": {
+   "sgdm_hold": {
+    "value": 0.2,
+    "test": [
+     94.15,
+     94.29,
+     94.42
+    ],
+    "mean": 94.29,
+    "std": 0.14
+   },
+   "sam_hold": {
+    "value": 0.2,
+    "test": [
+     94.82,
+     94.85,
+     94.56
+    ],
+    "mean": 94.74,
+    "std": 0.16
+   },
+   "adamw_hold": {
+    "value": 0.01,
+    "test": [
+     94.09,
+     94.13,
+     94.09
+    ],
+    "mean": 94.1,
+    "std": 0.02
+   }
+  }
+ }
+}
