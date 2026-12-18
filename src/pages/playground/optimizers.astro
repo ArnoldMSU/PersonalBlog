@@ -70,9 +70,10 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
         cosine to zero.
       </p>
       <p>
-        <b>The smoothed loss</b> is L averaged with the radial kernel k<sub>ℓ</sub> of the write-up at the
-        current ℓ₀. Its narrow local minima are gone; only basins wider than ℓ remain. Heavy ball descends
-        it with ℓ ≈ step length/(1−β).
+        <b>The smoothed loss</b> is L averaged with the radial kernel k<sub>ℓ</sub> of the write-up. Its
+        narrow local minima are gone; only basins wider than ℓ remain. During a run it follows the
+        schedule: ℓ shrinks from ℓ₀ to 0, the surface sharpens back into L, and the orange path follows
+        its minimum. Heavy ball descends a smoothed loss too, with ℓ ≈ step length/(1−β).
       </p>
       <p class="dim">
         Read the write-up: <a href="/writing/optimizer-geometry/">What surface does your optimizer descend?</a>
@@ -183,7 +184,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
   let start: V = [...losses.wide.start] as V;
   let paths: Record<string, V[]> = {};
   let anim = 0;
-  let smoothGrid: Float64Array | null = null;
+  let smoothGrid: { z: Float64Array; n: number; x0: number; h: number; ell: number } | null = null;
   const params = (): P => ({
     eta: 10 ** Number($<HTMLInputElement>('eta').value),
     beta: Number($<HTMLInputElement>('beta').value),
@@ -214,9 +215,12 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
     const [a, b] = losses[lossKey].ext;
     return [((x - a) / (b - a)) * W, H - ((y - a) / (b - a)) * H];
   };
-  const contours = (z: Float64Array, n: number, levels: number[], stroke: string, width: number) => {
+  // z is an n×n grid whose node (i, j) sits at (x0 + i h, x0 + j h); by default it spans the map
+  const contours = (z: Float64Array, n: number, levels: number[], stroke: string, width: number, x0?: number, hh?: number) => {
     ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.beginPath();
-    const sx = W / (n - 1), sy = H / (n - 1);
+    const [ea, eb] = losses[lossKey].ext;
+    const o = x0 ?? ea, h = hh ?? (eb - ea) / (n - 1);
+    const sx = (W * h) / (eb - ea), sy = (H * h) / (eb - ea), ox = ((o - ea) / (eb - ea)) * W, oy = ((o - ea) / (eb - ea)) * H;
     for (const lv of levels) {
       for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
         const v = [z[j * n + i], z[j * n + i + 1], z[(j + 1) * n + i + 1], z[(j + 1) * n + i]];
@@ -224,7 +228,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
         const edge = (p: number, q: number, x0: number, y0: number, x1: number, y1: number) => {
           if ((v[p] < lv) !== (v[q] < lv)) {
             const t = (lv - v[p]) / (v[q] - v[p]);
-            pts.push([(i + x0 + t * (x1 - x0)) * sx, H - (j + y0 + t * (y1 - y0)) * sy]);
+            pts.push([ox + (i + x0 + t * (x1 - x0)) * sx, H - oy - (j + y0 + t * (y1 - y0)) * sy]);
           }
         };
         edge(0, 1, 0, 0, 1, 0); edge(1, 2, 1, 0, 1, 1); edge(3, 2, 0, 1, 1, 1); edge(0, 3, 0, 0, 0, 1);
@@ -244,7 +248,7 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
   const bg = document.createElement('canvas');
   let bgKey = '';
   const background = () => {
-    const key = `${lossKey}|${W}|${dpr}|${smoothGrid ? params().ell : '-'}`;
+    const key = `${lossKey}|${W}|${dpr}|${smoothGrid ? 's' : '-'}`;
     if (key === bgKey) return;
     bgKey = key; bg.width = canvas.width; bg.height = canvas.height;
     const main = ctx;
@@ -252,13 +256,17 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
     contours(baseGrid, N, levelsOf(baseGrid, 26), smoothGrid ? '#e8e8ed' : '#d2d2d7', 1);
-    if (smoothGrid) contours(smoothGrid, SN, levelsOf(smoothGrid, 18), 'rgba(29,29,31,.5)', 1.25);
     ctx = main;
   };
   const draw = (upto = Infinity) => {
     background();
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(bg, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (smoothGrid) {
+      contours(smoothGrid.z, smoothGrid.n, levelsOf(smoothGrid.z, 18), 'rgba(29,29,31,.5)', 1.25, smoothGrid.x0, smoothGrid.h);
+      ctx.font = '500 13px ui-monospace, SFMono-Regular, Menlo, monospace'; ctx.fillStyle = '#1d1d1f';
+      ctx.fillText(`smoothing ℓ = ${smoothGrid.ell.toFixed(2)}`, 12, 22);
+    }
     // global minimum
     const L = losses[lossKey], [mx, my] = toPx(...L.min);
     ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1.25; ctx.beginPath();
@@ -292,7 +300,6 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
   // ------------------------------------------------------------------------------------------
   // FFT convolution: the loss is sampled once on a padded grid, so the cost no longer grows
   // with the kernel width (direct summation took seconds for large ℓ).
-  const SN = 128;
   const fft = (re: Float64Array, im: Float64Array, inv: boolean) => {
     const n = re.length;
     for (let i = 1, j = 0; i < n; i++) {
@@ -324,35 +331,37 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
       }
     }
   };
-  const smooth = () => {
-    const L = losses[lossKey], [a, b] = L.ext, ell = params().ell, h = (b - a) / (SN - 1);
-    const R = Math.min(Math.ceil((4 * ell) / h), SN);
-    let n = 1; while (n < SN + 2 * R) n <<= 1;
-    // loss on the padded grid, index (j, i) is the point a + (i - R) h
-    const fr = new Float64Array(n * n), fi = new Float64Array(n * n);
-    for (let j = 0; j < SN + 2 * R; j++) for (let i = 0; i < SN + 2 * R; i++)
-      fr[j * n + i] = L.f(a + (i - R) * h, a + (j - R) * h);
-    // 2D kernel e^{-r/ℓ}/(2π ℓ r), integrated over each cell by sub-sampling (r = 0 is integrable)
-    const kr = new Float64Array(n * n), ki = new Float64Array(n * n);
-    let total = 0;
-    for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
-      let w = 0;
-      for (const sj of [-0.25, 0.25]) for (const si of [-0.25, 0.25]) {
-        const r = Math.hypot((di + si) * h, (dj + sj) * h);
-        w += Math.exp(-r / ell) / r;
-      }
-      kr[((dj + n) % n) * n + ((di + n) % n)] = w; total += w;
+  // The loss is sampled once on a periodic grid padded by 4ℓ₀ and transformed. The kernel's
+  // Fourier transform is 1/√(1 + ℓ²|ω|²), so any ℓ ≤ ℓ₀ costs one inverse FFT: cheap enough to
+  // follow the shrinking ℓ of a run frame by frame.
+  const NF = 256;
+  let spec: { re: Float64Array; im: Float64Array; x0: number; h: number; w2: Float64Array; i0: number; m: number; key: string } | null = null;
+  const spectrum = () => {
+    const L = losses[lossKey], [a, b] = L.ext, ell0 = params().ell, key = `${lossKey}|${ell0}`;
+    if (spec && spec.key === key) return spec;
+    const pad = 4 * ell0, h = (b - a + 2 * pad) / NF, x0 = a - pad;
+    const re = new Float64Array(NF * NF), im = new Float64Array(NF * NF);
+    for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) re[j * NF + i] = L.f(x0 + i * h, x0 + j * h);
+    fft2(re, im, NF, false);
+    const w2 = new Float64Array(NF * NF);
+    for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) {
+      const fi = i < NF / 2 ? i : i - NF, fj = j < NF / 2 ? j : j - NF;
+      w2[j * NF + i] = ((2 * Math.PI) / (NF * h)) ** 2 * (fi * fi + fj * fj);
     }
-    fft2(fr, fi, n, false); fft2(kr, ki, n, false);
-    for (let q = 0; q < n * n; q++) {
-      const xr = fr[q] * kr[q] - fi[q] * ki[q]; fi[q] = fr[q] * ki[q] + fi[q] * kr[q]; fr[q] = xr;
-    }
-    fft2(fr, fi, n, true);
-    // circular convolution; outputs R..R+SN-1 only read samples inside the padded grid
-    const out = new Float64Array(SN * SN), scale = 1 / (total * n * n);
-    for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) out[j * SN + i] = fr[(j + R) * n + i + R] * scale;
-    smoothGrid = out;
+    // visible block: grid nodes inside [a, b]
+    const i0 = Math.ceil((a - x0) / h), m = Math.floor((b - x0) / h) - i0 + 1;
+    spec = { re, im, x0, h, w2, i0, m, key };
+    return spec;
   };
+  const smoothAt = (ell: number) => {
+    const S = spectrum(), re = new Float64Array(NF * NF), im = new Float64Array(NF * NF);
+    for (let q = 0; q < NF * NF; q++) { const k = 1 / Math.sqrt(1 + ell * ell * S.w2[q]); re[q] = S.re[q] * k; im[q] = S.im[q] * k; }
+    fft2(re, im, NF, true);
+    const z = new Float64Array(S.m * S.m), sc = 1 / (NF * NF);
+    for (let j = 0; j < S.m; j++) for (let i = 0; i < S.m; i++) z[j * S.m + i] = re[(j + S.i0) * NF + i + S.i0] * sc;
+    smoothGrid = { z, n: S.m, x0: S.x0 + S.i0 * S.h, h: S.h, ell };
+  };
+  const smooth = () => smoothAt(params().ell);
 
   // ------------------------------------------------------------------------------------------
   // Runs
@@ -385,6 +394,11 @@ const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
     const t0 = performance.now(), DURATION = 5000;
     const tick = () => {
       const n = Math.max(1, Math.ceil((total * (performance.now() - t0)) / DURATION));
+      // the smoothing schedule's ℓ at this step: ℓ₀ times the cosine factor
+      if (smoothGrid) {
+        const ell = params().ell * cosine(Math.min(n, total) / total);
+        if (Math.abs(ell - smoothGrid.ell) > 0.01) smoothAt(ell);
+      }
       draw(n); if (n < total) anim = requestAnimationFrame(tick); else legend();
     };
     legend(); $('legend').querySelectorAll('.res').forEach((e) => (e.textContent = ''));
