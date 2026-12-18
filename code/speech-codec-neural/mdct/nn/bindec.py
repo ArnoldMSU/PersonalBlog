@@ -56,7 +56,7 @@ class BinConvDecoder(nn.Module):
     where V is (blocks, B, T, N) for deep supervision; init_state / step for streaming."""
 
     def __init__(self, n=320, ch=64, inner=128, blocks=5, decays=12, mastering=True,
-                 postnet=True, noise=False):
+                 postnet=True, noise=False, noise_synth=False):
         super().__init__()
         self.n, self.K, self.D, self.noise = n, blocks, decays, noise
         c_in = 5 + decays + int(noise)             # V_p, logE, DSP est., kbps, prev X, EMA (+ z)
@@ -76,6 +76,15 @@ class BinConvDecoder(nn.Module):
             self.master.eq = nn.Linear(ch, self.master.eq.out_features)
             nn.init.zeros_(self.master.eq.weight); nn.init.zeros_(self.master.eq.bias)
         self.post = PostNet() if postnet else None
+        self.noise_synth = noise_synth
+        if noise_synth:   # explicit noise in the synthesis: V + sigma * z, sigma >= 0 per bin
+            self.noise_head = nn.Conv1d(ch, 4, 3, padding=1)   # frame-dependent part (voicing)
+            nn.init.zeros_(self.noise_head.weight); nn.init.zeros_(self.noise_head.bias)
+            # starting level per bin: 0.002 at DC rising to 0.03 at Nyquist. The flat
+            # excitation's RMS is ~0.11, so that is -35 dB at the bottom, -11 dB at the top:
+            # a little noise, more at high frequencies; training then sets it per frame
+            s0 = 0.002 * (0.03 / 0.002) ** torch.linspace(0, 1, n)
+            self.noise_bias = nn.Parameter(torch.log(torch.expm1(s0)))
         win, C = mdct_mats(n)
         self.register_buffer("win", win); self.register_buffer("C", C)
         self.register_buffer("B", C * win)
@@ -106,7 +115,11 @@ class BinConvDecoder(nn.Module):
             V = V + _d2l(syn(h))[:, 0]
             Vs.append(V)
             h = sh(torch.cat([h, _l2d(_c(V)[:, None])], 1))
-        X = g * E * V
+        if self.noise_synth:
+            sigma = F.softplus(_d2l(self.noise_head(h))[:, 0] + self.noise_bias)
+            X = g * E * (V + sigma * torch.randn_like(V))
+        else:
+            X = g * E * V
         if self.master is not None:
             X = self.master.spectral(X, h.mean(-1))
         return torch.stack(Vs), X
@@ -122,6 +135,7 @@ class BinConvDecoder(nn.Module):
         """Load a checkpoint made without the noise channel: the new input channel starts
         with zero weights (the network ignores it until training gives it a use)."""
         own = self.state_dict()
+        sd = {**{k: v for k, v in own.items() if k.startswith("noise_")}, **sd}   # new head
         c_new, c_old = self.c_in, self.c_in - 1
         old_idx = torch.tensor([b * c_new + c for b in range(4) for c in range(c_old)])
         for k, v in sd.items():
