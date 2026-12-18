@@ -1,0 +1,65 @@
+---
+/**
+ * Materials that come with a write-up: code, live demos, data, papers. Shown as the last row of the
+ * <Overview> card (pass `materials` there), or on its own as a card.
+ *
+ *   materials={[
+ *     { kind: 'demo', label: 'Call demo', href: '/call/', note: 'talk through each codec live' },
+ *     { kind: 'code', label: 'codecflow', href: 'code/speech-compression/' },
+ *   ]}
+ *
+ * kind: demo (orange, listed first), code, data, paper, video. A `code/…` href points into this
+ * blog's repository; other hrefs are used as they are. External links open in a new tab.
+ */
+import { site } from '../../site.config';
+export type Material = { kind: 'demo' | 'code' | 'data' | 'paper' | 'video'; label: string; href: string; note?: string };
+interface Props { items: Material[]; card?: boolean }
+const { items, card = true } = Astro.props;
+const order = { demo: 0, code: 1, data: 2, paper: 3, video: 4 } as const;
+const name = { demo: 'Live demo', code: 'Code', data: 'Data', paper: 'Paper', video: 'Video' } as const;
+const list = [...items].sort((a, b) => order[a.kind] - order[b.kind]).map((m) => {
+  const href = m.href.startsWith('code/') ? `${site.repo}/tree/main/${m.href}` : m.href;
+  return { ...m, href, ext: /^https?:/.test(href) };
+});
+const icon = {
+  demo: '<path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>',
+  code: '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5"/>',
+  data: '<ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
+  paper: '<path d="M7 3.5h7l4 4v13H7z M14 3.5v4h4"/>',
+  video: '<rect x="3.5" y="6" width="12" height="12" rx="2"/><path d="m15.5 10.5 5-3v9l-5-3"/>',
+};
+---
+<div class:list={['mats', { 'acard rv solo': card }]}>
+  {card && <span class="eyebrow">Materials</span>}
+  <ul>
+    {list.map((m) => (
+      <li>
+        <a class:list={['mat', m.kind]} href={m.href} target={m.ext ? '_blank' : undefined} rel={m.ext ? 'noopener' : undefined}>
+          <span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={icon[m.kind]} /></span>
+          <span class="tx">
+            <span class="k mono">{name[m.kind]}</span>
+            <span class="l">{m.label}{m.ext && <span class="arr" aria-hidden="true"> ↗</span>}</span>
+            {m.note && <span class="nt">{m.note}</span>}
+          </span>
+        </a>
+      </li>
+    ))}
+  </ul>
+</div>
+<style>
+  .mats ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  .mats li { margin: 0 !important; padding: 0 !important; }
+  .mats li::before { display: none; }
+  .mat { display: flex; gap: 12px; align-items: flex-start; height: 100%; box-sizing: border-box; padding: 14px 16px; border-radius: 16px; background: #f5f5f7; color: var(--ink); text-decoration: none !important; transition: background .2s, transform .3s var(--ease); }
+  .mat:hover { background: #ececf0; transform: translateY(-1px); }
+  .ic { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: var(--ink); }
+  .demo .ic { background: var(--accent); color: #fff; }
+  .tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .k { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+  .demo .k { color: var(--accent); }
+  .l { font-size: 15px; line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
+  .arr { color: var(--muted); }
+  .nt { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+  .solo { padding: 28px 32px; display: flex; flex-direction: column; gap: 16px; }
+  @media (max-width: 600px) { .solo { padding: 22px 20px; } .mats ul { grid-template-columns: 1fr; } }
+</style>
