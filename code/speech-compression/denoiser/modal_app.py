@@ -9,6 +9,8 @@ codec: LibriTTS-R FLACs are already in /vol/raw/libritts_r), our files under /vo
 """
 from pathlib import Path
 
+import sys
+
 import modal
 
 HERE = Path(__file__).parent
@@ -137,7 +139,11 @@ def go(steps: int = 60000, hours: float = 5.5):
     print("pipeline call:", pipeline.spawn(steps, hours).object_id)
 
 
-@app.function(volumes={V: vol}, cpu=1, memory=4096, min_containers=1, max_containers=1,
+# Keep TensorBoard warm only in the deployed app; `modal run` must not start a copy per training.
+_DEPLOY = "deploy" in sys.argv
+
+
+@app.function(volumes={V: vol}, cpu=1, memory=4096, min_containers=int(_DEPLOY), max_containers=1,
               timeout=24 * 3600)
 @modal.concurrent(max_inputs=100)
 @modal.web_server(6006, startup_timeout=180)
