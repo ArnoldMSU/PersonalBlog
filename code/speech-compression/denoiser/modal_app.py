@@ -82,6 +82,13 @@ def gan(size: str = "M", steps: int = 20000, hours: float = 3.0):
     print(train.spawn(f"{size}-gan", args, hours).object_id)
 
 
+@app.local_entrypoint()
+def prep_some(sources: str = "ears,demand,wham"):
+    """modal run --detach modal_app.py::prep_some --sources ears,wham"""
+    for s in sources.split(","):
+        print(s, prep.spawn(s).object_id)
+
+
 @app.function(volumes={V: vol}, cpu=0.25, memory=1024, timeout=24 * 3600)
 def pipeline(steps: int = 60000, hours: float = 5.5):
     """Runs in the cloud (survives the laptop sleeping): every prep in parallel, then sizes M

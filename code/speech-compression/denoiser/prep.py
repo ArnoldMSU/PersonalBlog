@@ -49,7 +49,9 @@ class ShardWriter:
 
     def flush(self):
         if self.buf:
-            np.save(self.out / f"shard_{self.i:03d}.npy", np.concatenate(self.buf))
+            tmp = self.out / f".shard_{self.i:03d}.tmp.npy"            # training may list the folder
+            np.save(tmp, np.concatenate(self.buf))                        # meanwhile: rename when whole
+            tmp.replace(self.out / f"shard_{self.i:03d}.npy")
             print(self.out, f"shard {self.i}: {self.n / SR / 3600:.2f} h", flush=True)
             self.i, self.buf, self.n = self.i + 1, [], 0
 
@@ -68,7 +70,8 @@ def hf_parquet(repo, prefix):
         p = hf_hub_download(repo, f, repo_type="dataset")
         t = pq.read_table(p, columns=["audio"])
         for a in t.column("audio").to_pylist():
-            x, sr = sf.read(io.BytesIO(a["bytes"]), always_2d=False)
+            raw = a if isinstance(a, (bytes, bytearray)) else a["bytes"]   # philgzl/* store raw bytes
+            x, sr = sf.read(io.BytesIO(raw), always_2d=False)
             yield x, sr
         Path(p).unlink(missing_ok=True)
         print(repo, f, "done", flush=True)
@@ -130,8 +133,8 @@ def main():
     elif s == "musan":
         from huggingface_hub import snapshot_download
         root = Path(snapshot_download("FluidInference/musan", repo_type="dataset",
-                                      allow_patterns=["noise/**/*.wav", "music/**/*.wav"]))
-        for kind in ("noise", "music"):
+                                      allow_patterns=["noise/**/*.wav"]))
+        for kind in ("noise",):                 # the HF mirror has no music audio
             w = ShardWriter(out / "noise" / f"musan_{kind}")
             for f in sorted((root / kind).rglob("*.wav")):
                 x, sr = sf.read(f)
