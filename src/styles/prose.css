@@ -131,3 +131,6 @@
 
 /* Jumps from the contents bar land below the sticky header and bar. */
 @media (max-width: 1319px) { .prose :is(h2, h3) { scroll-margin-top: 160px; } }
+
+/* A wide table scrolls sideways inside the column instead of widening the page (phones). */
+@media (max-width: 760px) { .prose > table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; } }

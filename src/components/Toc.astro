@@ -89,6 +89,23 @@ for (const h of headings) {
     };
     window.addEventListener('scroll', run, { passive: true });
     run();
+    // Bottom pill: hidden until the reader scrolls into the post and again at its end.
+    const pill = document.querySelector<HTMLDetailsElement>('details.toc-m');
+    if (pill) {
+      const body = document.querySelector('.prose');
+      const end = document.querySelector('.after') ?? document.querySelector('footer');
+      const show = () => {
+        const started = body ? body.getBoundingClientRect().top < 0 : scrollY > 400;
+        const done = end ? end.getBoundingClientRect().top < window.innerHeight : false;
+        const away = !started || done;
+        pill.classList.toggle('away', away);
+        if (away) pill.open = false;
+      };
+      addEventListener('scroll', show, { passive: true });
+      show();
+      // A tap outside closes the open list.
+      document.addEventListener('click', (e) => { if (pill.open && !pill.contains(e.target as Node)) pill.open = false; });
+    }
     // Phone: close the list after a jump.
     document.querySelectorAll<HTMLDetailsElement>('details.toc-m').forEach((d) =>
       d.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) d.open = false; }));
@@ -123,25 +140,23 @@ for (const h of headings) {
   .toc .subs a.here { color: var(--ink); }
 
   .toc-m { display: none; }
-  /* The left column only fits from 1320 px (contents 200 + text 760 + notes 220); below that the bar is used. */
+  /* The left column only fits from 1320 px (contents 200 + text 760 + notes 220). Below that, contents
+     are a small opaque pill at the bottom of the screen (thumb reach, never stacked under the header),
+     showing the current section; tapping it opens the list as a sheet above it. */
   @media (max-width: 1319px) {
     .toc { display: none; }
-    /* Sticks under the floating header while reading, showing the current section. */
-    .toc-m { display: block; position: sticky; top: 88px; z-index: 5; margin: 0 calc(-1 * var(--pad)) 40px; padding: 0 var(--pad); background: rgba(245, 245, 247, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line, #e5e5ea); }
-    .toc-m[open] { max-height: calc(100vh - 108px); overflow-y: auto; }
-    .toc-m summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 0; }
+    .toc-m { display: flex; flex-direction: column-reverse; position: fixed; z-index: 40; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(560px, calc(100% - 32px)); transform: translate(-50%, 0); background: #fff; border-radius: 24px; box-shadow: 0 8px 32px rgba(0, 0, 0, .14), 0 0 0 1px rgba(0, 0, 0, .04); transition: transform .35s var(--ease, ease), opacity .35s; }
+    .toc-m.away { transform: translate(-50%, calc(100% + 40px)); opacity: 0; pointer-events: none; }
+    .toc-m summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 20px; min-height: 24px; }
     .toc-m summary::-webkit-details-marker { display: none; }
-    .toc-m .cur { font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-    .toc-m .cur::after { content: '  +'; }
-    .toc-m[open] .cur::after { content: '  −'; }
-    .toc-m > .secs { padding-bottom: 12px; }
-    .toc-m a { display: block; padding: 10px 0; font-size: 16px; color: var(--ink); }
-    .toc-m a.active { font-weight: 500; }
+    .toc-m .cur { font: 500 14px var(--sans); color: var(--ink); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .toc-m .cur::after { content: '  ↑'; color: var(--muted); }
+    .toc-m[open] .cur::after { content: '  ↓'; }
+    .toc-m > .secs { max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 20px 4px; border-bottom: 1px solid var(--line, #e5e5ea); }
+    .toc-m a { display: block; padding: 10px 0; font-size: 16px; color: var(--ink-2); }
+    .toc-m a.active { color: var(--ink); font-weight: 500; }
     .toc-m .subs { padding-left: 16px; border-left: 1px solid var(--line, #e5e5ea); }
     .toc-m .subs a { padding: 6px 0; font-size: 15px; color: var(--ink-2); }
     .toc-m .subs a.here { color: var(--ink); }
-  }
-  @media (min-width: 901px) and (max-width: 1319px) {
-    .toc-m { margin: 0 0 48px; padding: 0; }
   }
 </style>
