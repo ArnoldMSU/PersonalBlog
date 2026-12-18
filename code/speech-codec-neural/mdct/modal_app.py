@@ -194,15 +194,23 @@ def compare(steps: int = 150000, size: str = "", lr: float = 8e-4, lr_schedule: 
 @modal.concurrent(max_inputs=50)
 @modal.web_server(6006, startup_timeout=60)
 def tensorboard():
-    """TensorBoard over all runs (scalars, audio examples, config). Reloads the volume every
-    60 s; the container stops 10 min after the last page view."""
-    import threading
+    """TensorBoard over all runs (scalars, audio examples, config). Every 30 s: reload the
+    volume and copy the event files to local disk; TensorBoard reads the local copy, so it
+    never holds files open on the volume (an open file makes vol.reload() fail)."""
+    import shutil, threading, time
 
-    def reload_loop():
-        import time
+    def sync_loop():
         while True:
-            time.sleep(60)
-            vol.reload()
+            try:
+                vol.reload()
+                for src in Path(RUNS).glob("**/events.*"):
+                    dst = Path("/tmp/tb") / src.relative_to(RUNS)
+                    if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(src, dst)
+            except Exception as e:            # keep syncing whatever happens
+                print("tensorboard sync:", e, flush=True)
+            time.sleep(30)
 
-    threading.Thread(target=reload_loop, daemon=True).start()
-    sh(f"tensorboard --logdir {RUNS} --bind_all --port 6006 --reload_interval 30", background=True)
+    threading.Thread(target=sync_loop, daemon=True).start()
+    sh("tensorboard --logdir /tmp/tb --bind_all --port 6006 --reload_interval 15", background=True)
