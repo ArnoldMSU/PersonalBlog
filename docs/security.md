@@ -11,7 +11,8 @@ changing them. Last full review: 2026-12-18.
   HSTS, no framing, no MIME sniffing, microphone only for this site).
 - The policy allows scripts only as files from this site. `astro.config.mjs` stops Astro from
   inlining small scripts into the HTML; an inline `<script>` or `onclick=` would be blocked.
-  A new third-party host (fonts, embeds, analytics) must be added to the policy.
+  A new third-party host (fonts, embeds, analytics) must be added to the policy; Cloudflare
+  Web Analytics (static.cloudflareinsights.com, cloudflareinsights.com) already is.
 - `npm audit` is clean; `overrides` in `package.json` pin patched KaTeX and css-what (both run
   only at build time). Dependabot opens weekly update PRs (`.github/dependabot.yml`).
 
