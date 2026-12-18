@@ -493,6 +493,12 @@ def main():
                     with torch.autocast(**amp):
                         d_real, d_fake = disc_fwd(target), disc_fwd(y)
                     loss_adv, loss_fm = lsgan_g_loss(d_fake), feature_matching(d_real, d_fake)
+                    if n_d == 0:         # D skipped: still track its accuracy (free, from the G
+                        # pass), else the controller would freeze D forever at a high estimate
+                        acc = sum(((r.detach() > 0.5).float().mean() + (f.detach() < 0.5).float().mean()) / 2
+                                  for (r, _), (f, _) in zip(d_real, d_fake)) / len(d_real)
+                        d_acc = 0.95 * d_acc + 0.05 * float(acc)
+                        logs["gan/d_accuracy"] = torch.tensor(d_acc)
                     loss = (a.rec_weight * loss_rec
                             + ramp * (a.adv_weight * loss_adv + a.fm_weight * loss_fm))
                     logs["loss/g_adv"], logs["loss/fm"] = loss_adv, loss_fm
