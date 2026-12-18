@@ -64,6 +64,41 @@ def augment(x, p_noise, p_reverb, fs):
     return x
 
 
+def augment_chain(x, fs, p=0.5):
+    """Real-world input for codec robustness, applied to the clean audio in recording order:
+    gain -> mic/EQ coloration -> room reverb -> background noise -> band-limit. The result is
+    both the coder input and the target (the codec reproduces what it gets). Each step is
+    applied to a random half of the segments (p)."""
+    B, L = x.shape
+    dev = x.device
+    pick = lambda: torch.rand(B, 1, device=dev) < p
+    # gain: -12..+6 dB, peak-limited to 0.99
+    x = torch.where(pick(), x * 10 ** ((torch.rand(B, 1, device=dev) * 18 - 12) / 20), x)
+    # EQ: smooth random log-spectral tilt + one bump, +-6 dB
+    Lf = 1 << (L - 1).bit_length()
+    f = torch.linspace(0, 1, Lf // 2 + 1, device=dev)[None]
+    tilt = (torch.rand(B, 1, device=dev) * 2 - 1) * 6 * (f - 0.5)
+    c, w = torch.rand(B, 1, device=dev) * 0.8 + 0.05, 0.03 + 0.1 * torch.rand(B, 1, device=dev)
+    bump = (torch.rand(B, 1, device=dev) * 2 - 1) * 6 * torch.exp(-0.5 * ((f - c) / w) ** 2)
+    eq = 10 ** ((tilt + bump) / 20)
+    y = torch.fft.irfft(torch.fft.rfft(x, Lf) * eq, Lf)[:, :L]
+    x = torch.where(pick(), y, x)
+    # reverb and white/colored noise as before (reverb first)
+    x = augment(x, p * 0.6, 0.0, fs)                       # reverb only
+    snr = 15 + 30 * torch.rand(B, 1, device=dev)
+    n = torch.randn_like(x)
+    pink = torch.fft.irfft(torch.fft.rfft(n, Lf) / torch.sqrt(1 + 40 * f), Lf)[:, :L]
+    n = torch.where(torch.rand(B, 1, device=dev) < 0.5, pink, n)
+    n = n / (n.pow(2).mean(1, keepdim=True).sqrt() + 1e-9)
+    x = torch.where(pick(), x + n * x.pow(2).mean(1, keepdim=True).sqrt() * 10 ** (-snr / 20), x)
+    # band-limit: low-pass at 3.5-7.5 kHz (narrowband / cheap mics), 30% of segments
+    cut = (3500 + 4000 * torch.rand(B, 1, device=dev)) / (fs / 2)
+    lp = torch.fft.irfft(torch.fft.rfft(x, Lf) * torch.sigmoid((cut - f) * 200), Lf)[:, :L]
+    x = torch.where(torch.rand(B, 1, device=dev) < 0.3, lp, x)
+    peak = x.abs().amax(1, keepdim=True)
+    return torch.where(peak > 0.99, x * 0.99 / peak, x)
+
+
 class Validator:
     """Held-out clips at every training bitrate. Per bitrate: reconstruction loss, PESQ-WB and
     DNSMOS (overall, P.835) of the network, each next to the same number for the DSP-only decoder
@@ -206,6 +241,8 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="load net (+disc) weights only; fresh optimizers, step 0")
     ap.add_argument("--no-init-disc", action="store_true")
+    ap.add_argument("--aug-chain", type=float, default=0.0,
+                    help="p of each step of gain/EQ/reverb/noise/band-limit on input AND target")
     ap.add_argument("--noise-in", action="store_true", help="bindec: white-noise input channel")
     ap.add_argument("--pulses", default="v1", choices=["v1", "v2"],
                     help="pulse coder: v1 (first runs) or v2 (published: companding, folded, Bark)")
@@ -327,6 +364,8 @@ def main():
             if dev == "cuda":
                 torch.cuda.synchronize()
             tc = time.time()
+            if a.aug_chain:      # degraded input = target: robustness, not denoising
+                audio = augment_chain(audio, fs, a.aug_chain)
             feats, _ = coder(augment(audio, a.aug_noise, a.aug_reverb, fs) if a.aug_noise or a.aug_reverb
                              else audio)
             if dev == "cuda":
