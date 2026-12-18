@@ -203,6 +203,10 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="load net (+disc) weights only; fresh optimizers, step 0")
     ap.add_argument("--no-init-disc", action="store_true")
+    ap.add_argument("--stage-plateau", type=int, default=0,
+                    help="end a rollout stage early after this many validations without a 0.5%% "
+                         "gain in val rec (later stages move earlier by the steps saved)")
+    ap.add_argument("--stage-min", type=int, default=1000, help="minimum steps per stage")
     ap.add_argument("--bd-size", default="64,128,5", help="bindec channels,inner,blocks (0.76M default; 160,320,6 = 4.9M)")
     ap.add_argument("--d-warmup", type=int, default=0,
                     help="GAN phase starts with up to this many discriminator-only steps (generator frozen)")
@@ -265,6 +269,7 @@ def main():
     sch_d = torch.optim.lr_scheduler.LambdaLR(opt_d, f)
     step = 0
     gan_t0, gan_g0, d_acc, d_warm_left = None, 0, 0.5, a.d_warmup
+    stage_best, stage_bad, stage_t0 = float("inf"), 0, 0
     if a.init:                           # fine-tune: weights only
         ck = torch.load(a.init, map_location=dev)
         net.load_state_dict(ck["net"])
@@ -435,7 +440,24 @@ def main():
             tb.flush()
         stage_end = any(step == until for _, until in sched_T)
         if step % a.val_every == 0 or step == a.steps or stage_end:   # + quality at every stage end
-            validate(net, tb, step)
+            vm = validate(net, tb, step)
+            if stage_end:
+                stage_best, stage_bad, stage_t0 = float("inf"), 0, step
+            elif a.stage_plateau and "rec" in vm:
+                if vm["rec"] < stage_best * 0.995:
+                    stage_best, stage_bad = vm["rec"], 0
+                else:
+                    stage_bad += 1
+                i = next(i for i, (t, until) in enumerate(sched_T) if step < until)
+                if (stage_bad >= a.stage_plateau and step - stage_t0 >= a.stage_min
+                        and i < len(sched_T) - 1):
+                    saved = sched_T[i][1] - step
+                    sched_T = [(t, u - saved if j >= i and j < len(sched_T) - 1 else u)
+                               for j, (t, u) in enumerate(sched_T)]
+                    print(f"step {step}: rollout {sched_T[i][0]} plateaued, next stage now "
+                          f"(saved {saved} steps)", flush=True)
+                    tb.add_scalar("curriculum/stage_switch", sched_T[i + 1][0], step)
+                    stage_best, stage_bad, stage_t0 = float("inf"), 0, step
         if step % a.audio_every == 0 or step == a.steps:
             net.eval()
             for k, (f, _) in ex.items():
