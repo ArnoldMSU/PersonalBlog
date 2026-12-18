@@ -1,3 +1,4 @@
+import copy
 """Train the streaming excitation network (+ mastering, optional post-net) on MDCT-LPC features.
 
     python train.py --data data/wb8k,data/wb16k,data/wb24k --arch gru --out runs/gru
@@ -270,6 +271,9 @@ def main():
     ap.add_argument("--stage-lr-decay", type=float, default=1.0,
                     help="with --stage-restart, multiply the restart peak by this per "
                          "stage (0.7: 2e-4 -> 1.4e-4 -> 1e-4 -> 7e-5 as the rollout grows)")
+    ap.add_argument("--nan-rollback", type=float, default=0.0,
+                    help="on a non-finite loss/grad, restore the last good snapshot (taken at "
+                         "every validation) and scale the LR by this factor (0 = skip the batch)")
     ap.add_argument("--lr-schedule", default="cyclic", choices=["cyclic", "cosine"])
     a = ap.parse_args()
 
@@ -322,6 +326,7 @@ def main():
     step = 0
     gan_t0, gan_g0, d_acc, d_warm_left = None, 0, 0.5, a.d_warmup
     stage_best, stage_bad, stage_t0 = float("inf"), 0, 0
+    lr_scale, rollbacks, snap = 1.0, 0, None
     if a.init:                           # fine-tune: weights only
         ck = torch.load(a.init, map_location=dev)
         if hasattr(net, "load_expanding"):
@@ -338,6 +343,12 @@ def main():
         net.load_state_dict(ck["net"]); disc.load_state_dict(ck["disc"])
         opt_g.load_state_dict(ck["opt_g"]); opt_d.load_state_dict(ck["opt_d"]); step = ck["step"]
         sch_g.last_epoch = sch_d.last_epoch = step - 1; sch_g.step(); sch_d.step()
+        if "sched_T" in ck:              # plateau switches and LR cuts survive a restart
+            sched_T = [tuple(x) for x in ck["sched_T"]]
+            sched_T[-1] = (sched_T[-1][0], a.steps)   # the last stage runs to --steps
+            stage_best, stage_bad, stage_t0 = ck["stage_state"]
+            lr_scale, rollbacks = ck.get("lr_scale", 1.0), ck.get("rollbacks", 0)
+            print(f"resumed at step {step}: rollout schedule {sched_T}, lr x{lr_scale}", flush=True)
     dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers, pin_memory=dev == "cuda",
                                      persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None)
     tb = SummaryWriter(out / "tb", flush_secs=30)
@@ -396,6 +407,9 @@ def main():
                 lr *= min(1.0, (step - s0 + 1) / 200)
                 for g in opt_g.param_groups:
                     g["lr"] = lr
+        if lr_scale != 1.0:
+            for g in opt_g.param_groups:
+                g["lr"] *= lr_scale
         feats, audio = chunks(feats, audio, T, N)
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
@@ -479,6 +493,15 @@ def main():
         gnorm = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         if torch.isfinite(loss) and torch.isfinite(gnorm):
             opt_g.step()
+        elif a.nan_rollback and snap is not None:   # back to the last good weights, smaller LR
+            net.load_state_dict(snap["net"]); opt_g.load_state_dict(snap["opt_g"])
+            opt_g.zero_grad(set_to_none=True)
+            lr_scale *= a.nan_rollback; rollbacks += 1; skipped += 1
+            print(f"step {step}: non-finite loss/grad, restored step {snap['step']} weights, "
+                  f"lr x{lr_scale:.3g} (rollback {rollbacks})", flush=True)
+            tb.add_scalar("train/lr_scale", lr_scale, step)
+            if rollbacks > 6:
+                raise RuntimeError("too many rollbacks")
         else:                            # skip a bad batch instead of poisoning the weights
             skipped += 1
             print(f"step {step}: non-finite loss/grad, skipped ({skipped} so far)", flush=True)
@@ -508,6 +531,9 @@ def main():
         stage_end = any(step == until for _, until in sched_T)
         if step % a.val_every == 0 or step == a.steps or stage_end:   # + quality at every stage end
             vm = validate(net, tb, step)
+            if a.nan_rollback and math.isfinite(float(vm.get("rec", float("nan")))):
+                snap = dict(step=step, net=copy.deepcopy({k: v.detach().cpu() for k, v in net.state_dict().items()}),
+                            opt_g=copy.deepcopy(opt_g.state_dict()))
             if stage_end:
                 stage_best, stage_bad, stage_t0 = float("inf"), 0, step
             elif a.stage_plateau and "rec" in vm:
@@ -535,7 +561,9 @@ def main():
             net.train()
         if step % a.ckpt_every == 0 or step == a.steps:
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
-                            opt_d=opt_d.state_dict(), step=step, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, noise_in=a.noise_in, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
+                            opt_d=opt_d.state_dict(), step=step, sched_T=sched_T,
+                            stage_state=(stage_best, stage_bad, stage_t0), lr_scale=lr_scale,
+                            rollbacks=rollbacks, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, noise_in=a.noise_in, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet,
                             feedback=a.feedback, head=a.head, periods=a.periods), out / "last.pt")
             tb.flush()
