@@ -19,12 +19,13 @@ extern int wax_noise, bins_noise; /* WAX_NOISE=0, BINS_NOISE=0: no noise fill, f
 
 int main(int argc, char **argv) {
     if (argc < 6) {
-        fprintf(stderr, "usage: %s mulaw|wax|pulses|bins rate bps in.f32 out.f32 [post|master|both]\n", argv[0]);
+        fprintf(stderr, "usage: %s mulaw|wax|pulses|pulses2|bins rate bps in.f32 out.f32 [post|master|both]\n", argv[0]);
         return 1;
     }
     CodecKind kind = !strcmp(argv[1], "mulaw") ? CODEC_MULAW
                      : !strcmp(argv[1], "wax")  ? CODEC_WAX
                      : !strcmp(argv[1], "bins") ? CODEC_BINS
+                     : !strcmp(argv[1], "pulses2") ? CODEC_PULSES_V2
                                                 : CODEC_PULSES;
     int rate = atoi(argv[2]), bps = atoi(argv[3]);
     int flags = 0;
@@ -34,6 +35,7 @@ int main(int argc, char **argv) {
     Codec *c = codec_create(kind, rate, bps);
     if (!c) return 1;
     if (flags && kind == CODEC_BINS) flags |= POST_BINS;
+    if (flags && kind == CODEC_PULSES_V2) flags |= POST_PLAIN;
     Post *post = flags ? post_create(rate, flags, c->frame) : NULL;
 
     FILE *f = fopen(argv[4], "rb");

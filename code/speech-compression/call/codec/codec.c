@@ -7,7 +7,8 @@ Codec *codec_create(CodecKind kind, int rate, int bps) {
     switch (kind) {
     case CODEC_MULAW: return mulaw_create(rate);
     case CODEC_WAX: return wax_create(rate, bps);
-    case CODEC_PULSES: return pulses_create(rate, bps);
+    case CODEC_PULSES: return pulses_create(rate, bps, 0);
+    case CODEC_PULSES_V2: return pulses_create(rate, bps, 1);
     case CODEC_BINS: return bins_create(rate, bps);
 #ifdef WITH_OPUS
     case CODEC_OPUS: return opus_create(rate, bps);

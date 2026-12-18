@@ -39,13 +39,13 @@ export const site = {
    * Once a post with this slug is published, the normal card replaces the teaser. Set to null to hide.
    */
   upcoming: {
-    slug: 'optimizer-geometry',
+    slug: 'speech-compression',
     category: 'Research',
-    title: 'What surface does',
-    titleMuted: 'your optimizer descend?',
-    excerpt: 'Gradient descent follows the normals of the loss surface. Every optimizer changes those normals, so it walks on a different surface. For momentum that surface is a blurred copy of the loss.',
-    cover: '/images/upcoming/optimizer-geometry.svg',
-    coverAlt: 'A wireframe surface that morphs a rippled loss in front into a smooth orange bowl at the back, with a path sliding down the smooth bowl into the deepest well.',
+    title: 'Speech compression, part 1',
+    titleMuted: 'from a vocal tract to a codec in the browser',
+    excerpt: 'Classic speech codecs send a model of the vocal tract and its excitation instead of the waveform. We rebuild them stage by stage, with audio at every step, and end at a transform coder with sparse pulses that you can try in a live call.',
+    cover: '/images/upcoming/speech-compression.svg',
+    coverAlt: 'The source-filter chain: a pulse train, the vocal-tract envelope over the harmonics, and a room reverb, flowing into a dark card of dots that is the real spectrogram of a spoken sentence, original on the left and our 12 kbps coder on the right.',
   } as { slug: string; category: string; title: string; titleMuted?: string; excerpt: string; cover: string; coverAlt: string } | null,
 
   /** Custom cursor (white ring with difference blend) on devices with a mouse. */

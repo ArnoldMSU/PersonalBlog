@@ -23,6 +23,9 @@ const placeholders = readdirSync(postsDir)
 export default defineConfig({
   site: site.url,
   trailingSlash: 'ignore',
+  // Never inline scripts into the HTML: the Content-Security-Policy (public/_headers)
+  // allows only script files from this site. Other small assets may still be inlined.
+  vite: { build: { assetsInlineLimit: (file) => (/\.[cm]?js$/.test(file) ? false : undefined) } },
   integrations: [mdx(), sitemap({ filter: (page) => !placeholders.some((p) => page.endsWith(/** @type {string} */ (p))) })],
   markdown: {
     // remark/rehype pipeline: $inline$ and $$display$$ math rendered with KaTeX at build time.
