@@ -18,12 +18,15 @@ mean over the four test speakers.
 """
 
 import json
+import sys
 
 import numpy as np
+import soundfile as sf
 import torch
 from dnsmos import dnsmos
-from make_assets import DATA, load, numpy
+from make_assets import AUDIO, DATA, load, numpy
 from make_compand import coder as compand_coder
+from make_compand import loud
 from make_grid import KBPS, SETUPS, pulses, score
 from make_learned_post import order
 from make_master import VERSIONS
@@ -31,8 +34,10 @@ from make_wideband import NAMES
 
 from codecflow import master, postprocess
 
-V2 = {"nb": {"alpha": 0.7, "domain": "folded"},
-      "wb": {"alpha": 0.7, "domain": "folded", "bark": 0.5}}
+V2 = {
+    "nb": {"alpha": 0.7, "domain": "folded"},
+    "wb": {"alpha": 0.7, "domain": "folded", "bark": 0.5},
+}
 
 
 def pulses_v2(tag, kbps):
@@ -63,14 +68,36 @@ def main():
                     m = numpy(master(post, rate, **VERSIONS["master-v4"]))[: len(x)]
                     q.append(score(x, post, rate))
                     nat.append(dnsmos(m, rate)["ovrl"])
-                row = {"rate": tag, "kbps": kbps, "coder": name,
-                       "pesq_post": round(float(np.mean(q)), 2),
-                       "dnsmos": round(float(np.mean(nat)), 2)}
+                row = {
+                    "rate": tag,
+                    "kbps": kbps,
+                    "coder": name,
+                    "pesq_post": round(float(np.mean(q)), 2),
+                    "dnsmos": round(float(np.mean(nat)), 2),
+                }
                 print(row, flush=True)
                 rows.append(row)
-    (DATA / "pulses_v2.json").write_text(json.dumps({"v2": V2, "rows": rows}, indent=1) + "\n")
+    (DATA / "pulses_v2.json").write_text(
+        json.dumps({"v2": V2, "rows": rows}, indent=1) + "\n"
+    )
+
+
+def stages(kbps=8):
+    """The post's post-processing clips: pulses v2 at 8 kHz, three stages, -23 dBFS."""
+    rate, *_, demo = SETUPS["nb"]
+    x = load(demo, rate)
+    raw = numpy(pulses_v2("nb", kbps)(x, rate).audio)[: len(x)]
+    post = numpy(postprocess(raw, rate, order(rate), tilt=0))[: len(x)]
+    mastered = numpy(master(post, rate, **VERSIONS["master-v4"]))[: len(x)]
+    for stage, y in (("raw", raw), ("post", post), ("master", mastered)):
+        sf.write(
+            AUDIO / f"pulses-v2-nb{kbps}-{stage}.wav", loud(y), rate, subtype="PCM_16"
+        )
 
 
 if __name__ == "__main__":
     torch.set_num_threads(1)
-    main()
+    if sys.argv[1:] == ["--stages"]:
+        stages()
+    else:
+        main()

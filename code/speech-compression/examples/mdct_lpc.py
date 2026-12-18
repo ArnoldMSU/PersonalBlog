@@ -29,7 +29,11 @@ codec = PulseLPC(
     noise_fill=0.0,
     noise_bits=0,
     amp_bits=3,
+    scale_quant=None,  # scale in the gain
     weight=0.5,  # error weight E^-1/2
+    search=8,  # LSF candidates tried
+    alpha=0.7,  # search on |U|^0.7
+    domain="folded",  # N pulse positions
 )
 res = codec(x, 8000)
 y = postprocess(res.audio, 8000, tilt=0)

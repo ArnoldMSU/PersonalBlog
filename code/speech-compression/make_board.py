@@ -1,8 +1,8 @@
 """The listening boards of the write-up: one clip through every codec, at 16 kHz (top of
 the post) and at 8 kHz (experiments), with Opus, G.722 (through ffmpeg) and AMR
 (reference encoders, see make_learned_post.py) as references. Our lowest rates are
-MDCT-LPC with ear-weighted bins (make_compand.py), the AMR-style post-filter and
-mastering (make_master.py, v4), as in the call demo.
+MDCT-LPC with sparse pulses v2 (make_pulses_v2.py: companded search, folded positions),
+the AMR-style post-filter and mastering (make_master.py, v4).
 Every clip is written at the same loudness, -23 dBFS RMS. Scores: PESQ and STOI
 against the original, and DNSMOS OVRL (dnsmos.py), which needs no original and rates
 how natural the clip sounds.
@@ -18,16 +18,17 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import make_compand
+import make_pulses_v2
 import numpy as np
 import soundfile as sf
 from dnsmos import dnsmos
 from make_assets import AUDIO, DATA, SR, load, numpy, quality
 from make_coders import wavelet_codec
-from make_learned_post import amr
+from make_learned_post import amr, order
+from make_master import VERSIONS
 from make_wideband import NAMES, WB, dct_lpc_wb, mdct_wb, quality_wb
 
-from codecflow import PCM, Frames, MuLaw
+from codecflow import PCM, Frames, MuLaw, master, postprocess
 
 DEMO = "en-female"
 
@@ -60,11 +61,17 @@ def ours(codec, rate=WB):
     return lambda x: numpy(codec(x, rate).audio)[: len(x)]
 
 
-def ear(tag, kbps):
-    """MDCT-LPC with ear-weighted bins, the learned post-filter and mastering v4."""
+def pulses(tag, kbps):
+    """MDCT-LPC with pulses v2, the AMR-style post-filter and mastering v4."""
     rate = WB if tag == "wb" else SR
-    codec, learned = make_compand.coder("bins-ear", tag, kbps)
-    return lambda x: make_compand.run(codec, learned, x, rate)[1]
+    codec = make_pulses_v2.pulses_v2(tag, kbps)
+
+    def run(x):
+        y = numpy(codec(x, rate).audio)[: len(x)]
+        y = numpy(postprocess(y, rate, order(rate), tilt=0))[: len(x)]
+        return numpy(master(y, rate, **VERSIONS["master-v4"]))[: len(x)]
+
+    return run
 
 
 def real_amr(tag, bps):
@@ -80,7 +87,7 @@ def save(name, x, rate):
     return f"/audio/speech-compression/{name}.wav"
 
 
-OURS_LOW = "ear-weighted bins + post-filter + mastering, ours"
+OURS_LOW = "sparse pulses + post-filter + mastering, ours"
 
 
 CODECS = [  # (slug, label, note, kbps, coder); sorted by kbps, high to low
@@ -111,23 +118,23 @@ CODECS = [  # (slug, label, note, kbps, coder); sorted by kbps, high to low
     ),
     ("opus-16", "Opus", "libopus, VoIP mode", 16, opus(16)),
     ("amrwb-16", "AMR-WB", "3GPP standard, 15.85 kbps", 15.85, real_amr("wb", 15850)),
-    ("ear-16", "MDCT-LPC", OURS_LOW, 16, ear("wb", 16)),
+    ("pulses-16", "MDCT-LPC", OURS_LOW, 16, pulses("wb", 16)),
     ("amrwb-12", "AMR-WB", "3GPP standard, 12.65 kbps", 12.65, real_amr("wb", 12650)),
     ("opus-12", "Opus", "libopus, VoIP mode", 12, opus(12)),
-    ("ear-12", "MDCT-LPC", OURS_LOW, 12, ear("wb", 12)),
+    ("pulses-12", "MDCT-LPC", OURS_LOW, 12, pulses("wb", 12)),
     ("amrwb-8", "AMR-WB", "3GPP standard, 8.85 kbps", 8.85, real_amr("wb", 8850)),
-    ("ear-8", "MDCT-LPC", OURS_LOW, 8, ear("wb", 8)),
+    ("pulses-8", "MDCT-LPC", OURS_LOW, 8, pulses("wb", 8)),
 ]
 
 CODECS_NB = [  # the same at 8 kHz, the telephone band
     ("mulaw", "μ-law PCM", "G.711, ours", 64, ours(Frames(160) >> PCM(MuLaw(8)), SR)),
-    ("ear-16", "MDCT-LPC", OURS_LOW, 16, ear("nb", 16)),
+    ("pulses-16", "MDCT-LPC", OURS_LOW, 16, pulses("nb", 16)),
     ("amr-12", "AMR", "3GPP standard, 12.2 kbps", 12.2, real_amr("nb", 12200)),
     ("opus-12", "Opus", "libopus, VoIP mode", 12, opus(12, SR)),
-    ("ear-12", "MDCT-LPC", OURS_LOW, 12, ear("nb", 12)),
+    ("pulses-12", "MDCT-LPC", OURS_LOW, 12, pulses("nb", 12)),
     ("opus-8", "Opus", "libopus, VoIP mode", 8, opus(8, SR)),
     ("amr-8", "AMR", "3GPP standard, 7.95 kbps", 7.95, real_amr("nb", 7950)),
-    ("ear-8", "MDCT-LPC", OURS_LOW, 8, ear("nb", 8)),
+    ("pulses-8", "MDCT-LPC", OURS_LOW, 8, pulses("nb", 8)),
     ("amr-6", "AMR", "3GPP standard, 5.9 kbps", 5.9, real_amr("nb", 5900)),
 ]
 
