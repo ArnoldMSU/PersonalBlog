@@ -1,4 +1,5 @@
-/* MDCT-domain LPC with sparse pulses: the codec of the write-up at 8-16 kbps, 16 kHz.
+/* MDCT-domain LPC with sparse pulses: the codec of the write-up at 8-16 kbps, 16 kHz
+ * (version 2 also at 24 kHz: N = 480, order-16 LPC, LSFs 4 x 10 bits).
  *
  * A C port of codecflow's PulseLPC (stages.py), frame by frame instead of the whole clip
  * at once, with the same numbers. Each 20 ms frame of N = 320 samples:
@@ -36,7 +37,7 @@
 #include "lpc.h"
 #include "tables.h"
 
-#define ORDER ENV_ORDER
+#define ORDER ENV_MAX_ORDER
 #define GAIN_BITS 6
 #define AMP_BITS 3
 #define TOP_TRAINS 16
@@ -126,7 +127,7 @@ static void power_law(double *v, int n, double e) {
  * s_j = j + 1/2 + shift (shift N/2 for the MDCT, 0 folded). */
 static void column_norms(const Pulses *s, const double *a, double *norm) {
     int N = s->N;
-    Complex b[1024], F[1024];
+    Complex b[1024], F[1024]; /* N <= 480 */
     double total = 0;
     for (int k = 0; k < N; k++) {
         double ang = 2 * M_PI * k * (0.5 + s->shift) / N;
@@ -183,7 +184,7 @@ static void least_squares_add(LeastSquares *ls, const double *atoms, int N, cons
  * Pulse search (encoder)
  * ------------------------------------------------------------------------------------- */
 typedef struct {
-    int lsf[3], gain;
+    int lsf[ENV_MAX_PARTS], gain;
     int T, phase, train_amp;
     int pos[MAX_PULSES], amp[MAX_PULSES];
 } Frame;
@@ -341,7 +342,7 @@ static void encode_frame(Pulses *s, Frame *f) {
  * ------------------------------------------------------------------------------------- */
 static int pack(const Pulses *s, Frame *f, uint8_t *out) {
     BitWriter w = {out, 0};
-    for (int i = 0; i < 3; i++) bits_put(&w, f->lsf[i], 10);
+    for (int i = 0; i < s->env.parts; i++) bits_put(&w, f->lsf[i], ENV_PART_BITS);
     bits_put(&w, f->gain, GAIN_BITS);
     bits_put(&w, f->T - s->t_min, s->t_bits);
     bits_put(&w, f->phase, s->phase_bits);
@@ -362,7 +363,7 @@ static int pack(const Pulses *s, Frame *f, uint8_t *out) {
 
 static void unpack(const Pulses *s, const uint8_t *in, int size, Frame *f) {
     BitReader r = {in, 0, size * 8};
-    for (int i = 0; i < 3; i++) f->lsf[i] = (int)bits_get(&r, 10);
+    for (int i = 0; i < s->env.parts; i++) f->lsf[i] = (int)bits_get(&r, ENV_PART_BITS);
     f->gain = (int)bits_get(&r, GAIN_BITS);
     f->T = s->t_min + (int)bits_get(&r, s->t_bits);
     f->phase = (int)bits_get(&r, s->phase_bits);
@@ -443,9 +444,10 @@ static int pulse_bits(const Pulses *s, int K) {
 
 /* v2: 0 for the pulse coder of the write-up, 1 for version 2 (see the top). */
 Codec *pulses_create(int rate, int bps, int v2) {
-    if (rate != 16000) return NULL; /* the trained tables here are for 16 kHz */
+    /* trained tables: 16 kHz, and 24 kHz for version 2 (order-16 envelope) */
+    if (rate != 16000 && !(v2 && rate == 24000)) return NULL;
     Pulses *s = calloc(1, sizeof *s);
-    int N = 320, P = v2 ? N : 2 * N;
+    int N = rate / 50, P = v2 ? N : 2 * N; /* 20 ms frames */
     s->N = N, s->P = P, s->v2 = v2, s->shift = v2 ? 0 : N / 2.0;
     s->t_min = 40, s->t_bits = 8;
     s->phase_bits = ceil_log2(s->t_min + (1 << s->t_bits));
@@ -477,7 +479,7 @@ Codec *pulses_create(int rate, int bps, int v2) {
 
     int k_cap = P / 2 < MAX_PULSES ? P / 2 : MAX_PULSES;
     binomials_init(&s->binom, P, k_cap);
-    int side = ENV_BITS + GAIN_BITS;
+    int side = s->env.bits + GAIN_BITS;
     int free_bits = (int)((long)bps * N / rate) - side;
     int K = 0;
     while (K < k_cap && pulse_bits(s, K + 1) <= free_bits) K++;
@@ -506,7 +508,7 @@ Codec *pulses_create(int rate, int bps, int v2) {
     Codec *c = &s->base;
     c->kind = v2 ? CODEC_PULSES_V2 : CODEC_PULSES, c->rate = rate, c->bps = bps;
     c->frame = N, c->delay = N;
-    c->max_bytes = (ENV_BITS + GAIN_BITS + pulse_bits(s, K) + 7) / 8;
+    c->max_bytes = (s->env.bits + GAIN_BITS + pulse_bits(s, K) + 7) / 8;
     c->encode = pulses_encode, c->decode = pulses_decode, c->destroy = pulses_destroy;
     return c;
 }

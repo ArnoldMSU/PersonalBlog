@@ -36,6 +36,16 @@ static void rec(const FFT *f, const Complex *in, int stride, Complex *out, int n
     }
     int p = factor(n), m = n / p, step = f->n / n;
     for (int q = 0; q < p; q++) rec(f, in + q * stride, stride * p, out + q * m, m, sign);
+    if (p == 2) { /* the common case, without the general loop: a +- w b */
+        for (int k = 0; k < m; k++) {
+            Complex w = f->tw[(long)k * step], a = out[k], b = out[m + k];
+            double wi = sign < 0 ? w.im : -w.im;
+            double tr = b.re * w.re - b.im * wi, ti = b.re * wi + b.im * w.re;
+            out[k] = (Complex){a.re + tr, a.im + ti};
+            out[m + k] = (Complex){a.re - tr, a.im - ti};
+        }
+        return;
+    }
     Complex tmp[5];
     for (int k = 0; k < m; k++) {
         for (int q = 0; q < p; q++) tmp[q] = out[q * m + k];

@@ -11,30 +11,35 @@
 // The browsers find each other through /call/ws (signaling/worker.ts): it tells everyone
 // who is in the room of the page's address and relays offers, answers and ICE candidates.
 
+// rate: the codec's sample rate. Fullband (24 kHz) carries 8-12 kHz too: s, f, th.
 const CODECS = [
-  { id: 'pulses2-8', kind: 'pulses2', bps: 8000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulses2-12', kind: 'pulses2', bps: 12000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'pulses2-16', kind: 'pulses2', bps: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
-  { id: 'bins-8', kind: 'bins', bps: 8000, name: 'MDCT-LPC bins', group: 'ours' },
-  { id: 'bins-12', kind: 'bins', bps: 12000, name: 'MDCT-LPC bins', group: 'ours' },
-  { id: 'bins-16', kind: 'bins', bps: 16000, name: 'MDCT-LPC bins', group: 'ours' },
-  { id: 'wax-48', kind: 'wax', bps: 48000, name: 'WAX', group: 'ours' },
-  { id: 'mulaw', kind: 'mulaw', bps: 128000, name: 'μ-law PCM', group: 'ours' },
-  { id: 'opus-8', kind: 'opus', bps: 8000, name: 'Opus', group: 'ref' },
-  { id: 'opus-12', kind: 'opus', bps: 12000, name: 'Opus', group: 'ref' },
-  { id: 'opus-16', kind: 'opus', bps: 16000, name: 'Opus', group: 'ref' },
-  { id: 'opus-24', kind: 'opus', bps: 24000, name: 'Opus', group: 'ref' },
+  { id: 'pulsesfb-12', kind: 'pulsesfb', bps: 12000, rate: 24000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulsesfb-16', kind: 'pulsesfb', bps: 16000, rate: 24000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulsesfb-24', kind: 'pulsesfb', bps: 24000, rate: 24000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses2-8', kind: 'pulses2', bps: 8000, rate: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses2-12', kind: 'pulses2', bps: 12000, rate: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'pulses2-16', kind: 'pulses2', bps: 16000, rate: 16000, name: 'MDCT-LPC pulses', group: 'ours' },
+  { id: 'bins-8', kind: 'bins', bps: 8000, rate: 16000, name: 'MDCT-LPC bins', group: 'ours' },
+  { id: 'bins-12', kind: 'bins', bps: 12000, rate: 16000, name: 'MDCT-LPC bins', group: 'ours' },
+  { id: 'bins-16', kind: 'bins', bps: 16000, rate: 16000, name: 'MDCT-LPC bins', group: 'ours' },
+  { id: 'wax-48', kind: 'wax', bps: 48000, rate: 16000, name: 'WAX', group: 'ours' },
+  { id: 'mulaw', kind: 'mulaw', bps: 128000, rate: 16000, name: 'μ-law PCM', group: 'ours' },
+  { id: 'opus-8', kind: 'opus', bps: 8000, rate: 16000, name: 'Opus', group: 'ref' },
+  { id: 'opus-12', kind: 'opus', bps: 12000, rate: 16000, name: 'Opus', group: 'ref' },
+  { id: 'opus-16', kind: 'opus', bps: 16000, rate: 16000, name: 'Opus', group: 'ref' },
+  { id: 'opus-24', kind: 'opus', bps: 24000, rate: 16000, name: 'Opus', group: 'ref' },
 ];
 const KIND_NAMES = {
   1: 'μ-law PCM', 2: 'WAX', 3: 'MDCT-LPC pulses v1', 4: 'Opus', 5: 'MDCT-LPC bins', 6: 'MDCT-LPC pulses',
+  7: 'MDCT-LPC pulses 24 kHz',
 };
-const PCM_KBPS = 256; // 16 kHz x 16 bits
+const pcmKbps = (rate) => (rate * 16) / 1000; // 16-bit PCM: 256 kbps at 16 kHz, 384 at 24
 const BASE = '/call/';
 const SELF = 'self'; // "hear yourself": your own packets, decoded like another person's
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  // default codec: MDCT-LPC pulses (version 2) at 12 kbps, the best of ours
+  // default codec: MDCT-LPC pulses (version 2) at 24 kHz and 16 kbps, the best of ours
   room: '', name: '', me: '', codec: CODECS[1], ws: null, worker: null, ctx: null,
   started: false, muted: false, loopback: false, clean: 'ours', speaker: null, source: null,
   people: new Map(), // id -> { id, name, pc, dc, info, diag, rtt, route, connected, pending }
@@ -555,7 +560,7 @@ function buildPicker() {
       b.className = 'codec';
       b.type = 'button';
       b.dataset.id = c.id;
-      b.innerHTML = `<span>${c.name}</span><span class="mono">${c.bps / 1000} kbps</span>`;
+      b.innerHTML = `<span>${c.name}</span><span class="mono">${c.bps / 1000} kbps · ${c.rate / 1000} kHz</span>`;
       b.onclick = () => pickCodec(c);
       row.append(b);
     }
@@ -567,8 +572,9 @@ function markPicked() {
   for (const b of document.querySelectorAll('.codec')) {
     b.setAttribute('aria-pressed', String(b.dataset.id === state.codec.id));
   }
-  $('send-codec').textContent = `${state.codec.name}, ${state.codec.bps / 1000} kbps`;
-  $('send-ratio').textContent = `${Math.round(PCM_KBPS / (state.codec.bps / 1000))}× smaller than 256 kbps PCM`;
+  const c = state.codec, pcm = pcmKbps(c.rate);
+  $('send-codec').textContent = `${c.name}, ${c.bps / 1000} kbps, ${c.rate / 1000} kHz`;
+  $('send-ratio').textContent = `${Math.round(pcm / (c.bps / 1000))}× smaller than ${pcm} kbps PCM`;
 }
 
 function pickCodec(c) {
