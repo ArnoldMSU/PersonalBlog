@@ -36,7 +36,7 @@ Cleaner *cleaner_create(int rate, int tail_ms, int flags) {
     int on = 1, off = 0;
     speex_preprocess_ctl(c->pre, SPEEX_PREPROCESS_SET_DENOISE,
                          flags & CLEAN_NOISE ? &on : &off);
-    int noise_db = -25;
+    int noise_db = -12; // gentle: -25 dB also ate fricatives and the high band
     speex_preprocess_ctl(c->pre, SPEEX_PREPROCESS_SET_NOISE_SUPPRESS, &noise_db);
     if (flags & CLEAN_LEVEL) {
         float level = 8000; // about -12 dBFS speech
