@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--size", default="448,32,64,128", help="GRU A, GRU B, head, cond")
     ap.add_argument("--lpc", default="env", choices=["env", "none"])
     ap.add_argument("--sn-out", default="regress", choices=["regress", "spread"])
-    ap.add_argument("--sn-base", default="dsp", choices=["dsp", "lpc"])
+    ap.add_argument("--sn-base", default="exc", choices=["dsp", "exc", "lpc"])
     ap.add_argument("--nll-weight", type=float, default=0.1)
     ap.add_argument("--tf-steps", type=int, default=20000, help="teacher-forced steps")
     ap.add_argument("--free-run", default="", help='after --tf-steps, rollout frames "2:N,4:N,8"')

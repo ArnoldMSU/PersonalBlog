@@ -76,7 +76,7 @@ def train(arch: str, steps: int = 150000, lr: float = 8e-4, lr_schedule: str = "
 
 @app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=HOURS * 3600)
 def train_sample(run: str = "samplenet-1m-c", steps: int = 14000,
-                 extra: str = "--on-the-fly --pulses v2 --batch 32 --sn-base dsp --tf-steps 0 "
+                 extra: str = "--on-the-fly --pulses v2 --batch 32 --sn-base exc --tf-steps 0 "
                               "--free-run 1:3000,2:7000,4:11000,8 --fr-batch 64 --fr-lr 3e-4"):
     """The sample-by-sample decoder (train_sample.py); resumes runs/<run>/last.pt."""
     import threading

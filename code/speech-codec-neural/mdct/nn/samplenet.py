@@ -108,6 +108,9 @@ class SampleNet(nn.Module):
         self.n, self.fs, self.h_a, self.h_b, self.lpc, self.out = n, fs, h_a, h_b, lpc, out
         # base="dsp": output sample = DSP decoder sample + learned correction, so the model starts
         # exactly at the DSP decoder and running on its own output cannot collapse to silence.
+        # base="exc": excitation domain. e_dsp = the DSP decode's own residual w.r.t. the envelope
+        # predictor; output s_t = prediction from the model's OWN past + e_dsp_t + r_t, so the
+        # learned r is a residual to our excitation, shaped by our envelope. r = 0 gives DSP.
         # base="lpc": output = envelope LPC prediction + learned residual (LPCNet-like).
         self.base = base
         win, C = mdct_mats(n)
@@ -158,7 +161,9 @@ class SampleNet(nn.Module):
         else:
             a = torch.zeros(*c.shape[:2], ORDER, device=c.device)
         self.d_wave = d                     # the DSP decode itself (waveform), base="dsp"
-        return c, a, preemph(d), self.pulse_window(u), self.lags(u)
+        d_pe = preemph(d)
+        self.e_dsp = d_pe - self.predict(d_pe, a)   # the DSP decode's excitation, base="exc"
+        return c, a, d_pe, self.pulse_window(u), self.lags(u)
 
     def pulse_window(self, u):
         """(B, L) -> (B, L, 16): u_{t-7} .. u_{t+8}, entries past the end of the hop zeroed."""
@@ -227,10 +232,12 @@ class SampleNet(nn.Module):
         e_hat, mu, ls = self._residual(hb)
         if self.base == "dsp":
             return self.d_wave + e_hat, (target - self.d_wave, mu, ls)
+        if self.base == "exc":
+            e_hat = self.e_dsp + e_hat
         # one-step waveform prediction: undo the pre-emphasis with the (noisy) past sample
         x_in = deemph_fast(s_in)
         y_hat = (p + e_hat) + PRE * F.pad(x_in, (1, 0))[:, :-1]
-        return y_hat, (s - p, mu, ls)
+        return y_hat, (s - p - (self.e_dsp if self.base == "exc" else 0), mu, ls)
 
     # ------------------------------------------------------------------ decoding
     def init_state(self, B=1, device="cpu"):
@@ -255,7 +262,7 @@ class SampleNet(nn.Module):
         W_dyn = torch.cat([Wih[:, :3], Wih[:, 4:6]], 1)          # s_{t-1}, p_t, e_{t-1}, s/e_{t-L}
         gb_static = cs @ self.gru_b.weight_ih_l0[:, self.h_a :].T + self.gru_b.bias_ih_l0
         ha, hb, hist, ehist, xw = st["ha"][0], st["hb"][0], st["hist"], st["ehist"], st["x"]
-        dw = self.d_wave
+        dw, ed = self.d_wave, self.e_dsp
         Whh_a, bhh_a, bih_a = self.gru_a.weight_hh_l0, self.gru_a.bias_hh_l0, self.gru_a.bias_ih_l0
         Wib_b = self.gru_b.weight_ih_l0[:, : self.h_a]
         Whh_b, bhh_b = self.gru_b.weight_hh_l0, self.gru_b.bias_hh_l0
@@ -279,10 +286,12 @@ class SampleNet(nn.Module):
                 xw_new = (dw[:, t] + e_hat).clamp(-1, 1)
                 s = xw_new - PRE * xw
             else:
-                s = (p + e_hat).clamp(-1, 1)
-                xw_new = s + PRE * xw
+                if self.base == "exc":     # own-past prediction + DSP excitation + residual
+                    e_hat = ed[:, t] + e_hat
+                xw_new = (p + e_hat + PRE * xw).clamp(-1, 1)
+                s = xw_new - PRE * xw
             if force is not None:
-                self.last_y.append(xw_new if self.base == "dsp" else s)
+                self.last_y.append(xw_new)          # one-step waveform prediction
                 s = force[:, t]
                 xw_new = s + PRE * xw
             e = s - p
