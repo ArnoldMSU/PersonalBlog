@@ -252,6 +252,8 @@ def main():
                     help='bindec: causal attention over past frames, "ctx,d,layers,heads" '
                          '(e.g. "32,256,2,4" = last 640 ms)')
     ap.add_argument("--lpcrnn", default="512,32", help="lpcrnn: GRU sizes H1,H2")
+    ap.add_argument("--conv-lr-scale", type=float, default=1.0,
+                    help="hybrid: LR factor for the conv stage (0 = frozen, GRU stage only)")
     ap.add_argument("--bd-gru", default="",
                     help='bindec: GRU memory across frames, "vec,H,layers" (pooled frame -> '
                          'GRU cells) or "conv,H,layers" (convolutional GRU along the bins)')
@@ -346,7 +348,17 @@ def main():
         else:
             gen_fwd = torch.compile(net, dynamic=False, mode=a.compile_mode)
         disc_fwd = torch.compile(disc, dynamic=False)
-    opt_g = torch.optim.Adam(net.parameters(), a.lr, weight_decay=1e-7)
+    if a.arch == "hybrid" and a.conv_lr_scale != 1.0:   # protect the trained conv stage
+        if a.conv_lr_scale == 0:
+            for p in net.conv.parameters():
+                p.requires_grad_(False)
+        groups = [dict(params=[p for n_, p in net.named_parameters()
+                               if not n_.startswith("conv.")], mult=1.0)]
+        if a.conv_lr_scale > 0:
+            groups.append(dict(params=list(net.conv.parameters()), mult=a.conv_lr_scale))
+        opt_g = torch.optim.Adam(groups, a.lr, weight_decay=1e-7)
+    else:
+        opt_g = torch.optim.Adam(net.parameters(), a.lr, weight_decay=1e-7)
     opt_d = torch.optim.Adam(disc.parameters(), a.lr, betas=(0.6, 0.99), weight_decay=1e-6)
     f = lambda s: lr_factor(s, a.steps, a.lr_min, a.lr, kind=a.lr_schedule)
     sch_g = torch.optim.lr_scheduler.LambdaLR(opt_g, f)
@@ -442,6 +454,8 @@ def main():
         if lr_scale != 1.0:
             for g in opt_g.param_groups:
                 g["lr"] *= lr_scale
+        for g in opt_g.param_groups:     # per-group LR factor (hybrid: conv stage)
+            g["lr"] *= g.get("mult", 1.0)
         feats, audio = chunks(feats, audio, T, N)
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
