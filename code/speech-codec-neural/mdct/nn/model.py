@@ -430,6 +430,11 @@ def build_from_checkpoint(ck):
         from .waxdec import BandSplitDecoder
         return BandSplitDecoder(ck["cfg"]["hop"], mastering=ck["mastering"],
                                 postnet=ck.get("postnet", False))
+    if ck["arch"] == "lpcrnn":
+        from .lpcrnn import LPCRNNDecoder
+        h1, h2 = (int(v) for v in ck.get("lpcrnn", "512,32").split(","))
+        return LPCRNNDecoder(ck["cfg"]["hop"], h1=h1, h2=h2, mastering=ck["mastering"],
+                             postnet=ck.get("postnet", False))
     if ck["arch"] == "bindec":
         from .bindec import BinConvDecoder
         ch, inner, nb = (int(v) for v in ck.get("bd_size", "64,128,5").split(","))
