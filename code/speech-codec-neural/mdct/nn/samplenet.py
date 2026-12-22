@@ -103,9 +103,13 @@ def levinson(r, order=ORDER):
 
 class SampleNet(nn.Module):
     def __init__(self, n=320, fs=16000, h_a=448, h_b=32, head=64, cond=128, lpc="env",
-                 out="regress"):
+                 out="regress", base="dsp"):
         super().__init__()
         self.n, self.fs, self.h_a, self.h_b, self.lpc, self.out = n, fs, h_a, h_b, lpc, out
+        # base="dsp": output sample = DSP decoder sample + learned correction, so the model starts
+        # exactly at the DSP decoder and running on its own output cannot collapse to silence.
+        # base="lpc": output = envelope LPC prediction + learned residual (LPCNet-like).
+        self.base = base
         win, C = mdct_mats(n)
         self.register_buffer("win", win); self.register_buffer("C", C)
         self.register_buffer("B", C * win)
@@ -153,6 +157,7 @@ class SampleNet(nn.Module):
                 a = levinson(r.reshape(-1, ORDER + 1)).reshape(*r.shape[:2], ORDER)
         else:
             a = torch.zeros(*c.shape[:2], ORDER, device=c.device)
+        self.d_wave = d                     # the DSP decode itself (waveform), base="dsp"
         return c, a, preemph(d), self.pulse_window(u), self.lags(u)
 
     def pulse_window(self, u):
@@ -220,6 +225,8 @@ class SampleNet(nn.Module):
         ha, _ = self.gru_a(torch.cat([ulaw(xs), uw, cs], -1))
         hb, _ = self.gru_b(torch.cat([ha, cs], -1))
         e_hat, mu, ls = self._residual(hb)
+        if self.base == "dsp":
+            return self.d_wave + e_hat, (target - self.d_wave, mu, ls)
         # one-step waveform prediction: undo the pre-emphasis with the (noisy) past sample
         x_in = deemph_fast(s_in)
         y_hat = (p + e_hat) + PRE * F.pad(x_in, (1, 0))[:, :-1]
@@ -230,10 +237,11 @@ class SampleNet(nn.Module):
         return {"ha": torch.zeros(1, B, self.h_a, device=device),
                 "hb": torch.zeros(1, B, self.h_b, device=device),
                 "hist": torch.zeros(B, LAG_MAX, device=device),     # s_{t-1} first
-                "ehist": torch.zeros(B, LAG_MAX, device=device)}    # e_{t-1} first
+                "ehist": torch.zeros(B, LAG_MAX, device=device),    # e_{t-1} first
+                "x": torch.zeros(B, device=device)}                 # last waveform sample
 
     def run(self, c, a, d, uw, lag, st, force=None):
-        """Generate (B, L) pre-emphasised samples, feeding back its own output; updates st.
+        """Generate (B, L) waveform samples, feeding back its own output; updates st.
         Differentiable when grad is on (free-running rollouts). force (B, L): feed these back
         instead (test: equals forward)."""
         B, L = d.shape
@@ -246,7 +254,8 @@ class SampleNet(nn.Module):
         gi_static = ulaw(d)[..., None] * Wih[:, 3] + torch.cat([uw, cs], -1) @ Wih[:, SLOTS:].T
         W_dyn = torch.cat([Wih[:, :3], Wih[:, 4:6]], 1)          # s_{t-1}, p_t, e_{t-1}, s/e_{t-L}
         gb_static = cs @ self.gru_b.weight_ih_l0[:, self.h_a :].T + self.gru_b.bias_ih_l0
-        ha, hb, hist, ehist = st["ha"][0], st["hb"][0], st["hist"], st["ehist"]
+        ha, hb, hist, ehist, xw = st["ha"][0], st["hb"][0], st["hist"], st["ehist"], st["x"]
+        dw = self.d_wave
         Whh_a, bhh_a, bih_a = self.gru_a.weight_hh_l0, self.gru_a.bias_hh_l0, self.gru_a.bias_ih_l0
         Wib_b = self.gru_b.weight_ih_l0[:, : self.h_a]
         Whh_b, bhh_b = self.gru_b.weight_hh_l0, self.gru_b.bias_hh_l0
@@ -266,22 +275,29 @@ class SampleNet(nn.Module):
             ha = cell(gi_static[:, t] + dyn @ W_dyn.T + bih_a, ha, Whh_a, bhh_a)
             hb = cell(ha @ Wib_b.T + gb_static[:, t], hb, Whh_b, bhh_b)
             e_hat = self._residual(hb)[0]
-            s = (p + e_hat).clamp(-1, 1)
+            if self.base == "dsp":         # waveform sample = DSP + correction
+                xw_new = (dw[:, t] + e_hat).clamp(-1, 1)
+                s = xw_new - PRE * xw
+            else:
+                s = (p + e_hat).clamp(-1, 1)
+                xw_new = s + PRE * xw
             if force is not None:
-                self.last_y.append(s)
+                self.last_y.append(xw_new if self.base == "dsp" else s)
                 s = force[:, t]
+                xw_new = s + PRE * xw
             e = s - p
-            outs.append(s)
+            xw = xw_new
+            outs.append(xw)
             hist = torch.cat([s[:, None], hist[:, :-1]], 1)
             ehist = torch.cat([e[:, None], ehist[:, :-1]], 1)
-        st.update(ha=ha[None], hb=hb[None], hist=hist, ehist=ehist)
+        st.update(ha=ha[None], hb=hb[None], hist=hist, ehist=ehist, x=xw)
         return torch.stack(outs, 1)
 
     def generate(self, feats, st=None):
         """Free-running waveform for whole segments: feats (B, T, F) -> (B, (T-1)N)."""
         c, a, d, uw, lag = self.frames(feats)
         st = st or self.init_state(len(feats), feats.device)
-        return deemph_fast(self.run(c, a, d, uw, lag, st))
+        return self.run(c, a, d, uw, lag, st)
 
     @torch.no_grad()
     def decode(self, feats):

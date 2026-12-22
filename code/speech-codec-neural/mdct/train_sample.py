@@ -43,6 +43,7 @@ def main():
     ap.add_argument("--size", default="448,32,64,128", help="GRU A, GRU B, head, cond")
     ap.add_argument("--lpc", default="env", choices=["env", "none"])
     ap.add_argument("--sn-out", default="regress", choices=["regress", "spread"])
+    ap.add_argument("--sn-base", default="dsp", choices=["dsp", "lpc"])
     ap.add_argument("--nll-weight", type=float, default=0.1)
     ap.add_argument("--tf-steps", type=int, default=20000, help="teacher-forced steps")
     ap.add_argument("--free-run", default="", help='after --tf-steps, rollout frames "2:N,4:N,8"')
@@ -84,7 +85,7 @@ def main():
         coder = OnTheFlyCoder(ds.kbps, dev)
     N, fs = ds.hop, ds.fs
     ha, hb, emb, cond = (int(v) for v in a.size.split(","))
-    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out).to(dev)
+    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base).to(dev)
     fr_sched = [(int(t.split(":")[0]), int(t.split(":")[1]) if ":" in t else a.steps)
                 for t in a.free_run.split(",")] if a.free_run else []
     from nn.losses import multires_stft_loss
