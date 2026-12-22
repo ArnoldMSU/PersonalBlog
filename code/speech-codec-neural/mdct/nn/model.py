@@ -436,7 +436,7 @@ def build_from_checkpoint(ck):
         return BinConvDecoder(ck["cfg"]["hop"], ch=ch, inner=inner, blocks=nb, mastering=ck["mastering"],
                               noise=ck.get("noise_in", False),
                               noise_synth=ck.get("noise_synth", False),
-                              attn=ck.get("attn", ""),
+                              attn=ck.get("attn", ""), gru=ck.get("gru", ""),
                               postnet=ck.get("postnet", False))
     return ExcitationNet(ck["arch"], ck["mastering"], ck["cfg"]["hop"], ck.get("postnet", False),
                          ck.get("feedback", False), ck.get("head", "linear"))

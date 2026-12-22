@@ -94,12 +94,66 @@ class _PastAttention(nn.Module):
         return h * (1 + g[:, :, None]) + b[:, :, None], new
 
 
+class _GRUMemory(nn.Module):
+    """Recurrent memory carried across frames, in one of two shapes:
+    "vec":  the frame's first hidden layer pooled over bins -> stacked GRU cells (hidden H)
+            -> per-channel FiLM and a per-position gain on that layer;
+    "conv": a convolutional GRU along the bins: the state keeps one vector per position
+            (B, H, L), so the memory has the same frequency detail as the decoder.
+    Outputs start at zero, so a checkpoint without the memory decodes exactly as before."""
+
+    def __init__(self, ch, L, kind="vec", H=512, layers=2):
+        super().__init__()
+        self.kind, self.H, self.nl, self.L = kind, H, layers, L
+        if kind == "vec":
+            self.tok = nn.Linear(2 * ch, H)
+            self.cells = nn.ModuleList(nn.GRUCell(H, H) for _ in range(layers))
+            self.film = nn.Linear(H, 2 * ch)
+            self.pos = nn.Linear(H, L)
+            for m in (self.film, self.pos):
+                nn.init.zeros_(m.weight); nn.init.zeros_(m.bias)
+        elif kind == "conv":
+            self.zr = nn.ModuleList(nn.Conv1d((ch if i == 0 else H) + H, 2 * H, 3, padding=1)
+                                    for i in range(layers))
+            self.cand = nn.ModuleList(nn.Conv1d((ch if i == 0 else H) + H, H, 3, padding=1)
+                                      for i in range(layers))
+            self.out = nn.Conv1d(H, ch, 1)
+            nn.init.zeros_(self.out.weight); nn.init.zeros_(self.out.bias)
+        else:
+            raise ValueError(kind)
+
+    def init_state(self, B, device):
+        shape = (B, self.H) if self.kind == "vec" else (B, self.H, self.L)
+        return [torch.zeros(*shape, device=device) for _ in range(self.nl)]
+
+    def forward(self, h, state):
+        if state is None:
+            state = self.init_state(h.shape[0], h.device)
+        new = []
+        if self.kind == "vec":
+            x = self.tok(torch.cat([h.mean(-1), h.amax(-1)], 1))
+            for cell, s in zip(self.cells, state):
+                x = cell(x, s)
+                new.append(x)
+            g, b = self.film(x).chunk(2, -1)
+            h = h * (1 + g[:, :, None]) + b[:, :, None] + self.pos(x)[:, None, :]
+        else:
+            x = h
+            for zr, cand, s in zip(self.zr, self.cand, state):
+                z, r = torch.sigmoid(zr(torch.cat([x, s], 1))).chunk(2, 1)
+                s = (1 - z) * s + z * torch.tanh(cand(torch.cat([x, r * s], 1)))
+                new.append(s)
+                x = s
+            h = h + self.out(x)
+        return h, new
+
+
 class BinConvDecoder(nn.Module):
     """API-compatible with ExcitationNet: forward(feats, detach_feedback) -> (V, waveform),
     where V is (blocks, B, T, N) for deep supervision; init_state / step for streaming."""
 
     def __init__(self, n=320, ch=64, inner=128, blocks=5, decays=12, mastering=True,
-                 postnet=True, noise=False, noise_synth=False, attn=""):
+                 postnet=True, noise=False, noise_synth=False, attn="", gru=""):
         super().__init__()
         self.n, self.K, self.D, self.noise = n, blocks, decays, noise
         c_in = 5 + decays + int(noise)             # V_p, logE, DSP est., kbps, prev X, EMA (+ z)
@@ -112,6 +166,11 @@ class BinConvDecoder(nn.Module):
         if attn:   # "ctx,d,layers,heads": causal attention over past frames
             c, d, nl, nh = (int(v) for v in attn.split(","))
             self.attn = _PastAttention(ch, d, nl, nh, c)
+        self.gru_cfg = gru
+        self.gru = None
+        if gru:   # "vec,H,layers" or "conv,H,layers": recurrent memory across frames
+            kind, H, nl = gru.split(",")
+            self.gru = _GRUMemory(ch, n // 4, kind, int(H), int(nl))
         self.blocks = nn.ModuleList(_ConvBlock(ch, inner) for _ in range(blocks))
         self.synth = nn.ModuleList(nn.Conv1d(ch, 4, 3, padding=1) for _ in range(blocks))
         self.short = nn.ModuleList(nn.Conv1d(ch + 4, ch, 3, padding=1) for _ in range(blocks))
@@ -157,8 +216,13 @@ class BinConvDecoder(nn.Module):
         x = _l2d(x)
         x = x * torch.sigmoid(self.gate(x))
         h = self.conv_in(x)
+        mem = self.attn is not None or self.gru is not None
+        if mem:
+            cache = dict(cache or {})
         if self.attn is not None:
-            h, cache = self.attn(h, cache)
+            h, cache["attn"] = self.attn(h, cache.get("attn"))
+        if self.gru is not None:
+            h, cache["gru"] = self.gru(h, cache.get("gru"))
         V, Vs = Vp, []
         for blk, syn, sh in zip(self.blocks, self.synth, self.short):
             h = blk(h)
@@ -172,7 +236,7 @@ class BinConvDecoder(nn.Module):
             X = g * E * V
         if self.master is not None:
             X = self.master.spectral(X, h.mean(-1))
-        if self.attn is not None:
+        if mem:
             return torch.stack(Vs), X, cache
         return torch.stack(Vs), X
 
@@ -187,7 +251,7 @@ class BinConvDecoder(nn.Module):
         """Load a checkpoint made without the noise channel: the new input channel starts
         with zero weights (the network ignores it until training gives it a use)."""
         own = self.state_dict()
-        sd = {**{k: v for k, v in own.items() if k.startswith(("noise_", "attn."))}, **sd}   # new parts
+        sd = {**{k: v for k, v in own.items() if k.startswith(("noise_", "attn.", "gru."))}, **sd}   # new parts
         c_new, c_old = self.c_in, self.c_in - 1
         old_idx = torch.tensor([b * c_new + c for b in range(4) for c in range(c_old)])
         for k, v in sd.items():
@@ -212,10 +276,10 @@ class BinConvDecoder(nn.Module):
         ema = feats.new_zeros(Bsz, self.D, self.n)
         Vs, Xs, cache = [], [], None
         for t in range(T):
-            if self.attn is not None:
+            if self.attn is not None or self.gru is not None:
                 V, X, cache = self.frame(feats[:, t], x_prev, ema, cache)
                 if detach_feedback is True:
-                    cache = [c.detach() for c in cache]
+                    cache = {k: [c.detach() for c in v] for k, v in cache.items()}
             else:
                 V, X = self.frame(feats[:, t], x_prev, ema)
             Vs.append(V); Xs.append(X)
@@ -236,14 +300,18 @@ class BinConvDecoder(nn.Module):
         if self.attn is not None:
             st["attn"] = [torch.zeros(B, self.attn.ctx, self.attn.d, device=device)
                           for _ in self.attn.qkv]
+        if self.gru is not None:
+            st["gru"] = self.gru.init_state(B, device)
         return st
 
     @torch.no_grad()
     def step(self, feat, state):
-        if self.attn is not None:
-            _, X, cache = self.frame(feat[:, 0], state["x"], state["ema"], state["attn"])
-            for c_old, c_new in zip(state["attn"], cache):
-                c_old.copy_(c_new)
+        if self.attn is not None or self.gru is not None:
+            mem = {k: state[k] for k in ("attn", "gru") if k in state}
+            _, X, cache = self.frame(feat[:, 0], state["x"], state["ema"], mem)
+            for k in mem:                       # in place: fixed storage for CUDA Graphs
+                for c_old, c_new in zip(state[k], cache[k]):
+                    c_old.copy_(c_new)
         else:
             _, X = self.frame(feat[:, 0], state["x"], state["ema"])
         x, ema = self._update(X, state["x"], state["ema"], True)
