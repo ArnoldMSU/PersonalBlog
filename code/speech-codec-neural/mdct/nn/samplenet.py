@@ -143,13 +143,14 @@ class SampleNet(nn.Module):
         h = torch.tanh(self.fconv1(F.pad(x, (2, 0))))
         h = torch.tanh(self.fconv2(F.pad(h, (2, 0))))
         c = torch.tanh(self.fdense(h.transpose(1, 2)))[:, 1:]        # hop j uses frames <= j+1
-        if self.lpc == "env":   # power of hop j ~ mean of frames j and j+1
-            P = torch.exp(2 * lge.float())
-            P = 0.5 * (P[:, :-1] + P[:, 1:])
-            r = P @ self.acf
-            r = r / r[..., :1].clamp_min(1e-12)
-            r[..., 0] = r[..., 0] * 1.0001
-            a = levinson(r.reshape(-1, ORDER + 1)).reshape(*r.shape[:2], ORDER)
+        if self.lpc == "env":   # power of hop j ~ mean of frames j and j+1; fp32 (bf16 breaks Levinson)
+            with torch.autocast(lge.device.type, enabled=False):
+                P = torch.exp(2 * lge.float())
+                P = 0.5 * (P[:, :-1] + P[:, 1:])
+                r = P @ self.acf.float()
+                r = r / r[..., :1].clamp_min(1e-12)
+                r[..., 0] = r[..., 0] * 1.0001
+                a = levinson(r.reshape(-1, ORDER + 1)).reshape(*r.shape[:2], ORDER)
         else:
             a = torch.zeros(*c.shape[:2], ORDER, device=c.device)
         return c, a, preemph(d), self.pulse_window(u), self.lags(u)
