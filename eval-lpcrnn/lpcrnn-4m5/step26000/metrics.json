@@ -1,0 +1,26 @@
+{
+ "3kbps": {
+  "pesq_dsp": 1.368,
+  "stoi_dsp": 0.847,
+  "pesq_net": 1.5,
+  "stoi_net": 0.858
+ },
+ "4kbps": {
+  "pesq_dsp": 1.47,
+  "stoi_dsp": 0.858,
+  "pesq_net": 1.683,
+  "stoi_net": 0.873
+ },
+ "6kbps": {
+  "pesq_dsp": 1.73,
+  "stoi_dsp": 0.885,
+  "pesq_net": 2.053,
+  "stoi_net": 0.897
+ },
+ "8kbps": {
+  "pesq_dsp": 2.066,
+  "stoi_dsp": 0.915,
+  "pesq_net": 2.456,
+  "stoi_net": 0.92
+ }
+}
