@@ -157,9 +157,13 @@ def main():
         for i, k in enumerate(ks):
             sl = slice(i * nc, (i + 1) * nc)
             m, md = scores(x[sl], y[sl]), scores(x[sl], d[sl])
+            # how far the network moved from the DSP decode, dB (shrinking = drifting back to DSP)
+            m["net_minus_dsp_db"] = (10 * torch.log10((y[sl] - d[sl]).pow(2).sum()
+                                                       / (d[sl].pow(2).sum() + 1e-12) + 1e-12)).item()
             for name in m:
                 tb.add_scalar(f"val_{name}/{k}kbps_network", m[name], step)
-                tb.add_scalar(f"val_{name}/{k}kbps_dsp_only", md[name], step)
+                if name in md:
+                    tb.add_scalar(f"val_{name}/{k}kbps_dsp_only", md[name], step)
             res[k] = {"net": m, "dsp": md}
             for j in range(nc):
                 sf.write(cdir / f"clip{j}_{k}kbps_net.wav", y[sl][j].cpu().numpy(), fs)
