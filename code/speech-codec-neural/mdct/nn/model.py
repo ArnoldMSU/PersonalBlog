@@ -430,6 +430,13 @@ def build_from_checkpoint(ck):
         from .waxdec import BandSplitDecoder
         return BandSplitDecoder(ck["cfg"]["hop"], mastering=ck["mastering"],
                                 postnet=ck.get("postnet", False))
+    if ck["arch"] == "hybrid":
+        from .hybrid import HybridDecoder
+        ch, inner, nb = (int(v) for v in ck.get("bd_size", "160,320,6").split(","))
+        h1, h2 = (int(v) for v in ck.get("lpcrnn", "1024,32").split(","))
+        return HybridDecoder(ck["cfg"]["hop"], ch, inner, nb, h1, h2, mastering=ck["mastering"],
+                             postnet=ck.get("postnet", False), noise=ck.get("noise_in", False),
+                             noise_synth=ck.get("noise_synth", False))
     if ck["arch"] == "lpcrnn":
         from .lpcrnn import LPCRNNDecoder
         h1, h2 = (int(v) for v in ck.get("lpcrnn", "512,32").split(","))

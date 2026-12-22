@@ -65,14 +65,18 @@ class LPCRNNDecoder(nn.Module):
         i = corr.detach().argmax(1)
         return win[torch.arange(len(i), device=i.device), i]
 
-    def frame(self, feat, state):
+    def frame(self, feat, state, V_base=None):
         """feat (B, 3N+2); state: h1 (1, B, H1), h2 (1, B, H2), r_prev (B, N),
         buf (B, LAG_MAX + N) past excitation in units of the frame gain."""
         n, K = self.n, self.K
         logE, p, logg, kb = feat.split([n, 2 * n, 1, 1], -1)
         g, E = torch.exp(logg), torch.exp(logE)
-        Vp = p @ self.B.T
-        p_new = p[:, n:]                                      # the hop's new samples
+        if V_base is None:      # standalone: refine the decoded pulses
+            Vp = p @ self.B.T
+            p_new = p[:, n:]                                  # the hop's new samples
+        else:                   # second stage: refine another decoder's excitation
+            Vp = V_base
+            p_new = (V_base @ self.B)[:, n:]
         shaped = ((E * Vp) @ self.B)[:, n:]                   # pulses through the envelope
         past = self._pitch(p_new, state["buf"])
         Bsz = feat.shape[0]
@@ -89,7 +93,7 @@ class LPCRNNDecoder(nn.Module):
         r = self.head(o2.transpose(1, 2)).transpose(1, 2).reshape(Bsz, n)   # (B, N)
         V = Vp + torch.cat([state["r"], r], -1) @ self.B.T
         X = g * E * V
-        if self.master is not None:
+        if self.master is not None and V_base is None:
             X = self.master.spectral(X, o1[:, -1])
         ex = p_new + r                                        # this hop's excitation
         buf = torch.cat([state["buf"][:, n:], ex], -1)

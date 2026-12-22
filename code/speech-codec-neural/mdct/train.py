@@ -30,6 +30,7 @@ from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_lo
 from nn.bindec import BinConvDecoder
 from nn.waxdec import BandSplitDecoder
 from nn.lpcrnn import LPCRNNDecoder
+from nn.hybrid import HybridDecoder
 from nn.losses import wavelet_loss
 from nn.model import ExcitationNet, count_params, dsp_decode, mdct
 
@@ -319,6 +320,12 @@ def main():
                              postnet=a.postnet, noise=a.noise_in,
                              noise_synth=a.noise_synth, attn=a.bd_attn,
                              gru=a.bd_gru).to(dev)
+    elif a.arch == "hybrid":   # per-bin conv decoder + GRU stage over 1 ms blocks
+        ch, inner, nb = (int(v) for v in a.bd_size.split(","))
+        h1, h2 = (int(v) for v in a.lpcrnn.split(","))
+        net = HybridDecoder(N, ch, inner, nb, h1, h2, mastering=not a.no_mastering,
+                            postnet=a.postnet, noise=a.noise_in,
+                            noise_synth=a.noise_synth).to(dev)
     elif a.arch == "lpcrnn":   # LPCNet-style GRUs over 1 ms blocks (2023 design, ported)
         h1, h2 = (int(v) for v in a.lpcrnn.split(","))
         net = LPCRNNDecoder(N, h1=h1, h2=h2, mastering=not a.no_mastering,
@@ -439,7 +446,7 @@ def main():
         target = audio[:, N : T * N]
         logGE = net.split(feats)[0]
         with torch.autocast(**amp):
-            if a.arch in ("bindec", "waxdec", "lpcrnn"):   # feedback detached in pretraining
+            if a.arch in ("bindec", "waxdec", "lpcrnn", "hybrid"):   # feedback detached in pretraining
                 U, y = gen_fwd(feats, detach_feedback=step < a.pretrain_steps)
             elif a.feedback:   # detached in pretraining, then the gradient ramps in
                 ramp = (step - a.pretrain_steps) / max(1, a.fb_handover)
