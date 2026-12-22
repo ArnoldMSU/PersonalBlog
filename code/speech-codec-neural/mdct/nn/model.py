@@ -441,7 +441,7 @@ def build_from_checkpoint(ck):
         from .lpcrnn import LPCRNNDecoder
         h1, h2 = (int(v) for v in ck.get("lpcrnn", "512,32").split(","))
         return LPCRNNDecoder(ck["cfg"]["hop"], h1=h1, h2=h2, mastering=ck["mastering"],
-                             postnet=ck.get("postnet", False))
+                             postnet=ck.get("postnet", False), conv=ck.get("lpcrnn_conv", ""))
     if ck["arch"] == "bindec":
         from .bindec import BinConvDecoder
         ch, inner, nb = (int(v) for v in ck.get("bd_size", "64,128,5").split(","))

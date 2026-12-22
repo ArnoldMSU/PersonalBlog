@@ -22,6 +22,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .bindec import _ConvBlock, _c, _d2l, _l2d
 from .model import Mastering, PostNet, imdct_ola, mdct_mats
 
 BLOCK = 16          # samples per GRU step
@@ -33,7 +34,7 @@ class LPCRNNDecoder(nn.Module):
     """API-compatible with BinConvDecoder: forward(feats, detach_feedback) -> (V, waveform),
     V is (1, B, T, N); init_state / step for streaming."""
 
-    def __init__(self, n=320, h1=512, h2=32, emb=224, mastering=True, postnet=True):
+    def __init__(self, n=320, h1=512, h2=32, emb=224, mastering=True, postnet=True, conv=""):
         super().__init__()
         assert n % BLOCK == 0
         self.n, self.K, self.h1, self.h2 = n, n // BLOCK, h1, h2
@@ -44,6 +45,25 @@ class LPCRNNDecoder(nn.Module):
         self.head = nn.Sequential(nn.Conv1d(h2, 32, 1), nn.Tanh(), nn.Conv1d(32, 32, 1), nn.Tanh(),
                                   nn.Conv1d(32, BLOCK, 1))
         nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
+        # optional conv layers (--lpcrnn-conv "front,ch,inner,blocks"), all zero at the output
+        # so a GRU-only checkpoint loads and decodes exactly as before:
+        #  front  conv stack along the hop's 20 blocks, added to the GRU 1 input
+        #  post   per-bin conv stack on the frame's spectrum after the GRUs: a correction dV
+        #         to the excitation spectrum (high bands, fricatives)
+        self.conv_cfg, self.front, self.post_conv = conv, None, None
+        if conv:
+            fc, ch, inner, nb = (int(v) for v in conv.split(","))
+            if fc:
+                self.front = nn.Sequential(nn.Conv1d(d1, fc, 3, padding=1), nn.GELU(),
+                                           nn.Conv1d(fc, fc, 3, padding=1), nn.GELU(),
+                                           nn.Conv1d(fc, d1, 3, padding=1))
+                nn.init.zeros_(self.front[-1].weight); nn.init.zeros_(self.front[-1].bias)
+            if nb:
+                self.post_in = nn.Conv1d(4 * 5, ch, 5, padding=2, padding_mode="replicate")
+                self.post_ctx = nn.Linear(h1 + h2, ch)
+                self.post_conv = nn.ModuleList(_ConvBlock(ch, inner) for _ in range(nb))
+                self.post_out = nn.Conv1d(ch, 4, 3, padding=1)
+                nn.init.zeros_(self.post_out.weight); nn.init.zeros_(self.post_out.bias)
         self.master = Mastering(h1, n) if mastering else None
         self.post = PostNet() if postnet else None
         win, C = mdct_mats(n)
@@ -88,16 +108,30 @@ class LPCRNNDecoder(nn.Module):
         env = torch.cat([envl, envs], -1)[:, None].expand(-1, K, -1)
         glob = torch.cat([logg, kb], -1)[:, None].expand(-1, K, -1)
         x1 = torch.cat([x48, self.emb(x48), env, glob], -1)
+        if self.front is not None:
+            x1 = x1 + self.front(x1.transpose(1, 2)).transpose(1, 2)
         o1, h1 = self.gru1(x1, state["h1"])
         o2, h2 = self.gru2(torch.cat([o1, blk(p_new), env], -1), state["h2"])
         r = self.head(o2.transpose(1, 2)).transpose(1, 2).reshape(Bsz, n)   # (B, N)
         V = Vp + torch.cat([state["r"], r], -1) @ self.B.T
+        if self.post_conv is not None:
+            ch = torch.stack([V, Vp, logE, _c(E * V), kb.expand(-1, n)], 1)   # (B, 5, N)
+            h = self.post_in(_l2d(ch)) + self.post_ctx(torch.cat([o1[:, -1], o2[:, -1]], -1))[:, :, None]
+            for blk in self.post_conv:
+                h = blk(h)
+            V = V + _d2l(self.post_out(h))[:, 0]
         X = g * E * V
         if self.master is not None and V_base is None:
             X = self.master.spectral(X, o1[:, -1])
         ex = p_new + r                                        # this hop's excitation
         buf = torch.cat([state["buf"][:, n:], ex], -1)
         return V, X, {"h1": h1, "h2": h2, "r": r, "buf": buf}
+
+    def load_expanding(self, sd):
+        """Load a checkpoint without the conv layers: the new layers keep their init (zero
+        output), so the model decodes exactly as the checkpoint did."""
+        own = self.state_dict()
+        self.load_state_dict({**{k: v for k, v in own.items() if k not in sd}, **sd})
 
     def init_state(self, B=1, device="cpu"):
         return {"h1": torch.zeros(1, B, self.h1, device=device),
