@@ -91,6 +91,13 @@ def train_sample(run: str = "samplenet-1m-c", steps: int = 14000,
         stop.set(); vol.commit()
 
 
+@app.function(volumes={V: vol}, gpu=GPU, cpu=4, memory=32768, timeout=1200)
+def bench_sample(run: str = "samplenet-1m-c", batches: str = "64,256,512,1024", frames: str = "2,8"):
+    """Seconds per free-running SampleNet step per rollout batch and length (~5 min)."""
+    vol.reload()
+    sh(f"python scripts/bench_sample.py --ckpt {RUNS}/{run}/last.pt --batches {batches} --frames {frames}")
+
+
 # ---------------------------------------------------------------- quick iteration
 SMALL = f"{V}/mdct/pulses-small"
 
