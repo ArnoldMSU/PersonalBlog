@@ -24,8 +24,15 @@ class HybridDecoder(nn.Module):
         self.conv = BinConvDecoder(n, ch=ch, inner=inner, blocks=blocks, mastering=mastering,
                                    postnet=postnet, noise=noise, noise_synth=noise_synth)
         self.rnn = LPCRNNDecoder(n, h1=h1, h2=h2, mastering=False, postnet=False)
-        self.win, self.C = self.conv.win, self.conv.C
         self.post, self.master = self.conv.post, self.conv.master
+
+    @property
+    def win(self):            # the conv stage's buffers, so they follow .to(device)
+        return self.conv.win
+
+    @property
+    def C(self):
+        return self.conv.C
 
     def split(self, feats):
         return self.conv.split(feats)
