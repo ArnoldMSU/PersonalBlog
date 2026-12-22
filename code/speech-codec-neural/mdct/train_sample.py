@@ -1,0 +1,213 @@
+"""Train the sample-by-sample decoder (nn/samplenet.py) on our MDCT-LPC features.
+
+    python train_sample.py --data data/pulses --on-the-fly --out runs/samplenet-1m
+
+Loss: cross-entropy of the next residual sample over 256 mu-law levels, teacher-forced (true past
+samples with injected noise), so a whole segment trains in one cuDNN GRU pass.
+Curriculum (short and easy first, then longer and harder, as in the rollout ladder):
+  --seg-schedule  segment length in 20 ms frames, e.g. "8:3000,16:8000,32"
+  --noise         injected noise on the fed-back past, in mu-law levels, ramped 0 -> max over
+                  --noise-ramp steps, so the model learns to recover from its own errors.
+Validation:
+  every --val-every    teacher-forced cross-entropy on held-out clips (fast)
+  every --decode-every sampled decode of held-out clips at every bitrate: PESQ-WB, DNSMOS (and
+                       segSNR, low by nature for a sampled output), wav files in out/clips/stepN
+"""
+import argparse, json, math, random, time
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import torch
+import torch.nn.functional as F
+from torch.utils.tensorboard import SummaryWriter
+
+from nn.data import Segments
+from nn.model import dsp_decode
+from nn.samplenet import SampleNet
+from train import _pesq, augment_chain, chunks
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--extra-audio", default="")
+    ap.add_argument("--kbps", default="")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--on-the-fly", action="store_true")
+    ap.add_argument("--pulses", default="v2")
+    ap.add_argument("--aug-chain", type=float, default=0.0)
+    ap.add_argument("--size", default="384,32,32,128", help="GRU A, GRU B, embedding, cond")
+    ap.add_argument("--lpc", default="env", choices=["env", "none"])
+    ap.add_argument("--steps", type=int, default=30000)
+    ap.add_argument("--batch", type=int, default=64)
+    ap.add_argument("--seg-schedule", default="8:3000,16:10000,32")
+    ap.add_argument("--noise", type=float, default=1.5)
+    ap.add_argument("--noise-ramp", type=int, default=3000)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--lr-min", type=float, default=2e-5)
+    ap.add_argument("--warmup", type=int, default=500)
+    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--log-every", type=int, default=50)
+    ap.add_argument("--val-every", type=int, default=500)
+    ap.add_argument("--decode-every", type=int, default=2000)
+    ap.add_argument("--ckpt-every", type=int, default=1000)
+    ap.add_argument("--val-clips", type=int, default=4)
+    ap.add_argument("--val-frames", type=int, default=150)
+    ap.add_argument("--temp", type=float, default=1.0)
+    ap.add_argument("--resume", default="")
+    a = ap.parse_args()
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    sched = [(int(t.split(":")[0]), int(t.split(":")[1]) if ":" in t else a.steps)
+             for t in a.seg_schedule.split(",")]
+    t_max = max(t for t, _ in sched) + 1
+    import features
+    features.set_version(a.pulses)
+    ds = Segments(a.data, t_max, [int(k) for k in a.kbps.split(",")] if a.kbps else None,
+                  audio_only=a.on_the_fly,
+                  extra_audio=[r for r in a.extra_audio.split(",") if r] if a.on_the_fly else ())
+    coder = None
+    if a.on_the_fly:
+        from gpu_coder import OnTheFlyCoder
+        coder = OnTheFlyCoder(ds.kbps, dev)
+    N, fs = ds.hop, ds.fs
+    ha, hb, emb, cond = (int(v) for v in a.size.split(","))
+    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc).to(dev)
+    opt = torch.optim.AdamW(net.parameters(), a.lr, betas=(0.9, 0.99), weight_decay=0.0)
+    step = 0
+    if a.resume:
+        ck = torch.load(a.resume, map_location=dev)
+        net.load_state_dict(ck["net"]); opt.load_state_dict(ck["opt"]); step = ck["step"]
+    n_par = sum(p.numel() for p in net.parameters())
+    cfg = vars(a) | {"params": n_par, "fs": fs, "hop": N, "kbps_list": ds.kbps}
+    (out / "config.json").write_text(json.dumps(cfg, indent=1))
+    tb = SummaryWriter(out / "tb", flush_secs=30)
+    print(f"samplenet: {n_par:,} params on {dev}", flush=True)
+
+    # held-out clips at every bitrate, coded like the training data
+    val = {k: (f.to(dev), x.to(dev)) for k, (f, x) in ds.examples(a.val_clips, a.val_frames).items()}
+    if coder is not None:
+        val = {k: (coder(x, torch.full((len(x),), k, device=dev))[0], x) for k, (f, x) in val.items()}
+    try:
+        from torchmetrics.functional.audio.dnsmos import (
+            deep_noise_suppression_mean_opinion_score as _dns)
+        dnsmos = lambda y: _dns(y.cpu(), fs, False)[..., 3].mean().item()
+        dnsmos(torch.zeros(1, fs) + 1e-3)
+    except Exception as e:
+        print(f"DNSMOS off: {e}", flush=True)
+        dnsmos = None
+
+    def scores(x, y):
+        t = x[:, N : N + y.shape[1]]
+        e = (t - y).pow(2)
+        n = t.shape[1] // N * N
+        seg = 10 * torch.log10(t[:, :n].reshape(len(t), -1, N).pow(2).sum(-1)
+                               / (e[:, :n].reshape(len(t), -1, N).sum(-1) + 1e-12) + 1e-12)
+        m = {"segsnr_db": seg.clamp(-10, 35).mean().item(),
+             "pesq_wb": float(np.mean([_pesq(fs, r, d) for r, d in
+                                       zip(t.cpu().double().numpy(), y.clamp(-1, 1).cpu().double().numpy())]))}
+        if dnsmos:
+            m["dnsmos_ovrl"] = dnsmos(y)
+        return m
+
+    @torch.no_grad()
+    def validate_ce():
+        net.eval(); ces = []
+        for k, (f, x) in val.items():
+            T = f.shape[1]
+            lg, tq = net(f, x[:, N : T * N])
+            ce = F.cross_entropy(lg.float().transpose(1, 2), tq).item()
+            tb.add_scalar(f"val_ce/{k}kbps", ce, step); ces.append(ce)
+        net.train()
+        tb.add_scalar("val/ce_mean", sum(ces) / len(ces), step)
+        return sum(ces) / len(ces)
+
+    @torch.no_grad()
+    def validate_decode():
+        net.eval()
+        ks = list(val)
+        f = torch.cat([val[k][0] for k in ks]); x = torch.cat([val[k][1] for k in ks])
+        t0 = time.time()
+        y = torch.nan_to_num(net.decode(f, a.temp).float())
+        dt = time.time() - t0
+        d = dsp_decode(f, net.win, net.C).float()
+        res, nc = {}, a.val_clips
+        cdir = out / "clips" / f"step{step}"; cdir.mkdir(parents=True, exist_ok=True)
+        for i, k in enumerate(ks):
+            sl = slice(i * nc, (i + 1) * nc)
+            m, md = scores(x[sl], y[sl]), scores(x[sl], d[sl])
+            for name in m:
+                tb.add_scalar(f"val_{name}/{k}kbps_network", m[name], step)
+                tb.add_scalar(f"val_{name}/{k}kbps_dsp_only", md[name], step)
+            res[k] = {"net": m, "dsp": md}
+            for j in range(nc):
+                sf.write(cdir / f"clip{j}_{k}kbps_net.wav", y[sl][j].cpu().numpy(), fs)
+                sf.write(cdir / f"clip{j}_{k}kbps_dsp.wav", d[sl][j].cpu().numpy(), fs)
+                if i == 0:
+                    sf.write(cdir / f"clip{j}_orig.wav", x[sl][j, N : N + y.shape[1]].cpu().numpy(), fs)
+        (cdir / "metrics.json").write_text(json.dumps(res, indent=1))
+        means = {n: float(np.mean([r["net"][n] for r in res.values()])) for n in next(iter(res.values()))["net"]}
+        for n, v in means.items():
+            tb.add_scalar(f"val/{n}_mean", v, step)
+        net.train()
+        print(f"decode {step} ({dt:.0f} s for {y.numel() / fs:.0f} s of audio) "
+              + " ".join(f"{n} {v:.3f}" for n, v in means.items()), flush=True)
+
+    dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers, pin_memory=dev == "cuda",
+                                     persistent_workers=a.workers > 0,
+                                     prefetch_factor=4 if a.workers else None)
+    it = iter(dl)
+    if step == 0:
+        validate_ce(); validate_decode()
+    amp = dict(device_type="cuda", dtype=torch.bfloat16, enabled=dev == "cuda")
+    t0 = time.time()
+    while step < a.steps:
+        if coder is None:
+            feats, audio = (v.to(dev, non_blocking=True) for v in next(it))
+        else:
+            audio = next(it).to(dev, non_blocking=True)
+            if a.aug_chain:
+                audio = augment_chain(audio, fs, a.aug_chain)
+            feats, _ = coder(audio)
+        T = next(t for t, until in sched if step < until) + 1      # T frames -> T-1 hops
+        feats, audio = feats[:, : (feats.shape[1] // T) * T], audio
+        feats, audio = chunks(feats, audio, T, N)
+        target = audio[:, N : T * N]
+        noise = a.noise * min(1.0, step / max(1, a.noise_ramp))
+        warm = min(1.0, (step + 1) / a.warmup)
+        lr = a.lr_min + 0.5 * (a.lr - a.lr_min) * (1 + math.cos(math.pi * step / a.steps))
+        for g in opt.param_groups:
+            g["lr"] = lr * warm
+        with torch.autocast(**amp):
+            lg, tq = net(feats, target, noise)
+        loss = F.cross_entropy(lg.float().transpose(1, 2), tq)
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        gn = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+        if torch.isfinite(loss) and torch.isfinite(gn):
+            opt.step()
+        step += 1
+        if step % a.log_every == 0:
+            sps = a.log_every / (time.time() - t0); t0 = time.time()
+            tb.add_scalar("train/ce", loss.item(), step); tb.add_scalar("train/lr", lr * warm, step)
+            tb.add_scalar("train/noise_levels", noise, step); tb.add_scalar("train/frames", T - 1, step)
+            print(f"step {step} T {T - 1} ce {loss.item():.4f} noise {noise:.2f} gn {gn:.2f} "
+                  f"{sps:.2f} steps/s", flush=True)
+        if step % a.val_every == 0:
+            print(f"val {step} ce {validate_ce():.4f}", flush=True)
+        if step % a.decode_every == 0 or step == a.steps:
+            validate_decode()
+        if step % a.ckpt_every == 0 or step == a.steps:
+            ck = {"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "cfg": cfg,
+                  "arch": "samplenet"}
+            torch.save(ck, out / "last.pt")
+            if step % a.decode_every == 0 or step == a.steps:
+                torch.save(ck, out / f"ckpt-{step}.pt")
+
+
+if __name__ == "__main__":
+    main()

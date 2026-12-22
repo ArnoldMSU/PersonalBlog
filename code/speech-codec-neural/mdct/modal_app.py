@@ -74,6 +74,23 @@ def train(arch: str, steps: int = 150000, lr: float = 8e-4, lr_schedule: str = "
     vol.commit()
 
 
+@app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=HOURS * 3600)
+def train_sample(run: str = "samplenet-1m", steps: int = 20000,
+                 extra: str = "--on-the-fly --pulses v2 --batch 128 "
+                              "--seg-schedule 4:2000,8:6000,16:12000,32"):
+    """The sample-by-sample decoder (train_sample.py); resumes runs/<run>/last.pt."""
+    import threading
+    ck = f"{RUNS}/{run}/last.pt"
+    stop = threading.Event()
+    threading.Thread(target=lambda: [vol.commit() for _ in iter(lambda: stop.wait(120), True)],
+                     daemon=True).start()
+    try:
+        sh(f"python train_sample.py --data {V}/mdct/pulses --out {RUNS}/{run} --steps {steps} "
+           f"--workers 14 {extra} $( [ -f {ck} ] && echo --resume {ck} )")
+    finally:
+        stop.set(); vol.commit()
+
+
 # ---------------------------------------------------------------- quick iteration
 SMALL = f"{V}/mdct/pulses-small"
 
