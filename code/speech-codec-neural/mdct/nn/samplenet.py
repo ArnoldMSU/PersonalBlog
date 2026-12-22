@@ -249,7 +249,9 @@ class SampleNet(nn.Module):
 
     def run(self, c, a, d, uw, lag, st, force=None):
         """Generate (B, L) waveform samples, feeding back its own output; updates st.
-        Differentiable when grad is on (free-running rollouts). force (B, L): feed these back
+        Differentiable when grad is on (free-running rollouts); the pitch-lag inputs s_{t-L},
+        e_{t-L} are read from a detached buffer (no gradient through that path), which keeps each
+        step O(16) instead of copying a 400-sample history. force (B, L): feed these back
         instead (test: equals forward)."""
         B, L = d.shape
         cs = c.repeat_interleave(self.n, 1)
@@ -275,12 +277,21 @@ class SampleNet(nn.Module):
 
         outs = []
         self.last_y = [] if force is not None else None
+        h16, e_prev = hist[:, :ORDER], ehist[:, 0]
+        with torch.no_grad():   # past samples and residuals, oldest first, written as we go
+            buf_s = torch.cat([hist.detach().flip(1), torch.zeros_like(d)], 1)
+            buf_e = torch.cat([ehist.detach().flip(1), torch.zeros_like(d)], 1)
+            lag_idx = LAG_MAX - lag_s + torch.arange(L, device=d.device)[None]
+        W_dyn_T = W_dyn.T
+        # per-step slices of tensors that need grad: unbind once (a slice x[:, t] would make
+        # autograd build a full-size zero gradient per step: quadratic in the rollout length)
+        gi_t, gb_t = gi_static.unbind(1), gb_static.unbind(1)
         for t in range(L):
-            p = -(hist[:, :ORDER] * a_s[:, t]).sum(-1)
-            li = lag_s[:, t] - 1
-            dyn = ulaw(torch.stack([hist[:, 0], p, ehist[:, 0], hist[bi, li], ehist[bi, li]], -1))
-            ha = cell(gi_static[:, t] + dyn @ W_dyn.T + bih_a, ha, Whh_a, bhh_a)
-            hb = cell(ha @ Wib_b.T + gb_static[:, t], hb, Whh_b, bhh_b)
+            p = -(h16 * a_s[:, t]).sum(-1)
+            li = lag_idx[:, t]
+            dyn = ulaw(torch.stack([h16[:, 0], p, e_prev, buf_s[bi, li], buf_e[bi, li]], -1))
+            ha = cell(gi_t[t] + dyn @ W_dyn_T + bih_a, ha, Whh_a, bhh_a)
+            hb = cell(ha @ Wib_b.T + gb_t[t], hb, Whh_b, bhh_b)
             e_hat = self._residual(hb)[0]
             if self.base == "dsp":         # waveform sample = DSP + correction
                 xw_new = (dw[:, t] + e_hat).clamp(-1, 1)
@@ -297,8 +308,11 @@ class SampleNet(nn.Module):
             e = s - p
             xw = xw_new
             outs.append(xw)
-            hist = torch.cat([s[:, None], hist[:, :-1]], 1)
-            ehist = torch.cat([e[:, None], ehist[:, :-1]], 1)
+            h16 = torch.cat([s[:, None], h16[:, :-1]], 1)
+            e_prev = e
+            buf_s[:, LAG_MAX + t] = s.detach(); buf_e[:, LAG_MAX + t] = e.detach()
+        hist = torch.cat([h16, buf_s[:, -LAG_MAX:].flip(1)[:, ORDER:]], 1)
+        ehist = torch.cat([e_prev[:, None], buf_e[:, -LAG_MAX:].flip(1)[:, 1:]], 1)
         st.update(ha=ha[None], hb=hb[None], hist=hist, ehist=ehist, x=xw)
         return torch.stack(outs, 1)
 
