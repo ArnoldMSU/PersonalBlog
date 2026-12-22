@@ -2,12 +2,15 @@
 
     python train_sample.py --data data/pulses --on-the-fly --out runs/samplenet-1m
 
-Loss: cross-entropy of the next residual sample over 256 mu-law levels, teacher-forced (true past
-samples with injected noise), so a whole segment trains in one cuDNN GRU pass.
-Curriculum (short and easy first, then longer and harder, as in the rollout ladder):
-  --seg-schedule  segment length in 20 ms frames, e.g. "8:3000,16:8000,32"
-  --noise         injected noise on the fed-back past, in mu-law levels, ramped 0 -> max over
-                  --noise-ramp steps, so the model learns to recover from its own errors.
+Output: one continuous value per sample (regression). Loss: L1 + multi-resolution STFT on the
+waveform (+ a likelihood term for the spread with --sn-out spread).
+Curriculum, as the rollout ladder (short and easy first, then longer and harder):
+  1. teacher-forced (--tf-steps): true past samples with injected noise, the whole segment in one
+     cuDNN GRU pass; the loss sees the waveform of one-step predictions.
+     --seg-schedule  segment length in 20 ms frames, e.g. "4:2000,8:6000,16"
+     --noise         noise on the fed-back past (mu-law levels of 256), ramped 0 -> max
+  2. free-running (--free-run "2:N,4:N,8"): the model feeds back its own samples for a rollout
+     of a few frames (sequential, one sample per step), the loss is on what it generates.
 Validation:
   every --val-every    teacher-forced cross-entropy on held-out clips (fast)
   every --decode-every sampled decode of held-out clips at every bitrate: PESQ-WB, DNSMOS (and
@@ -37,14 +40,20 @@ def main():
     ap.add_argument("--on-the-fly", action="store_true")
     ap.add_argument("--pulses", default="v2")
     ap.add_argument("--aug-chain", type=float, default=0.0)
-    ap.add_argument("--size", default="384,32,32,128", help="GRU A, GRU B, embedding, cond")
+    ap.add_argument("--size", default="448,32,64,128", help="GRU A, GRU B, head, cond")
     ap.add_argument("--lpc", default="env", choices=["env", "none"])
+    ap.add_argument("--sn-out", default="regress", choices=["regress", "spread"])
+    ap.add_argument("--nll-weight", type=float, default=0.1)
+    ap.add_argument("--tf-steps", type=int, default=20000, help="teacher-forced steps")
+    ap.add_argument("--free-run", default="", help='after --tf-steps, rollout frames "2:N,4:N,8"')
+    ap.add_argument("--fr-batch", type=int, default=32)
+    ap.add_argument("--fr-lr", type=float, default=1e-4)
     ap.add_argument("--steps", type=int, default=30000)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--seg-schedule", default="8:3000,16:10000,32")
     ap.add_argument("--noise", type=float, default=1.5)
     ap.add_argument("--noise-ramp", type=int, default=3000)
-    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--lr", type=float, default=5e-4)
     ap.add_argument("--lr-min", type=float, default=2e-5)
     ap.add_argument("--warmup", type=int, default=500)
     ap.add_argument("--workers", type=int, default=8)
@@ -54,7 +63,6 @@ def main():
     ap.add_argument("--ckpt-every", type=int, default=1000)
     ap.add_argument("--val-clips", type=int, default=4)
     ap.add_argument("--val-frames", type=int, default=150)
-    ap.add_argument("--temp", type=float, default=1.0)
     ap.add_argument("--resume", default="")
     a = ap.parse_args()
 
@@ -76,7 +84,14 @@ def main():
         coder = OnTheFlyCoder(ds.kbps, dev)
     N, fs = ds.hop, ds.fs
     ha, hb, emb, cond = (int(v) for v in a.size.split(","))
-    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc).to(dev)
+    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out).to(dev)
+    fr_sched = [(int(t.split(":")[0]), int(t.split(":")[1]) if ":" in t else a.steps)
+                for t in a.free_run.split(",")] if a.free_run else []
+    from nn.losses import multires_stft_loss
+    scales = ((128, 32), (256, 64), (512, 128), (1024, 256))
+
+    def wave_loss(y, t):
+        return (y - t).abs().mean() / t.abs().mean() + multires_stft_loss(t, y, scales)
     opt = torch.optim.AdamW(net.parameters(), a.lr, betas=(0.9, 0.99), weight_decay=0.0)
     step = 0
     if a.resume:
@@ -115,15 +130,16 @@ def main():
         return m
 
     @torch.no_grad()
-    def validate_ce():
+    def validate_ce():      # teacher-forced loss on held-out clips (fast)
         net.eval(); ces = []
         for k, (f, x) in val.items():
             T = f.shape[1]
-            lg, tq = net(f, x[:, N : T * N])
-            ce = F.cross_entropy(lg.float().transpose(1, 2), tq).item()
-            tb.add_scalar(f"val_ce/{k}kbps", ce, step); ces.append(ce)
+            t = x[:, N : T * N]
+            y, _ = net(f, t)
+            ce = wave_loss(y.float(), t).item()
+            tb.add_scalar(f"val_tf_loss/{k}kbps", ce, step); ces.append(ce)
         net.train()
-        tb.add_scalar("val/ce_mean", sum(ces) / len(ces), step)
+        tb.add_scalar("val/tf_loss_mean", sum(ces) / len(ces), step)
         return sum(ces) / len(ces)
 
     @torch.no_grad()
@@ -132,7 +148,7 @@ def main():
         ks = list(val)
         f = torch.cat([val[k][0] for k in ks]); x = torch.cat([val[k][1] for k in ks])
         t0 = time.time()
-        y = torch.nan_to_num(net.decode(f, a.temp).float())
+        y = torch.nan_to_num(net.decode(f).float())
         dt = time.time() - t0
         d = dsp_decode(f, net.win, net.C).float()
         res, nc = {}, a.val_clips
@@ -173,18 +189,34 @@ def main():
             if a.aug_chain:
                 audio = augment_chain(audio, fs, a.aug_chain)
             feats, _ = coder(audio)
-        T = next(t for t, until in sched if step < until) + 1      # T frames -> T-1 hops
-        feats, audio = feats[:, : (feats.shape[1] // T) * T], audio
+        free = step >= a.tf_steps and fr_sched
+        if free:
+            T = next(t for t, until in fr_sched if step < until) + 1
+        else:
+            T = next(t for t, until in sched if step < until) + 1      # T frames -> T-1 hops
+        feats = feats[:, : (feats.shape[1] // T) * T]
         feats, audio = chunks(feats, audio, T, N)
         target = audio[:, N : T * N]
         noise = a.noise * min(1.0, step / max(1, a.noise_ramp))
         warm = min(1.0, (step + 1) / a.warmup)
-        lr = a.lr_min + 0.5 * (a.lr - a.lr_min) * (1 + math.cos(math.pi * step / a.steps))
+        if free:      # gentle constant LR for the rollout fine-tune
+            lr, warm = a.fr_lr, min(1.0, (step - a.tf_steps + 1) / 100)
+        else:
+            lr = a.lr_min + 0.5 * (a.lr - a.lr_min) * (1 + math.cos(math.pi * step / a.tf_steps))
         for g in opt.param_groups:
             g["lr"] = lr * warm
-        with torch.autocast(**amp):
-            lg, tq = net(feats, target, noise)
-        loss = F.cross_entropy(lg.float().transpose(1, 2), tq)
+        if free:
+            i = torch.randperm(len(feats), device=feats.device)[: a.fr_batch]
+            feats, target = feats[i], target[i]
+            y = net.generate(feats.float())
+            loss = wave_loss(y, target)
+        else:
+            with torch.autocast(**amp):
+                y, (e, mu, ls) = net(feats, target, noise)
+            loss = wave_loss(y.float(), target)
+            if ls is not None:
+                ls = ls.float()
+                loss = loss + a.nll_weight * (0.5 * ((e - mu.float()) / ls.exp()).pow(2) + ls).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()
         gn = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -193,12 +225,12 @@ def main():
         step += 1
         if step % a.log_every == 0:
             sps = a.log_every / (time.time() - t0); t0 = time.time()
-            tb.add_scalar("train/ce", loss.item(), step); tb.add_scalar("train/lr", lr * warm, step)
+            tb.add_scalar("train/loss_free" if free else "train/loss", loss.item(), step); tb.add_scalar("train/lr", lr * warm, step)
             tb.add_scalar("train/noise_levels", noise, step); tb.add_scalar("train/frames", T - 1, step)
-            print(f"step {step} T {T - 1} ce {loss.item():.4f} noise {noise:.2f} gn {gn:.2f} "
+            print(f"step {step} T {T - 1} {'free' if free else 'tf'} loss {loss.item():.4f} noise {noise:.2f} gn {gn:.2f} "
                   f"{sps:.2f} steps/s", flush=True)
         if step % a.val_every == 0:
-            print(f"val {step} ce {validate_ce():.4f}", flush=True)
+            print(f"val {step} tf_loss {validate_ce():.4f}", flush=True)
         if step % a.decode_every == 0 or step == a.steps:
             validate_decode()
         if step % a.ckpt_every == 0 or step == a.steps:

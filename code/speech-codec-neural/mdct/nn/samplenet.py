@@ -1,8 +1,10 @@
 """Sample-by-sample excitation decoder on our MDCT-LPC features (LPCNet-style, ~1M params).
 
-One GRU step makes ONE output sample, fed back at the next step, and the output is a
-distribution (256 mu-law levels) that is sampled, not one fixed value: random parts of speech
-(S, T, F, breath) stay noisy instead of being averaged into a muffled mean.
+One GRU step makes ONE output sample, a continuous value (regression), fed back at the next
+step. Trained with L1 + multi-resolution STFT loss on the waveform. Option --sn-out spread:
+the net predicts a mean and a spread per sample and outputs mean + spread·z (z ~ N(0, 1),
+differentiable), with a likelihood term keeping the spread honest; for when S/T/F come out
+muffled.
 
 Inputs are only what our decoder already has (nothing extra on the wire):
   frame rate   the decoded envelope g·E (pooled to 20 bands), log gain, bitrate
@@ -22,9 +24,11 @@ The network predicts the residual e_t = s_t - p_t; s_t = p_t + e_t.
 
 Everything runs on the pre-emphasised signal (1 - 0.85 z^-1); output is de-emphasised.
 
-Training is teacher-forced (true past samples, with noise injected into them so the model learns
-to recover from its own errors), which runs in parallel through cuDNN: no slow rollout loop.
-Decoding is sequential: decode() for whole clips, step() for streaming.
+Training, as the rollout ladder: first teacher-forced (true past samples with injected noise, all
+samples in one cuDNN GRU pass; the one-step predictions form a waveform the L1 + STFT loss sees),
+then free-running rollouts of a few frames where the model feeds back its own samples and the
+loss is on what it really generates (sequential, run(..., grad)).
+Inputs enter as continuous mu-law-companded values (no classes, no tables).
 """
 import math
 
@@ -39,7 +43,7 @@ ORDER, PRE = 16, 0.85
 BANDS = 20
 WIN_PAST, WIN_AHEAD = 7, 8          # pulse window around the sample: u_{t-7} .. u_{t+8}
 LAG_MIN, LAG_MAX = 40, 400          # pitch lag range (40 Hz .. 400 Hz at 16 kHz)
-SLOTS = 6                           # embedded inputs: s_{t-1}, p_t, e_{t-1}, d_t, s_{t-L}, e_{t-L}
+SLOTS = 6                           # sample inputs: s_{t-1}, p_t, e_{t-1}, d_t, s_{t-L}, e_{t-L}
 
 
 def ulaw(x):
@@ -98,9 +102,10 @@ def levinson(r, order=ORDER):
 
 
 class SampleNet(nn.Module):
-    def __init__(self, n=320, fs=16000, h_a=384, h_b=32, emb=32, cond=128, lpc="env"):
+    def __init__(self, n=320, fs=16000, h_a=448, h_b=32, head=64, cond=128, lpc="env",
+                 out="regress"):
         super().__init__()
-        self.n, self.fs, self.h_a, self.h_b, self.lpc = n, fs, h_a, h_b, lpc
+        self.n, self.fs, self.h_a, self.h_b, self.lpc, self.out = n, fs, h_a, h_b, lpc, out
         win, C = mdct_mats(n)
         self.register_buffer("win", win); self.register_buffer("C", C)
         self.register_buffer("B", C * win)
@@ -114,19 +119,20 @@ class SampleNet(nn.Module):
         self.fconv1 = nn.Conv1d(BANDS + 2, cond, 3)
         self.fconv2 = nn.Conv1d(cond, cond, 3)
         self.fdense = nn.Linear(cond, cond)
-        # sample-rate network
-        self.emb = nn.Embedding(SLOTS * Q, emb)       # one table per embedded input
+        # sample-rate network: continuous inputs straight into GRU A
         self.n_win = WIN_PAST + 1 + WIN_AHEAD
-        d_in = SLOTS * emb + self.n_win + cond
-        self.gru_a = nn.GRU(d_in, h_a, batch_first=True)
+        self.gru_a = nn.GRU(SLOTS + self.n_win + cond, h_a, batch_first=True)
         self.gru_b = nn.GRU(h_a + cond, h_b, batch_first=True)
-        self.fc = nn.Linear(h_b, 2 * Q)               # dual fully connected (LPCNet)
-        self.fc_a = nn.Parameter(torch.ones(2, Q))
+        self.head = nn.Sequential(nn.Linear(h_b, head), nn.Tanh(),
+                                  nn.Linear(head, 2 if out == "spread" else 1))
+        nn.init.zeros_(self.head[-1].weight); nn.init.zeros_(self.head[-1].bias)
+        if out == "spread":      # log spread starts small: -5 -> 0.007 (residual RMS ~0.03)
+            self.head[-1].bias.data[1] = -5.0
 
     # ------------------------------------------------------------------ per frame
     def frames(self, feats):
-        """feats (B, T, 3N+2) -> per output hop (T-1 hops): cond (B, T-1, C), lpc (B, T-1, 16),
-        plus per sample d (DSP output) and u (flat excitation), pre-emphasised, (B, (T-1)N)."""
+        """feats (B, T, 3N+2) -> per output hop (T-1 hops): cond (B, H, C), lpc (B, H, 16),
+        per sample: d (DSP output, pre-emphasised) and the pulse window (B, L, 16); lag (B, H)."""
         n = self.n
         logE, p, logg, kb = feats.split([n, 2 * n, 1, 1], -1)
         Vp = p @ self.B.T
@@ -171,16 +177,11 @@ class SampleNet(nn.Module):
         return torch.stack(out, 1)
 
     def predict(self, s_past, a):
-        """p_t = -sum_k a_k s_{t-k} for a whole sequence. s_past (B, L) are the samples the
-        prediction may see (s_{t-1} at index t-1); a (B, H, 16) per hop."""
+        """p_t = -sum_k a_k s_{t-k} for a whole sequence (s_{t-1} at index t-1); a (B, H, 16)."""
         B, L = s_past.shape
         x = F.pad(s_past, (ORDER, 0)).unfold(1, ORDER, 1)[:, :L].flip(-1)   # s_{t-1..t-16}
         a_s = a.repeat_interleave(self.n, 1)[:, :L]
         return -(x * a_s).sum(-1)
-
-    def _inputs(self, *xs):
-        idx = torch.stack([q(x) + k * Q for k, x in enumerate(xs)], -1)
-        return self.emb(idx).flatten(-2)
 
     def _lagged(self, x, lag):
         """x_{t-L} for each sample (L per hop), zero before the start."""
@@ -188,19 +189,25 @@ class SampleNet(nn.Module):
         t = torch.arange(L, device=x.device)[None] - lag.repeat_interleave(self.n, 1)[:, :L]
         return torch.where(t >= 0, x.gather(1, t.clamp_min(0)), torch.zeros_like(x))
 
-    def _logits(self, hb):
-        z = torch.tanh(self.fc(hb)).unflatten(-1, (2, Q))
-        return (z * self.fc_a).sum(-2)
+    def _residual(self, hb):
+        """Head output -> (e_hat, mu, log_sigma); e_hat = mu (+ sigma z in spread mode)."""
+        o = self.head(hb)
+        mu = o[..., 0]
+        if self.out != "spread":
+            return mu, mu, None
+        ls = o[..., 1].clamp(-9, 1)
+        return mu + torch.exp(ls) * torch.randn_like(mu), mu, ls
 
     # ------------------------------------------------------------------ training
     def forward(self, feats, target, noise=0.0):
-        """Teacher-forced: target (B, (T-1)N) the true signal. Returns logits (B, L, Q) and the
-        residual class targets (B, L). noise = mu-law levels of noise injected into the past."""
+        """Teacher-forced one-step predictions. target (B, (T-1)N) the true signal; noise = mu-law
+        levels (of 256) of noise injected into the fed-back past. Returns y_hat (B, L), the
+        one-step waveform predictions, and (e_true, mu, log_sigma) for the likelihood term."""
         c, a, d, uw, lag = self.frames(feats)
         s = preemph(target)
         if noise > 0:   # past samples as the decoder might have made them
-            lv = q(s) + torch.round(noise * torch.distributions.Laplace(0.0, 1.0).sample(s.shape).to(s.device)).long()
-            s_in = dq(lv.clamp(0, Q - 1))
+            z = torch.distributions.Laplace(0.0, 1.0).sample(s.shape).to(s.device)
+            s_in = ulaw_inv((ulaw(s) + noise * 2.0 / (Q - 1) * z).clamp(-1, 1))
         else:
             s_in = s
         p = self.predict(s_in, a)
@@ -208,11 +215,14 @@ class SampleNet(nn.Module):
         s_prev = F.pad(s_in, (1, 0))[:, :-1]
         e_prev = F.pad(e_in, (1, 0))[:, :-1]
         cs = c.repeat_interleave(self.n, 1)
-        x = torch.cat([self._inputs(s_prev, p, e_prev, d, self._lagged(s_in, lag),
-                                    self._lagged(e_in, lag)), uw, cs], -1)
-        ha, _ = self.gru_a(x)
+        xs = torch.stack([s_prev, p, e_prev, d, self._lagged(s_in, lag), self._lagged(e_in, lag)], -1)
+        ha, _ = self.gru_a(torch.cat([ulaw(xs), uw, cs], -1))
         hb, _ = self.gru_b(torch.cat([ha, cs], -1))
-        return self._logits(hb), q(s - p)
+        e_hat, mu, ls = self._residual(hb)
+        # one-step waveform prediction: undo the pre-emphasis with the (noisy) past sample
+        x_in = deemph_fast(s_in)
+        y_hat = (p + e_hat) + PRE * F.pad(x_in, (1, 0))[:, :-1]
+        return y_hat, (s - p, mu, ls)
 
     # ------------------------------------------------------------------ decoding
     def init_state(self, B=1, device="cpu"):
@@ -221,30 +231,24 @@ class SampleNet(nn.Module):
                 "hist": torch.zeros(B, LAG_MAX, device=device),     # s_{t-1} first
                 "ehist": torch.zeros(B, LAG_MAX, device=device)}    # e_{t-1} first
 
-    @torch.no_grad()
-    def run(self, c, a, d, uw, lag, st, temp=1.0, force=None):
-        """Sample (B, L) outputs for hops given by c, a and samples d, u; updates st.
-        force (B, L): feed these (pre-emphasised) samples back instead (test: equals forward)."""
+    def run(self, c, a, d, uw, lag, st, force=None):
+        """Generate (B, L) pre-emphasised samples, feeding back its own output; updates st.
+        Differentiable when grad is on (free-running rollouts). force (B, L): feed these back
+        instead (test: equals forward)."""
         B, L = d.shape
         cs = c.repeat_interleave(self.n, 1)
+        a_s = a.repeat_interleave(self.n, 1)
         lag_s = lag.repeat_interleave(self.n, 1)[:, :L]
         bi = torch.arange(B, device=d.device)
-        a_s = a.repeat_interleave(self.n, 1)
-        out = torch.empty_like(d)
-        # the input-side work of GRU A that does not depend on the fed-back sample
         Wih = self.gru_a.weight_ih_l0
-        e_dim = self.emb.embedding_dim
-        gi_static = (torch.cat([uw, cs], -1) @ Wih[:, SLOTS * e_dim :].T) + self.gru_a.bias_ih_l0
+        # the input-side work of GRU A that does not depend on the fed-back samples
+        gi_static = ulaw(d)[..., None] * Wih[:, 3] + torch.cat([uw, cs], -1) @ Wih[:, SLOTS:].T
+        W_dyn = torch.cat([Wih[:, :3], Wih[:, 4:6]], 1)          # s_{t-1}, p_t, e_{t-1}, s/e_{t-L}
         gb_static = cs @ self.gru_b.weight_ih_l0[:, self.h_a :].T + self.gru_b.bias_ih_l0
-        # per-slot embedding tables projected through GRU A's input weights: (4, Q, 3H)
-        proj = torch.stack([self.emb.weight[k * Q : (k + 1) * Q] @ Wih[:, k * e_dim : (k + 1) * e_dim].T
-                            for k in range(SLOTS)])
         ha, hb, hist, ehist = st["ha"][0], st["hb"][0], st["hist"], st["ehist"]
-        Whh_a, bhh_a = self.gru_a.weight_hh_l0, self.gru_a.bias_hh_l0
+        Whh_a, bhh_a, bih_a = self.gru_a.weight_hh_l0, self.gru_a.bias_hh_l0, self.gru_a.bias_ih_l0
         Wib_b = self.gru_b.weight_ih_l0[:, : self.h_a]
         Whh_b, bhh_b = self.gru_b.weight_hh_l0, self.gru_b.bias_hh_l0
-        dq_tab = dq(torch.arange(Q, device=d.device))
-        self.last_logits = [] if force is not None else None
 
         def cell(gi, h, Whh, bhh):
             gh = h @ Whh.T + bhh
@@ -252,31 +256,32 @@ class SampleNet(nn.Module):
             r = torch.sigmoid(ir + hr); z = torch.sigmoid(iz + hz)
             return (1 - z) * torch.tanh(inn + r * hn) + z * h
 
+        outs = []
+        self.last_y = [] if force is not None else None
         for t in range(L):
             p = -(hist[:, :ORDER] * a_s[:, t]).sum(-1)
             li = lag_s[:, t] - 1
-            gi = (gi_static[:, t] + proj[0][q(hist[:, 0])] + proj[1][q(p)]
-                  + proj[2][q(ehist[:, 0])] + proj[3][q(d[:, t])]
-                  + proj[4][q(hist[bi, li])] + proj[5][q(ehist[bi, li])])
-            ha = cell(gi, ha, Whh_a, bhh_a)
+            dyn = ulaw(torch.stack([hist[:, 0], p, ehist[:, 0], hist[bi, li], ehist[bi, li]], -1))
+            ha = cell(gi_static[:, t] + dyn @ W_dyn.T + bih_a, ha, Whh_a, bhh_a)
             hb = cell(ha @ Wib_b.T + gb_static[:, t], hb, Whh_b, bhh_b)
-            logits = self._logits(hb)
-            if force is None:
-                k = torch.multinomial(torch.softmax(logits / temp, -1), 1)[:, 0]
-                e = dq_tab[k]
-                s = (p + e).clamp(-1, 1)
-            else:
-                self.last_logits.append(logits)
-                s = force[:, t]; e = s - p
-            out[:, t] = s
+            e_hat = self._residual(hb)[0]
+            s = (p + e_hat).clamp(-1, 1)
+            if force is not None:
+                self.last_y.append(s)
+                s = force[:, t]
+            e = s - p
+            outs.append(s)
             hist = torch.cat([s[:, None], hist[:, :-1]], 1)
             ehist = torch.cat([e[:, None], ehist[:, :-1]], 1)
         st.update(ha=ha[None], hb=hb[None], hist=hist, ehist=ehist)
-        return out
+        return torch.stack(outs, 1)
+
+    def generate(self, feats, st=None):
+        """Free-running waveform for whole segments: feats (B, T, F) -> (B, (T-1)N)."""
+        c, a, d, uw, lag = self.frames(feats)
+        st = st or self.init_state(len(feats), feats.device)
+        return deemph_fast(self.run(c, a, d, uw, lag, st))
 
     @torch.no_grad()
-    def decode(self, feats, temp=1.0):
-        """Whole clips: feats (B, T, F) -> waveform (B, (T-1)N), like the other decoders."""
-        c, a, d, uw, lag = self.frames(feats)
-        st = self.init_state(len(feats), feats.device)
-        return deemph_fast(self.run(c, a, d, uw, lag, st, temp))
+    def decode(self, feats):
+        return self.generate(feats)
