@@ -255,6 +255,8 @@ def main():
     ap.add_argument("--lpcrnn-conv", default="",
                     help='lpcrnn: conv layers "front,ch,inner,blocks" (e.g. "256,96,192,3"; '
                          'front=0 or blocks=0 leaves that part out)')
+    ap.add_argument("--lpcrnn-noise", default="",
+                    help='lpcrnn with --lpcrnn-conv: "in", "synth" or "in,synth" (zero at init)')
     ap.add_argument("--conv-lr-scale", type=float, default=1.0,
                     help="hybrid: LR factor for the conv stage (0 = frozen, GRU stage only)")
     ap.add_argument("--bd-gru", default="",
@@ -334,7 +336,8 @@ def main():
     elif a.arch == "lpcrnn":   # LPCNet-style GRUs over 1 ms blocks (2023 design, ported)
         h1, h2 = (int(v) for v in a.lpcrnn.split(","))
         net = LPCRNNDecoder(N, h1=h1, h2=h2, mastering=not a.no_mastering,
-                            postnet=a.postnet, conv=a.lpcrnn_conv).to(dev)
+                            postnet=a.postnet, conv=a.lpcrnn_conv,
+                            noise=a.lpcrnn_noise).to(dev)
     elif a.arch == "waxdec":   # octave bands decoded coarse to fine (2023 WAX design)
         net = BandSplitDecoder(N, mastering=not a.no_mastering, postnet=a.postnet).to(dev)
     else:
@@ -618,7 +621,7 @@ def main():
             torch.save(dict(net=net.state_dict(), disc=disc.state_dict(), opt_g=opt_g.state_dict(),
                             opt_d=opt_d.state_dict(), step=step, sched_T=sched_T,
                             stage_state=(stage_best, stage_bad, stage_t0), lr_scale=lr_scale,
-                            rollbacks=rollbacks, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, noise_in=a.noise_in, noise_synth=a.noise_synth, attn=a.bd_attn, gru=a.bd_gru, lpcrnn=a.lpcrnn, lpcrnn_conv=a.lpcrnn_conv, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
+                            rollbacks=rollbacks, arch=a.arch, bd_size=a.bd_size, pulses=a.pulses, noise_in=a.noise_in, noise_synth=a.noise_synth, attn=a.bd_attn, gru=a.bd_gru, lpcrnn=a.lpcrnn, lpcrnn_conv=a.lpcrnn_conv, lpcrnn_noise=a.lpcrnn_noise, cfg=dict(fs=fs, hop=N, kbps=ds.kbps),
                             mastering=not a.no_mastering, postnet=a.postnet,
                             feedback=a.feedback, head=a.head, periods=a.periods), out / "last.pt")
             tb.flush()

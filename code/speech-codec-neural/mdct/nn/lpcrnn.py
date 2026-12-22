@@ -34,7 +34,7 @@ class LPCRNNDecoder(nn.Module):
     """API-compatible with BinConvDecoder: forward(feats, detach_feedback) -> (V, waveform),
     V is (1, B, T, N); init_state / step for streaming."""
 
-    def __init__(self, n=320, h1=512, h2=32, emb=224, mastering=True, postnet=True, conv=""):
+    def __init__(self, n=320, h1=512, h2=32, emb=224, mastering=True, postnet=True, conv="", noise=""):
         super().__init__()
         assert n % BLOCK == 0
         self.n, self.K, self.h1, self.h2 = n, n // BLOCK, h1, h2
@@ -64,6 +64,30 @@ class LPCRNNDecoder(nn.Module):
                 self.post_conv = nn.ModuleList(_ConvBlock(ch, inner) for _ in range(nb))
                 self.post_out = nn.Conv1d(ch, 4, 3, padding=1)
                 nn.init.zeros_(self.post_out.weight); nn.init.zeros_(self.post_out.bias)
+        # optional noise (--lpcrnn-noise "in", "synth" or "in,synth"), zero at init so a
+        # checkpoint without it decodes exactly as before:
+        #  in     white noise per bin as an extra input of the spectral conv stack
+        #  synth  X = g E (V + sigma z), sigma per bin = amp * softplus(per-bin level
+        #         + band level from the GRU state + per-bin term from the spectral convs),
+        #         so the GRU can turn it down on voiced frames (harmonics) and up on S/T/F
+        self.noise_cfg = noise
+        modes = set(filter(None, noise.split(",")))
+        self.noise_in = self.noise_synth = None
+        if modes:
+            assert self.post_conv is not None, "--lpcrnn-noise needs the spectral convs"
+        if "in" in modes:
+            self.noise_in = nn.Conv1d(4, ch, 5, padding=2)
+            nn.init.zeros_(self.noise_in.weight); nn.init.zeros_(self.noise_in.bias)
+        if "synth" in modes:
+            self.noise_synth = nn.Linear(h1 + h2, BANDS)          # voicing from the GRU state
+            nn.init.zeros_(self.noise_synth.weight); nn.init.zeros_(self.noise_synth.bias)
+            self.noise_bin = nn.Conv1d(ch, 4, 3, padding=1)        # per-bin detail
+            nn.init.zeros_(self.noise_bin.weight); nn.init.zeros_(self.noise_bin.bias)
+            # starting shape 0.002 (DC) .. 0.03 (Nyquist) of the flat excitation (RMS ~0.11),
+            # times amp, which starts at 0 (its sign does not matter: z is symmetric)
+            s0 = 0.002 * (0.03 / 0.002) ** torch.linspace(0, 1, n)
+            self.noise_bias = nn.Parameter(torch.log(torch.expm1(s0)))
+            self.noise_amp = nn.Parameter(torch.zeros(()))
         self.master = Mastering(h1, n) if mastering else None
         self.post = PostNet() if postnet else None
         win, C = mdct_mats(n)
@@ -116,16 +140,30 @@ class LPCRNNDecoder(nn.Module):
         V = Vp + torch.cat([state["r"], r], -1) @ self.B.T
         if self.post_conv is not None:
             ch = torch.stack([V, Vp, logE, _c(E * V), kb.expand(-1, n)], 1)   # (B, 5, N)
-            h = self.post_in(_l2d(ch)) + self.post_ctx(torch.cat([o1[:, -1], o2[:, -1]], -1))[:, :, None]
+            ctx = torch.cat([o1[:, -1], o2[:, -1]], -1)
+            h = self.post_in(_l2d(ch)) + self.post_ctx(ctx)[:, :, None]
+            if self.noise_in is not None:
+                h = h + self.noise_in(_l2d(torch.randn_like(V)[:, None]))
             for blk in self.post_conv:
                 h = blk(h)
             V = V + _d2l(self.post_out(h))[:, 0]
-        X = g * E * V
+        if self.noise_synth is not None:
+            band = F.interpolate(self.noise_synth(ctx)[:, None], size=n, mode="linear",
+                                 align_corners=True)[:, 0]
+            sigma = self.noise_amp * F.softplus(self.noise_bias + band
+                                                      + _d2l(self.noise_bin(h))[:, 0])
+            X = g * E * (V + sigma * torch.randn_like(V))
+            state = {**state, "sigma": sigma.detach()}   # for logging; not kept between hops
+        else:
+            X = g * E * V
         if self.master is not None and V_base is None:
             X = self.master.spectral(X, o1[:, -1])
         ex = p_new + r                                        # this hop's excitation
         buf = torch.cat([state["buf"][:, n:], ex], -1)
-        return V, X, {"h1": h1, "h2": h2, "r": r, "buf": buf}
+        new = {"h1": h1, "h2": h2, "r": r, "buf": buf}
+        if "sigma" in state:
+            self.last_sigma = state["sigma"]
+        return V, X, new
 
     def load_expanding(self, sd):
         """Load a checkpoint without the conv layers: the new layers keep their init (zero
