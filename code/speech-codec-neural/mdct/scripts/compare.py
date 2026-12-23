@@ -33,6 +33,13 @@ from pystoi import stoi
 
 def load(path):
     ck = torch.load(path, map_location="cpu", weights_only=False)
+    if ck.get("arch") == "blockgru":
+        from nn.blockgru import BlockGRU
+        c = ck["cfg"]
+        bw, bl = (int(v) for v in c.get("bg_size", "256,3").split(","))
+        net = BlockGRU(c["hop"], c["fs"], bw, bl)
+        net.load_state_dict(ck["net"]); net.eval()
+        return net, c.get("pulses", "v2"), lambda f: net.decode(f)
     if ck.get("arch") == "samplenet":
         c = ck["cfg"]
         ha, hb, head, cond = (int(v) for v in c["size"].split(","))

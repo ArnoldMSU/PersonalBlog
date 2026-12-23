@@ -120,6 +120,11 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
                    "--size 448,64,64,128",
     "gruB64": "--res-scale edsp --band-gain --free-run 8::2e-4 --size 448,64,64,128",
     "ctrl-8f": "--res-scale edsp --band-gain --free-run 8::2e-4",
+    # BlockGRU (nn/blockgru.py), from scratch (init=""); starts at the DSP decode. Kirill's rule:
+    # excitation-domain loss first with 4- then 8-frame rollouts, then the waveform loss with
+    # rollouts growing 8 -> 16 -> 32 and the LR going down; every layer's estimate supervised
+    "blockgru": "--arch blockgru --bg-size 256,3 --deep-sup 0.3 --exc-until 600 "
+                "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
 }
 
 
@@ -134,7 +139,7 @@ def variant_sample(name: str, extra: str, steps: int = 500, minutes: int = 40,
                      daemon=True).start()
     try:
         sh(f"timeout {minutes * 60} python train_sample.py --data {V}/mdct/pulses --out {out} "
-           f"--steps {steps} --workers 14 --init {RUNS}/{init} {SWEEP_BASE} {extra} || true")
+           f"--steps {steps} --workers 14 {f'--init {RUNS}/{init}' if init else ''} {SWEEP_BASE} {extra} || true")
     finally:
         stop.set(); vol.commit()
 

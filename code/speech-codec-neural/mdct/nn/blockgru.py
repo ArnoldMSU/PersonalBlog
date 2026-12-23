@@ -1,0 +1,151 @@
+"""BlockGRU: a stacked-GRU decoder that rebuilds the waveform inside its layers.
+
+One step = a block of 16 samples (1 ms; 20 steps per 20 ms hop, no added delay: hop j only
+uses frames <= j+1, like the DSP decoder). Per step, the DSP decode block d, the DSP excitation
+block e_dsp, the flat pulse block u and the model's own previous output block, each relative to
+the hop level, go through learned 16x16 analysis matrices (initialised as the DCT-II). The
+envelope (all 320 bins of the hop) and the block position condition every layer.
+
+    x_0 = d                               (the DSP waveform block)
+    h_l = h_(l-1) + GRU_l([h_(l-1), A_l x_(l-1), A'_l e_dsp, env, pos])       l = 1..L
+    x_l = x_(l-1) + S_l head_l(h_l)        S_l: learned synthesis (init inverse DCT)
+    out = x_L * hop level
+
+So every layer sees the current waveform estimate in a transform domain and corrects it; the
+start (small, non-zero heads) is the DSP decode.
+"""
+import math
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from nn.samplenet import mdct_mats, imdct_ola, levinson, preemph, PRE, ORDER
+
+BLK = 16
+
+
+def dct_matrix(n):
+    k = torch.arange(n)[:, None]; i = torch.arange(n)[None]
+    m = torch.cos(math.pi * (i + 0.5) * k / n) * math.sqrt(2.0 / n)
+    m[0] /= math.sqrt(2.0)
+    return m          # orthonormal: m @ m.T = I
+
+
+class BlockGRU(nn.Module):
+    def __init__(self, n=320, fs=16000, width=256, layers=3, env=64, head_init=0.01):
+        super().__init__()
+        self.n, self.fs, self.width, self.layers = n, fs, width, layers
+        self.H = n // BLK
+        win, C = mdct_mats(n)
+        self.register_buffer("win", win); self.register_buffer("C", C)
+        self.register_buffer("B", C * win)
+        w = math.pi * (torch.arange(n) + 0.5) / n
+        pe = 1 - 2 * PRE * torch.cos(w) + PRE * PRE
+        lag = torch.arange(ORDER + 1)
+        lagwin = torch.exp(-0.5 * (2 * math.pi * 60.0 * lag / fs) ** 2)
+        self.register_buffer("acf", pe[:, None] * torch.cos(w[:, None] * lag[None]) * lagwin)
+        D = dct_matrix(BLK)
+        self.env = nn.Linear(n + 2, env)
+        self.pos = nn.Embedding(self.H, 16)
+        # analysis of the 4 input blocks (d, e_dsp, u, own previous output) for layer 1
+        self.ana_in = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(4))
+        self.ana = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(layers))
+        self.ana_e = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(layers))
+        self.syn = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(layers))
+        self.head = nn.ModuleList(nn.Linear(width, BLK) for _ in range(layers))
+        cond = env + 16
+        self.cells = nn.ModuleList(
+            nn.GRUCell((4 * BLK if l == 0 else width) + 2 * BLK + cond, width) for l in range(layers))
+        with torch.no_grad():
+            for m in list(self.ana_in) + list(self.ana) + list(self.ana_e):
+                m.weight.copy_(D)
+            for m in self.syn:
+                m.weight.copy_(D.T)
+            for h in self.head:          # small, non-zero: the start is close to the DSP decode
+                h.weight.normal_(0, head_init / math.sqrt(width)); h.bias.zero_()
+        self.aux = None
+
+    # ------------------------------------------------------------------ per hop
+    def frames(self, feats):
+        n = self.n
+        logE, p, logg, kb = feats.split([n, 2 * n, 1, 1], -1)
+        Vp = p @ self.B.T
+        lge = logE + logg
+        d = imdct_ola(torch.exp(lge) * Vp, self.win, self.C)
+        u = imdct_ola(Vp, self.win, self.C)
+        with torch.autocast(lge.device.type, enabled=False):
+            P = torch.exp(2 * lge.float())
+            P = 0.5 * (P[:, :-1] + P[:, 1:])
+            r = P @ self.acf.float()
+            r = r / r[..., :1].clamp_min(1e-12)
+            r[..., 0] = r[..., 0] * 1.0001
+            a = levinson(r.reshape(-1, ORDER + 1)).reshape(*r.shape[:2], ORDER)
+        dp = preemph(d)
+        x = F.pad(dp, (ORDER, 0)).unfold(1, ORDER, 1)[:, : dp.shape[1]].flip(-1)
+        e = dp - (-(x * a.repeat_interleave(n, 1)[:, : dp.shape[1]]).sum(-1))
+        # hop j: frames j and j+1 (all 320 bins), log gain, bitrate
+        fr = torch.cat([(lge + 4.0) / 3.0, (logg + 5.0) / 2.0, kb], -1)
+        env = torch.tanh(self.env(0.5 * (fr[:, :-1] + fr[:, 1:])))    # (B, Hops, env)
+        self.a = a
+        return d, e, u, env
+
+    @staticmethod
+    def _level(x, n):
+        B, L = x.shape
+        return x[:, : L // n * n].unflatten(1, (-1, n)).pow(2).mean(-1).add(1e-10).sqrt()
+
+    def generate(self, feats, st=None, keep_aux=False):
+        n, H = self.n, self.H
+        d, e, u, env = self.frames(feats)
+        B, L = d.shape
+        hops = L // n
+        lv_d, lv_e = self._level(d, n), self._level(e, n)            # (B, hops)
+        rel = lambda x, lv: (x[:, : hops * n].unflatten(1, (hops, H, BLK)) / lv[..., None, None])
+        D, E, U = rel(d, lv_d), rel(e, lv_e), u[:, : hops * n].unflatten(1, (hops, H, BLK)) * 4.0
+        D_l, E_l, U_l = D.unbind(1), E.unbind(1), U.unbind(1)
+        env_l = env.unbind(1)
+        pos = self.pos.weight
+        h = [torch.zeros(B, self.width, device=d.device) for _ in range(self.layers)]
+        fb = torch.zeros(B, BLK, device=d.device)
+        outs, aux = [], [[] for _ in range(self.layers)] if keep_aux else None
+        for j in range(hops):
+            Dj, Ej, Uj = D_l[j].unbind(1), E_l[j].unbind(1), U_l[j].unbind(1)
+            for k in range(H):
+                c = torch.cat([env_l[j], pos[k].expand(B, -1)], -1)
+                x = Dj[k]
+                inp = torch.cat([self.ana_in[0](x), self.ana_in[1](Ej[k]), self.ana_in[2](Uj[k]),
+                                 self.ana_in[3](fb)], -1)
+                below = None
+                for l, cell in enumerate(self.cells):
+                    zin = inp if l == 0 else below
+                    # every layer: the current estimate x and our DSP excitation, transform domain
+                    hn = cell(torch.cat([zin, self.ana[l](x), self.ana_e[l](Ej[k]), c], -1), h[l])
+                    h[l] = hn
+                    top = hn if below is None else below + hn       # residual link upward
+                    x = x + self.syn[l](self.head[l](top))
+                    below = top
+                    if keep_aux:
+                        aux[l].append(x)
+                fb = x
+                outs.append(x * lv_d[:, j, None])
+        y = torch.stack(outs, 1).flatten(1)
+        if keep_aux:
+            self.aux = [torch.stack(a_, 1).flatten(1) * lv_d.repeat_interleave(n, 1)[:, : hops * n]
+                        for a_ in aux]
+        return y
+
+    def forward(self, feats, target=None, noise=0.0):
+        return self.generate(feats), (None, None, None)
+
+    @torch.no_grad()
+    def decode(self, feats):
+        return self.generate(feats)
+
+    def residual(self, y):
+        """Envelope-LPC residual of a waveform (pre-emphasised): the excitation domain."""
+        yp = preemph(y)
+        n = self.n
+        x = F.pad(yp, (ORDER, 0)).unfold(1, ORDER, 1)[:, : yp.shape[1]].flip(-1)
+        a = self.a.repeat_interleave(n, 1)[:, : yp.shape[1]]
+        return yp + (x * a).sum(-1)

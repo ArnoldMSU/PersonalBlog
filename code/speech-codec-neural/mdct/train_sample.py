@@ -72,6 +72,12 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="weights only (new keys from init), fresh optimizer")
     ap.add_argument("--band-gain", action="store_true", help="learned per-band gain on the DSP spectrum")
+    ap.add_argument("--arch", default="samplenet", choices=["samplenet", "blockgru"])
+    ap.add_argument("--bg-size", default="256,3", help="BlockGRU width, layers")
+    ap.add_argument("--exc-until", type=int, default=0,
+                    help="loss on the envelope-LPC residual (excitation domain) until this step")
+    ap.add_argument("--deep-sup", type=float, default=0.0,
+                    help="BlockGRU: weight of the loss on every layer's waveform estimate")
     ap.add_argument("--sconv", type=int, default=0, help="per-hop conv stack features into GRU A")
     ap.add_argument("--binconv", action="store_true",
                     help="conv stack over the 320-bin envelope + pulse spectrum into the conditioning")
@@ -108,10 +114,15 @@ def main():
         coder = OnTheFlyCoder(ds.kbps, dev)
     N, fs = ds.hop, ds.fs
     ha, hb, emb, cond = (int(v) for v in a.size.split(","))
-    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base, a.band_gain,
+    if a.arch == "blockgru":
+        from nn.blockgru import BlockGRU
+        bw, bl = (int(v) for v in a.bg_size.split(","))
+        net = BlockGRU(N, fs, bw, bl).to(dev)
+    else:
+      net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base, a.band_gain,
                     a.res_scale, a.cond_norm, a.sconv,
                     a.binconv).to(dev)
-    if a.fr_compile:
+    if a.fr_compile and a.arch == "samplenet":
         net.compile_core()
     rate_w = None
     if a.kbps_weights:
@@ -330,8 +341,13 @@ def main():
         if free:
             i = torch.randperm(len(feats), device=feats.device)[: a.fr_batch]
             feats, target = feats[i], target[i]
-            y = net.generate(feats.float())
-            loss = wave_loss(y, target)
+            bg = a.arch == "blockgru"
+            y = net.generate(feats.float(), keep_aux=bool(a.deep_sup)) if bg else net.generate(feats.float())
+            exc = step < a.exc_until
+            lossf = (lambda u, v: wave_loss(net.residual(u), net.residual(v))) if exc else wave_loss
+            loss = lossf(y, target)
+            if bg and a.deep_sup:
+                loss = loss + a.deep_sup * sum(lossf(z, target) for z in net.aux[:-1]) / max(1, len(net.aux) - 1)
         else:
             with torch.autocast(**amp):
                 y, (e, mu, ls) = net(feats, target, noise)
@@ -364,7 +380,7 @@ def main():
             if pq == pq and pq > best_pq:
                 best_pq, since_best = pq, 0
                 torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "step": step,
-                            "cfg": cfg, "arch": "samplenet"}, out / "best.pt")
+                            "cfg": cfg, "arch": a.arch}, out / "best.pt")
             else:
                 since_best += 1
             tb.add_scalar("val/best_pesq_wb", best_pq, step)
@@ -373,7 +389,7 @@ def main():
                 a.steps = step
         if step % a.ckpt_every == 0 or step == a.steps or step in eval_at:
             ck = {"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "cfg": cfg,
-                  "arch": "samplenet"}
+                  "arch": a.arch}
             torch.save(ck, out / "last.pt")
             if step % a.decode_every == 0 or step == a.steps or step in eval_at:
                 torch.save(ck, out / f"ckpt-{step}.pt")
