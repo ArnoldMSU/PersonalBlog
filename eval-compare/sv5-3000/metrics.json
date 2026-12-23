@@ -1,0 +1,98 @@
+{
+ "1089_134686_000007_000002": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.365,
+    "stoi": 0.848
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 1.646,
+    "stoi": 0.88
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.418,
+    "stoi": 0.844
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 1.913,
+    "stoi": 0.888
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.04,
+    "stoi": 0.91
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 2.579,
+    "stoi": 0.921
+   }
+  }
+ },
+ "1089_134686_000005_000000": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.443,
+    "stoi": 0.866
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 1.758,
+    "stoi": 0.906
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.531,
+    "stoi": 0.891
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 2.041,
+    "stoi": 0.929
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.083,
+    "stoi": 0.932
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 2.521,
+    "stoi": 0.948
+   }
+  }
+ },
+ "1089_134686_000007_000004": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.296,
+    "stoi": 0.828
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 1.536,
+    "stoi": 0.863
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.461,
+    "stoi": 0.839
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 1.946,
+    "stoi": 0.878
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.076,
+    "stoi": 0.904
+   },
+   "blockgru_exc_cont_3000": {
+    "pesq_wb": 2.604,
+    "stoi": 0.912
+   }
+  }
+ }
+}
