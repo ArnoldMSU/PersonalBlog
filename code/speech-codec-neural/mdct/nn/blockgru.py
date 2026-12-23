@@ -162,13 +162,16 @@ class BlockGRU(nn.Module):
                 c = torch.cat([env_l[j], pos[k].expand(B, -1)], -1)
                 x = Ej[k] if exc else Dj[k]
                 inp = torch.cat([self.ana_in[0](x), self.ana_in[1](Ej[k]), self.ana_in[2](Uj[k]),
-                                 self.ana_in[3](fb)]
-                                + ([self.ana_z(torch.randn_like(fb))] if self.noise_in else []), -1)
+                                 self.ana_in[3](fb)], -1)
+                zb = self.ana_z(torch.randn_like(fb)) if self.noise_in else None
                 below = None
                 for l, cell in enumerate(self.cells):
                     zin = inp if l == 0 else below
                     # every layer: the current estimate x and our DSP excitation, transform domain
-                    hn = cell(torch.cat([zin, self.ana[l](x), self.ana_e[l](Ej[k]), c], -1), h[l])
+                    xin = [zin, self.ana[l](x), self.ana_e[l](Ej[k]), c]
+                    if l == 0 and zb is not None:   # noise LAST, so a model grown from a
+                        xin.append(zb)              # checkpoint keeps its input columns
+                    hn = cell(torch.cat(xin, -1), h[l])
                     h[l] = hn
                     top = hn if below is None else below + hn       # residual link upward
                     x = x + self.syn[l](self.head[l](top))
