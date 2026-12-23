@@ -91,6 +91,58 @@ def train_sample(run: str = "samplenet-1m-c", steps: int = 14000,
         stop.set(); vol.commit()
 
 
+SWEEP_BASE = ("--on-the-fly --pulses v2 --sn-base exc --tf-steps 0 --seg-schedule 64 --batch 96 "
+              "--free-run 4 --fr-batch 1024 --kbps-weights 3:3,4:3,5:2,6:1,7:0.5,8:0.5 "
+              "--decode-every 100000 --ckpt-every 100000 --val-every 100000 --log-every 25 "
+              "--eval-at 100,200,500,1000")
+SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1m-c step 12k
+    "ctrl": "--fr-lr 3e-4",
+    "rel": "--res-scale edsp --out-init -16 --fr-lr 3e-4",
+    "rel-bandgain": "--res-scale edsp --out-init -16 --fr-lr 3e-4 --band-gain",
+    "rel-bandloss": "--res-scale edsp --out-init -16 --fr-lr 3e-4 --band-weight 1 --stft-weight 2",
+    "rel-lr1e-3": "--res-scale edsp --out-init -16 --fr-lr 1e-3",
+    "rel-lr1e-4": "--res-scale edsp --out-init -16 --fr-lr 1e-4",
+}
+
+
+@app.function(volumes={V: vol}, gpu=GPU, cpu=16, memory=65536, timeout=3 * 3600)
+def variant_sample(name: str, extra: str, steps: int = 500, minutes: int = 40,
+                   init: str = "samplenet-1m-c/ckpt-12000.pt", tag: str = "sv1"):
+    """One short SampleNet variant; the time cap is enforced here (timeout), not by the caller."""
+    import threading
+    out = f"{RUNS}/{tag}-{name}"
+    stop = threading.Event()
+    threading.Thread(target=lambda: [vol.commit() for _ in iter(lambda: stop.wait(120), True)],
+                     daemon=True).start()
+    try:
+        sh(f"timeout {minutes * 60} python train_sample.py --data {V}/mdct/pulses --out {out} "
+           f"--steps {steps} --workers 14 --init {RUNS}/{init} {SWEEP_BASE} {extra} || true")
+    finally:
+        stop.set(); vol.commit()
+
+
+@app.local_entrypoint()
+def sweep(names: str = "", steps: int = 500, minutes: int = 40, tag: str = "sv1",
+          init: str = "samplenet-1m-c/ckpt-12000.pt"):
+    """All (or the named) variants in parallel, one GPU each; prints the call ids and returns
+    at once (detached: modal run --detach modal_app.py::sweep)."""
+    for n in (names.split(",") if names else SWEEP_VARIANTS):
+        c = variant_sample.spawn(n, SWEEP_VARIANTS[n], steps, minutes, init, tag)
+        print(n, c.object_id, flush=True)
+
+
+@app.function(volumes={V: vol}, cpu=8, memory=16384, timeout=3600)
+def diag_sample(ckpts: str, mode: str = "stats", extra: str = "",
+                clips: str = "1089_134686_000007_000002", out: str = "diag"):
+    """CPU diagnostics of SampleNet checkpoints (scripts/diag_sample.py), paths under runs/."""
+    vol.reload()
+    ck = " ".join(f"{RUNS}/{c}" for c in ckpts.split(","))
+    cl = " ".join(f"{V}/raw/libritts_r/test.clean/{c}.flac" for c in clips.split(","))
+    sh(f"python scripts/diag_sample.py --mode {mode} --ckpt {ck} --clips {cl} {extra} "
+       f"--out {V}/mdct/eval/{out}.json")
+    vol.commit()
+
+
 @app.function(volumes={V: vol}, gpu=GPU, cpu=4, memory=32768, timeout=1200)
 def bench_sample(run: str = "samplenet-1m-c", batches: str = "64,256,512,1024", frames: str = "2,8",
                  compile: bool = False):

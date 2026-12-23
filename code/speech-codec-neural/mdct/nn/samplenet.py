@@ -103,8 +103,16 @@ def levinson(r, order=ORDER):
 
 class SampleNet(nn.Module):
     def __init__(self, n=320, fs=16000, h_a=448, h_b=32, head=64, cond=128, lpc="env",
-                 out="regress", base="dsp"):
+                 out="regress", base="dsp", band_gain=False, res_scale="none", cond_norm=False):
         super().__init__()
+        # res_scale="edsp": the head's output is RELATIVE: r_t = head * (RMS of e_dsp over the
+        # hop), so the net works at O(1) whatever the loudness (e_dsp RMS is ~0.003 and moves
+        # ~35x between hops; an absolute output needs ~1e-3 weights that Adam steps of 3e-4 shake).
+        # cond_norm: centre/scale log levels before the conditioning convs (tanh stays linear).
+        self.res_scale, self.cond_norm = res_scale, cond_norm
+        # band_gain: a learned per-frame gain on 20 bands of the DSP spectrum (log, zero at
+        # init, bounded to +-2), so the model can lift or cut whole bands of the coded excitation
+        # (e.g. the coder noise between harmonics, too-weak fricatives) instead of only adding.
         self.n, self.fs, self.h_a, self.h_b, self.lpc, self.out = n, fs, h_a, h_b, lpc, out
         # base="dsp": output sample = DSP decoder sample + learned correction, so the model starts
         # exactly at the DSP decoder and running on its own output cannot collapse to silence.
@@ -126,6 +134,9 @@ class SampleNet(nn.Module):
         self.fconv1 = nn.Conv1d(BANDS + 2, cond, 3)
         self.fconv2 = nn.Conv1d(cond, cond, 3)
         self.fdense = nn.Linear(cond, cond)
+        self.band_gain = nn.Linear(cond, BANDS) if band_gain else None
+        if band_gain:
+            nn.init.zeros_(self.band_gain.weight); nn.init.zeros_(self.band_gain.bias)
         # sample-rate network: continuous inputs straight into GRU A
         self.n_win = WIN_PAST + 1 + WIN_AHEAD
         self.gru_a = nn.GRU(SLOTS + self.n_win + cond, h_a, batch_first=True)
@@ -143,13 +154,21 @@ class SampleNet(nn.Module):
         n = self.n
         logE, p, logg, kb = feats.split([n, 2 * n, 1, 1], -1)
         Vp = p @ self.B.T
-        d = imdct_ola(torch.exp(logE + logg) * Vp, self.win, self.C)
         u = imdct_ola(Vp, self.win, self.C)
         lge = logE + logg
-        x = torch.cat([F.avg_pool1d(lge, n // BANDS), logg, kb], -1).transpose(1, 2)
+        bl, lg = F.avg_pool1d(lge, n // BANDS), logg
+        if self.cond_norm:
+            bl, lg = (bl + 4.0) / 3.0, (lg + 5.0) / 2.0
+        x = torch.cat([bl, lg, kb], -1).transpose(1, 2)
         h = torch.tanh(self.fconv1(F.pad(x, (2, 0))))
         h = torch.tanh(self.fconv2(F.pad(h, (2, 0))))
-        c = torch.tanh(self.fdense(h.transpose(1, 2)))[:, 1:]        # hop j uses frames <= j+1
+        cf = torch.tanh(self.fdense(h.transpose(1, 2)))              # per frame, causal
+        c = cf[:, 1:]                                                # hop j uses frames <= j+1
+        G = torch.exp(logE + logg)
+        if self.band_gain is not None:   # frame t's band gains from frames <= t
+            gb = 2.0 * torch.tanh(self.band_gain(cf) / 2.0)           # (B, T, BANDS), log
+            G = G * torch.exp(gb.repeat_interleave(n // BANDS, -1))
+        d = imdct_ola(G * Vp, self.win, self.C)
         if self.lpc == "env":   # power of hop j ~ mean of frames j and j+1; fp32 (bf16 breaks Levinson)
             with torch.autocast(lge.device.type, enabled=False):
                 P = torch.exp(2 * lge.float())
@@ -163,6 +182,13 @@ class SampleNet(nn.Module):
         self.d_wave = d                     # the DSP decode itself (waveform), base="dsp"
         d_pe = preemph(d)
         self.e_dsp = d_pe - self.predict(d_pe, a)   # the DSP decode's excitation, base="exc"
+        L = self.e_dsp.shape[1]
+        if self.res_scale == "edsp":    # per-hop RMS of the DSP excitation, per sample
+            e = F.pad(self.e_dsp, (0, (-L) % n)).detach()
+            lv = e.unflatten(1, (-1, n)).pow(2).mean(-1).add(1e-10).sqrt()
+            self.scale = lv.repeat_interleave(n, 1)[:, :L]
+        else:
+            self.scale = torch.ones_like(self.e_dsp)
         return c, a, d_pe, self.pulse_window(u), self.lags(u)
 
     def pulse_window(self, u):
@@ -230,6 +256,7 @@ class SampleNet(nn.Module):
         ha, _ = self.gru_a(torch.cat([ulaw(xs), uw, cs], -1))
         hb, _ = self.gru_b(torch.cat([ha, cs], -1))
         e_hat, mu, ls = self._residual(hb)
+        e_hat = e_hat * self.scale
         if self.base == "dsp":
             return self.d_wave + e_hat, (target - self.d_wave, mu, ls)
         if self.base == "exc":
@@ -247,7 +274,7 @@ class SampleNet(nn.Module):
                 "ehist": torch.zeros(B, LAG_MAX, device=device),    # e_{t-1} first
                 "x": torch.zeros(B, device=device)}                 # last waveform sample
 
-    def _core(self, gi, gb, a_t, ed_t, slag, elag, h16, e_prev, ha, hb, xw,
+    def _core(self, gi, gb, a_t, ed_t, sc_t, slag, elag, h16, e_prev, ha, hb, xw,
               W_dyn_T, bih_a, Whh_a, bhh_a, Wib_b_T, Whh_b, bhh_b):
         """One sample (base exc / lpc), free-running: pure tensor function, so it can be
         compiled (torch.compile fuses its ~40 small kernels into a few)."""
@@ -263,7 +290,7 @@ class SampleNet(nn.Module):
         ir, iz, inn = gi_b.chunk(3, -1); hr, hz, hn = gh_b.chunk(3, -1)
         r = torch.sigmoid(ir + hr); z = torch.sigmoid(iz + hz)
         hb = (1 - z) * torch.tanh(inn + r * hn) + z * hb
-        e_hat = self._residual(hb)[0] + ed_t
+        e_hat = self._residual(hb)[0] * sc_t + ed_t
         xw_new = (p + e_hat + PRE * xw).clamp(-1, 1)
         s = xw_new - PRE * xw
         e = s - p
@@ -318,10 +345,11 @@ class SampleNet(nn.Module):
             zero = torch.zeros_like(d[:, 0])
             ed_l = ed.unbind(1) if self.base == "exc" else [zero] * L
             a_l = a_s.unbind(1)
+            sc_l = self.scale.unbind(1)
             Wib_b_T = Wib_b.T
             for t in range(L):
                 li = lag_idx[:, t]
-                h16, e_prev, ha, hb, xw, s = core(gi_t[t], gb_t[t], a_l[t], ed_l[t], buf_s[bi, li],
+                h16, e_prev, ha, hb, xw, s = core(gi_t[t], gb_t[t], a_l[t], ed_l[t], sc_l[t], buf_s[bi, li],
                                                   buf_e[bi, li], h16, e_prev, ha, hb, xw, W_dyn_T,
                                                   bih_a, Whh_a, bhh_a, Wib_b_T, Whh_b, bhh_b)
                 outs.append(xw)
@@ -333,7 +361,7 @@ class SampleNet(nn.Module):
             dyn = ulaw(torch.stack([h16[:, 0], p, e_prev, buf_s[bi, li], buf_e[bi, li]], -1))
             ha = cell(gi_t[t] + dyn @ W_dyn_T + bih_a, ha, Whh_a, bhh_a)
             hb = cell(ha @ Wib_b.T + gb_t[t], hb, Whh_b, bhh_b)
-            e_hat = self._residual(hb)[0]
+            e_hat = self._residual(hb)[0] * self.scale[:, t]
             if self.base == "dsp":         # waveform sample = DSP + correction
                 xw_new = (dw[:, t] + e_hat).clamp(-1, 1)
                 s = xw_new - PRE * xw

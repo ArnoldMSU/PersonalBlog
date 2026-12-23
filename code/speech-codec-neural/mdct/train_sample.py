@@ -28,6 +28,8 @@ from torch.utils.tensorboard import SummaryWriter
 from nn.data import Segments
 from nn.model import dsp_decode
 from nn.samplenet import SampleNet
+
+BANDS_L = 16   # band-level loss: 16 bands of 500 Hz
 from train import _pesq, augment_chain, chunks
 
 
@@ -68,6 +70,17 @@ def main():
     ap.add_argument("--val-clips", type=int, default=4)
     ap.add_argument("--val-frames", type=int, default=150)
     ap.add_argument("--resume", default="")
+    ap.add_argument("--init", default="", help="weights only (new keys from init), fresh optimizer")
+    ap.add_argument("--band-gain", action="store_true", help="learned per-band gain on the DSP spectrum")
+    ap.add_argument("--res-scale", default="none", choices=["none", "edsp"])
+    ap.add_argument("--cond-norm", action="store_true")
+    ap.add_argument("--out-init", type=float, default=None,
+                    help="re-init the head output (random, non-zero), calibrated so the free-run output "
+                         "differs from DSP by this many dB on the val clips")
+    ap.add_argument("--eval-at", default="", help='extra decode steps, e.g. "100,200,500"')
+    ap.add_argument("--stft-weight", type=float, default=1.0)
+    ap.add_argument("--band-weight", type=float, default=0.0,
+                    help="L1 of per-band log level (16 bands, 512 STFT) vs the target")
     a = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -88,7 +101,8 @@ def main():
         coder = OnTheFlyCoder(ds.kbps, dev)
     N, fs = ds.hop, ds.fs
     ha, hb, emb, cond = (int(v) for v in a.size.split(","))
-    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base).to(dev)
+    net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base, a.band_gain,
+                    a.res_scale, a.cond_norm).to(dev)
     if a.fr_compile:
         net.compile_core()
     rate_w = None
@@ -101,13 +115,41 @@ def main():
     from nn.losses import multires_stft_loss
     scales = ((128, 32), (256, 64), (512, 128), (1024, 256))
 
+    from nn.losses import stft_mag
+
+    def band_loss(y, t, n_fft=512, hop=128):
+        """Mean |log band level(y) - log band level(t)| over 16 equal bands (500 Hz), active frames."""
+        Y, X = stft_mag(y, n_fft, hop).pow(2), stft_mag(t, n_fft, hop).pow(2)
+        k = X.shape[-2] - 1
+        Yb = Y[..., :k, :].unflatten(-2, (BANDS_L, k // BANDS_L)).mean(-2)
+        Xb = X[..., :k, :].unflatten(-2, (BANDS_L, k // BANDS_L)).mean(-2)
+        act = (Xb.sum(-2, keepdim=True) > 1e-3 * Xb.sum(-2).amax(-1)[..., None, None]).float()
+        d = (torch.log(Yb + 1e-9) - torch.log(Xb + 1e-9)).abs()
+        return 0.5 * (d * act).sum() / (act.sum() * BANDS_L).clamp_min(1)   # 0.5: power -> amp
+
     def wave_loss(y, t):
-        return (y - t).abs().mean() / t.abs().mean() + multires_stft_loss(t, y, scales)
+        l = (y - t).abs().mean() / t.abs().mean() + a.stft_weight * multires_stft_loss(t, y, scales)
+        if a.band_weight:
+            l = l + a.band_weight * band_loss(y, t)
+        return l
     opt = torch.optim.AdamW(net.parameters(), a.lr, betas=(0.9, 0.99), weight_decay=0.0)
     step = 0
     if a.resume:
         ck = torch.load(a.resume, map_location=dev)
         net.load_state_dict(ck["net"]); opt.load_state_dict(ck["opt"]); step = ck["step"]
+    elif a.init:      # weights only: new modules keep their (zero) init; step from tf_steps
+        ck = torch.load(a.init, map_location=dev)
+        miss, extra = net.load_state_dict(ck["net"], strict=False)
+        assert not extra, extra
+        print(f"init from {a.init} (step {ck['step']}), new: {miss}", flush=True)
+    if a.out_init is not None:   # head hidden ~tanh, 64 wide, rms ~0.5 -> output rms ~4 std
+        ref = 1.0 if a.res_scale == "edsp" else 0.003      # e_dsp RMS on real speech ~0.003
+        std = 10 ** (a.out_init / 20) * ref / (0.5 * net.head[2].in_features ** 0.5)
+        with torch.no_grad():
+            net.head[2].weight.normal_(0, std); net.head[2].bias.zero_()
+        print(f"head output re-init std {std:.2e}", flush=True)
+    eval_at = {int(v) for v in a.eval_at.split(",") if v}
+    from scripts.diag_groups import group_norms
     n_par = sum(p.numel() for p in net.parameters())
     cfg = vars(a) | {"params": n_par, "fs": fs, "hop": N, "kbps_list": ds.kbps}
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
@@ -162,6 +204,10 @@ def main():
         y = torch.nan_to_num(net.decode(f).float())
         dt = time.time() - t0
         d = dsp_decode(f, net.win, net.C).float()
+        tt = x[:, N : N + y.shape[1]]
+        fl, dl = wave_loss(y, tt).item(), wave_loss(d[:, : y.shape[1]], tt).item()
+        tb.add_scalar("val/free_loss", fl, step); tb.add_scalar("val/free_loss_dsp", dl, step)
+        print(f"free-run val loss {fl:.4f} (DSP {dl:.4f})", flush=True)
         res, nc = {}, a.val_clips
         cdir = out / "clips" / f"step{step}"; cdir.mkdir(parents=True, exist_ok=True)
         for i, k in enumerate(ks):
@@ -192,6 +238,16 @@ def main():
                                      persistent_workers=a.workers > 0,
                                      prefetch_factor=4 if a.workers else None)
     it = iter(dl)
+    if a.out_init is not None:   # calibrate: free-run output vs DSP at --out-init dB on val
+        ks = list(val)
+        f = torch.cat([val[k][0] for k in ks])
+        d = dsp_decode(f, net.win, net.C).float()
+        for _ in range(3):
+            with torch.no_grad():
+                y = net.decode(f).float()
+                m = 10 * torch.log10((y - d[:, : y.shape[1]]).pow(2).sum() / d.pow(2).sum()).item()
+                net.head[2].weight.mul_(10 ** ((a.out_init - m) / 20))
+            print(f"out-init calibration: net-DSP {m:.1f} dB -> target {a.out_init} dB", flush=True)
     if step == 0:
         validate_ce(); validate_decode()
     amp = dict(device_type="cuda", dtype=torch.bfloat16, enabled=dev == "cuda")
@@ -237,6 +293,12 @@ def main():
                 loss = loss + a.nll_weight * (0.5 * ((e - mu.float()) / ls.exp()).pow(2) + ls).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()
+        if step % a.log_every == 0:
+            for g, v in group_norms(net, grads=True).items():
+                tb.add_scalar(f"grad_norm/{g}", v, step)
+            for g, v in group_norms(net).items():
+                tb.add_scalar(f"weight_norm/{g}", v, step)
+            tb.add_scalar("weight_norm/head_out_bias", net.head[2].bias.abs().sum().item(), step)
         gn = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         if torch.isfinite(loss) and torch.isfinite(gn):
             opt.step()
@@ -249,13 +311,13 @@ def main():
                   f"{sps:.2f} steps/s", flush=True)
         if step % a.val_every == 0:
             print(f"val {step} tf_loss {validate_ce():.4f}", flush=True)
-        if step % a.decode_every == 0 or step == a.steps:
+        if step % a.decode_every == 0 or step == a.steps or step in eval_at:
             validate_decode()
-        if step % a.ckpt_every == 0 or step == a.steps:
+        if step % a.ckpt_every == 0 or step == a.steps or step in eval_at:
             ck = {"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "cfg": cfg,
                   "arch": "samplenet"}
             torch.save(ck, out / "last.pt")
-            if step % a.decode_every == 0 or step == a.steps:
+            if step % a.decode_every == 0 or step == a.steps or step in eval_at:
                 torch.save(ck, out / f"ckpt-{step}.pt")
 
 
