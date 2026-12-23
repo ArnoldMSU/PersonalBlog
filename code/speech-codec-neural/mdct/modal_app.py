@@ -102,6 +102,11 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     "rel-bandloss": "--res-scale edsp --out-init -16 --fr-lr 3e-4 --band-weight 1 --stft-weight 2",
     "rel-lr1e-3": "--res-scale edsp --out-init -16 --fr-lr 1e-3",
     "rel-lr1e-4": "--res-scale edsp --out-init -16 --fr-lr 1e-4",
+    # round 2: combine the winners (start from a round-1 ckpt via init=, no re-init then)
+    "bg-bl": "--res-scale edsp --out-init -16 --fr-lr 3e-4 --band-gain --band-weight 1 --stft-weight 2",
+    "bg-lr5e-4": "--res-scale edsp --out-init -16 --fr-lr 5e-4 --band-gain",
+    "cont-bg-4f": "--res-scale edsp --fr-lr 3e-4 --band-gain",
+    "cont-bg-8f": "--res-scale edsp --fr-lr 2e-4 --band-gain --free-run 8",
 }
 
 
