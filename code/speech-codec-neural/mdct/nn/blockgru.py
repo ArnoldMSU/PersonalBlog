@@ -123,7 +123,11 @@ class BlockGRU(nn.Module):
         B, L = x.shape
         return x[:, : L // n * n].unflatten(1, (-1, n)).pow(2).mean(-1).add(1e-10).sqrt()
 
-    def generate(self, feats, st=None, keep_aux=False):
+    def generate(self, feats, st=None, keep_aux=False, target=None, tf_p=0.0, tf_noise=0.0):
+        """target/tf_p: teacher forcing of the fed-back block (the network input only; the
+        synthesis filter always runs on the model's own output): per block and example, with
+        probability tf_p the true previous block (relative, + tf_noise x N(0,1)) replaces the
+        model's own."""
         n, H = self.n, self.H
         d, e, u, env = self.frames(feats)
         B, L = d.shape
@@ -162,8 +166,14 @@ class BlockGRU(nn.Module):
                     below = top
                     if keep_aux:
                         aux[l].append(x)
+                tf_blk = None
+                if target is not None and tf_p > 0:
+                    t0 = (j * H + k) * BLK
+                    tb_ = target[:, t0 : t0 + BLK] / lv_d[:, j, None]
+                    tb_ = tb_ + tf_noise * torch.randn_like(tb_)
+                    tf_m = (torch.rand(B, 1, device=d.device) < tf_p).to(tb_.dtype)
                 if not exc:
-                    fb = x
+                    fb = x if not (target is not None and tf_p > 0) else tf_m * tb_ + (1 - tf_m) * x
                     outs.append(x * lv_d[:, j, None])
                     continue
                 ev = x * lv_e[:, j, None]                           # refined excitation
@@ -177,6 +187,8 @@ class BlockGRU(nn.Module):
                     blk.append(xw)
                 wb = torch.stack(blk, 1)
                 fb = wb / lv_d[:, j, None]
+                if target is not None and tf_p > 0:
+                    fb = tf_m * tb_ + (1 - tf_m) * fb
                 outs.append(wb)
         y = torch.stack(outs, 1).flatten(1)
         if keep_aux and exc:

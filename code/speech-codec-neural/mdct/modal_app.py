@@ -139,6 +139,12 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     "bgexc-gan": "--arch blockgru --bg-out exc --bg-size 256,3 --bg-noise --exc-until 0 "
                  "--free-run 16::1e-4 --gan-start 0 --d-warmup 500 --gan-controller --adv-ramp 500 "
                  "--adv-weight 0.1 --fm-weight 1.0 --decode-every 500",
+    # blockgru-exc with a teacher-forced first stage (Kirill): the fed-back block is the true
+    # past (+ noise 0.3) for 400 steps, then the share drops linearly to 0 at 700; then the usual
+    # rollouts; judged only by free-running decodes (every 100 steps early on)
+    "bgexc-tf": "--arch blockgru --bg-out exc --bg-size 256,3 --exc-until 600 --bg-tf 1.0:400:700 "
+                "--bg-tf-noise 0.3 --free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 "
+                "--decode-every 500 --eval-at 100,200,300,400,500,700,1000",
     "blockgru-exc-env": "--arch blockgru --bg-out exc --bg-env-res --bg-size 256,3 --exc-until 600 "
                         "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
 }

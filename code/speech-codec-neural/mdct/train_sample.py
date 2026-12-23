@@ -76,6 +76,9 @@ def main():
     ap.add_argument("--bg-size", default="256,3", help="BlockGRU width, layers")
     ap.add_argument("--bg-out", default="wave", choices=["wave", "exc"])
     ap.add_argument("--bg-env-res", action="store_true")
+    ap.add_argument("--bg-tf", default="", help='BlockGRU teacher forcing "p0:steps" or "p0:hold:steps": '
+                    'share of true past blocks fed back, p0 until hold, then linearly to 0 at steps')
+    ap.add_argument("--bg-tf-noise", type=float, default=0.3, help="noise on the true past (relative)")
     ap.add_argument("--bg-noise", action="store_true", help="BlockGRU: white-noise input block")
     # GAN stage (as train.py): LSGAN, STFT (+period) discriminators, feature matching,
     # discriminator-only warm-up, accuracy controller, adversarial ramp
@@ -371,7 +374,15 @@ def main():
             i = torch.randperm(len(feats), device=feats.device)[: a.fr_batch]
             feats, target = feats[i], target[i]
             bg = a.arch == "blockgru"
-            y = net.generate(feats.float(), keep_aux=bool(a.deep_sup)) if bg else net.generate(feats.float())
+            tfp = 0.0
+            if bg and a.bg_tf:
+                v = [float(x) for x in a.bg_tf.split(":")]
+                p0, hold, ts = (v[0], 0.0, v[1]) if len(v) == 2 else v
+                tfp = p0 if step < hold else p0 * max(0.0, 1 - (step - hold) / max(1.0, ts - hold))
+            y = (net.generate(feats.float(), keep_aux=bool(a.deep_sup), target=target, tf_p=tfp,
+                              tf_noise=a.bg_tf_noise) if bg else net.generate(feats.float()))
+            if bg and a.bg_tf and step % a.log_every == 0:
+                tb.add_scalar("train/teacher_forcing", tfp, step)
             exc = step < a.exc_until
             lossf = (lambda u, v: wave_loss(net.residual(u), net.residual(v))) if exc else wave_loss
             loss = lossf(y, target)
