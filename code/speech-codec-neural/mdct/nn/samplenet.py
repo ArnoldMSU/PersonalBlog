@@ -247,6 +247,33 @@ class SampleNet(nn.Module):
                 "ehist": torch.zeros(B, LAG_MAX, device=device),    # e_{t-1} first
                 "x": torch.zeros(B, device=device)}                 # last waveform sample
 
+    def _core(self, gi, gb, a_t, ed_t, slag, elag, h16, e_prev, ha, hb, xw,
+              W_dyn_T, bih_a, Whh_a, bhh_a, Wib_b_T, Whh_b, bhh_b):
+        """One sample (base exc / lpc), free-running: pure tensor function, so it can be
+        compiled (torch.compile fuses its ~40 small kernels into a few)."""
+        p = -(h16 * a_t).sum(-1)
+        dyn = ulaw(torch.stack([h16[:, 0], p, e_prev, slag, elag], -1))
+        gi = gi + dyn @ W_dyn_T + bih_a
+        gh = ha @ Whh_a.T + bhh_a
+        ir, iz, inn = gi.chunk(3, -1); hr, hz, hn = gh.chunk(3, -1)
+        r = torch.sigmoid(ir + hr); z = torch.sigmoid(iz + hz)
+        ha = (1 - z) * torch.tanh(inn + r * hn) + z * ha
+        gi_b = ha @ Wib_b_T + gb
+        gh_b = hb @ Whh_b.T + bhh_b
+        ir, iz, inn = gi_b.chunk(3, -1); hr, hz, hn = gh_b.chunk(3, -1)
+        r = torch.sigmoid(ir + hr); z = torch.sigmoid(iz + hz)
+        hb = (1 - z) * torch.tanh(inn + r * hn) + z * hb
+        e_hat = self._residual(hb)[0] + ed_t
+        xw_new = (p + e_hat + PRE * xw).clamp(-1, 1)
+        s = xw_new - PRE * xw
+        e = s - p
+        h16 = torch.cat([s[:, None], h16[:, :-1]], 1)
+        return h16, e, ha, hb, xw_new, s
+
+    def compile_core(self, mode="max-autotune-no-cudagraphs"):
+        """Use torch.compile for the per-sample step of run() (free-running training/decoding)."""
+        self._core_c = torch.compile(self._core, mode=mode, dynamic=False, fullgraph=True)
+
     def run(self, c, a, d, uw, lag, st, force=None):
         """Generate (B, L) waveform samples, feeding back its own output; updates st.
         Differentiable when grad is on (free-running rollouts); the pitch-lag inputs s_{t-L},
@@ -286,6 +313,20 @@ class SampleNet(nn.Module):
         # per-step slices of tensors that need grad: unbind once (a slice x[:, t] would make
         # autograd build a full-size zero gradient per step: quadratic in the rollout length)
         gi_t, gb_t = gi_static.unbind(1), gb_static.unbind(1)
+        core = getattr(self, "_core_c", None)
+        if core is not None and force is None and self.base in ("exc", "lpc"):
+            zero = torch.zeros_like(d[:, 0])
+            ed_l = ed.unbind(1) if self.base == "exc" else [zero] * L
+            a_l = a_s.unbind(1)
+            Wib_b_T = Wib_b.T
+            for t in range(L):
+                li = lag_idx[:, t]
+                h16, e_prev, ha, hb, xw, s = core(gi_t[t], gb_t[t], a_l[t], ed_l[t], buf_s[bi, li],
+                                                  buf_e[bi, li], h16, e_prev, ha, hb, xw, W_dyn_T,
+                                                  bih_a, Whh_a, bhh_a, Wib_b_T, Whh_b, bhh_b)
+                outs.append(xw)
+                buf_s[:, LAG_MAX + t] = s.detach(); buf_e[:, LAG_MAX + t] = e_prev.detach()
+            L = 0
         for t in range(L):
             p = -(h16 * a_s[:, t]).sum(-1)
             li = lag_idx[:, t]

@@ -49,6 +49,9 @@ def main():
     ap.add_argument("--free-run", default="", help='after --tf-steps, rollout frames "2:N,4:N,8"')
     ap.add_argument("--fr-batch", type=int, default=32)
     ap.add_argument("--fr-lr", type=float, default=1e-4)
+    ap.add_argument("--fr-compile", action="store_true", help="torch.compile the per-sample step")
+    ap.add_argument("--kbps-weights", default="",
+                    help='sampling weights per training bitrate, e.g. "3:3,4:3,5:2,6:1,7:0.5,8:0.5"')
     ap.add_argument("--steps", type=int, default=30000)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--seg-schedule", default="8:3000,16:10000,32")
@@ -86,6 +89,13 @@ def main():
     N, fs = ds.hop, ds.fs
     ha, hb, emb, cond = (int(v) for v in a.size.split(","))
     net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base).to(dev)
+    if a.fr_compile:
+        net.compile_core()
+    rate_w = None
+    if a.kbps_weights:
+        w = {int(k): float(v) for k, v in (x.split(":") for x in a.kbps_weights.split(","))}
+        rate_w = torch.tensor([w.get(k, 0.0) for k in ds.kbps], device=dev)
+        print("bitrate weights", dict(zip(ds.kbps, (rate_w / rate_w.sum()).tolist())), flush=True)
     fr_sched = [(int(t.split(":")[0]), int(t.split(":")[1]) if ":" in t else a.steps)
                 for t in a.free_run.split(",")] if a.free_run else []
     from nn.losses import multires_stft_loss
@@ -193,7 +203,10 @@ def main():
             audio = next(it).to(dev, non_blocking=True)
             if a.aug_chain:
                 audio = augment_chain(audio, fs, a.aug_chain)
-            feats, _ = coder(audio)
+            rates = None
+            if rate_w is not None:
+                rates = torch.tensor(ds.kbps, device=dev)[torch.multinomial(rate_w, len(audio), True)]
+            feats, _ = coder(audio, rates)
         free = step >= a.tf_steps and fr_sched
         if free:
             T = next(t for t, until in fr_sched if step < until) + 1

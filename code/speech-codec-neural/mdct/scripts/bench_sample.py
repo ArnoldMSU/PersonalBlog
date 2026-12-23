@@ -15,11 +15,14 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--ckpt", default="")
 ap.add_argument("--batches", default="64,256,512,1024")
 ap.add_argument("--frames", default="2,8")
+ap.add_argument("--compile", action="store_true")
 a = ap.parse_args()
 dev = "cuda"
 net = SampleNet().to(dev)
 if a.ckpt:
     net.load_state_dict(torch.load(a.ckpt, map_location=dev)["net"])
+if a.compile:
+    net.compile_core()
 N = net.n
 for T in (int(t) for t in a.frames.split(",")):
     for B in (int(b) for b in a.batches.split(",")):
