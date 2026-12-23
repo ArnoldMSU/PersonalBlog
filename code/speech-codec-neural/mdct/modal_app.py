@@ -130,6 +130,10 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     # log residual on the envelope (20 bands) before the filter and gain are derived
     "blockgru-exc": "--arch blockgru --bg-out exc --bg-size 256,3 --exc-until 600 "
                     "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
+    # continue blockgru-exc (init = its ckpt-1000, so the step counter restarts at 0): waveform
+    # loss only, rollouts 8 -> 16 -> 32 with the LR going down, stop rule on mean PESQ
+    "bgexc-cont": "--arch blockgru --bg-out exc --bg-size 256,3 --exc-until 0 "
+                  "--free-run 8:1500:5e-4,16:4000:3e-4,32::2e-4 --decode-every 500 --stop-patience 4",
     "blockgru-exc-env": "--arch blockgru --bg-out exc --bg-env-res --bg-size 256,3 --exc-until 600 "
                         "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
 }
