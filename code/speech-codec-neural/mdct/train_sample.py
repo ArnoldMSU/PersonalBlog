@@ -72,6 +72,11 @@ def main():
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="weights only (new keys from init), fresh optimizer")
     ap.add_argument("--band-gain", action="store_true", help="learned per-band gain on the DSP spectrum")
+    ap.add_argument("--sconv", type=int, default=0, help="per-hop conv stack features into GRU A")
+    ap.add_argument("--binconv", action="store_true",
+                    help="conv stack over the 320-bin envelope + pulse spectrum into the conditioning")
+    ap.add_argument("--new-scale", type=float, default=0.1,
+                    help="--init into a bigger model: new weights start at init x this")
     ap.add_argument("--res-scale", default="none", choices=["none", "edsp"])
     ap.add_argument("--cond-norm", action="store_true")
     ap.add_argument("--out-init", type=float, default=None,
@@ -104,7 +109,8 @@ def main():
     N, fs = ds.hop, ds.fs
     ha, hb, emb, cond = (int(v) for v in a.size.split(","))
     net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base, a.band_gain,
-                    a.res_scale, a.cond_norm).to(dev)
+                    a.res_scale, a.cond_norm, a.sconv,
+                    a.binconv).to(dev)
     if a.fr_compile:
         net.compile_core()
     rate_w = None
@@ -146,9 +152,11 @@ def main():
         net.load_state_dict(ck["net"]); opt.load_state_dict(ck["opt"]); step = ck["step"]
     elif a.init:      # weights only: new modules keep their (zero) init; step from tf_steps
         ck = torch.load(a.init, map_location=dev)
-        miss, extra = net.load_state_dict(ck["net"], strict=False)
+        extra = [k for k in ck["net"] if k not in net.state_dict()]
         assert not extra, extra
-        print(f"init from {a.init} (step {ck['step']}), new: {miss}", flush=True)
+        from nn.samplenet import load_expanding
+        new = load_expanding(net, ck["net"], a.new_scale)
+        print(f"init from {a.init} (step {ck['step']}), new or grown: {new}", flush=True)
     if a.out_init is not None:   # head hidden ~tanh, 64 wide, rms ~0.5 -> output rms ~4 std
         ref = 1.0 if a.res_scale == "edsp" else 0.003      # e_dsp RMS on real speech ~0.003
         std = 10 ** (a.out_init / 20) * ref / (0.5 * net.head[2].in_features ** 0.5)

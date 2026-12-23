@@ -38,7 +38,8 @@ def load(path):
         ha, hb, head, cond = (int(v) for v in c["size"].split(","))
         net = SampleNet(c["hop"], c["fs"], ha, hb, head, cond, c.get("lpc", "env"),
                         c.get("sn_out", "regress"), c.get("sn_base", "exc"),
-                        c.get("band_gain", False), c.get("res_scale", "none"), c.get("cond_norm", False))
+                        c.get("band_gain", False), c.get("res_scale", "none"), c.get("cond_norm", False), c.get("sconv", 0),
+                        c.get("binconv", False))
         net.load_state_dict(ck["net"]); net.eval()
         return net, c.get("pulses", "v2"), lambda f: net.decode(f)
     net = build_from_checkpoint(ck)

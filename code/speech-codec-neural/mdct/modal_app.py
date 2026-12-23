@@ -112,6 +112,14 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     "long-4f8f": "--res-scale edsp --band-gain --free-run 4:4000:3e-4,8::1.5e-4 "
                  "--decode-every 500 --stop-patience 4",
     "long-8f": "--res-scale edsp --band-gain --free-run 8::2e-4 --decode-every 500 --stop-patience 4",
+    # round 3b, GRU + convs (init from the round-2 best; new layers start small, non-zero):
+    # per-hop conv stack over u, d, e_dsp (relative) into GRU A; per-frame conv over the 320
+    # bins (envelope + pulse spectrum) into the conditioning; and/or GRU B 32 -> 64
+    "conv": "--res-scale edsp --band-gain --free-run 8::2e-4 --sconv 16 --binconv",
+    "conv-gruB64": "--res-scale edsp --band-gain --free-run 8::2e-4 --sconv 16 --binconv "
+                   "--size 448,64,64,128",
+    "gruB64": "--res-scale edsp --band-gain --free-run 8::2e-4 --size 448,64,64,128",
+    "ctrl-8f": "--res-scale edsp --band-gain --free-run 8::2e-4",
 }
 
 

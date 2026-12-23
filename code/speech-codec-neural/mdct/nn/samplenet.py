@@ -103,13 +103,20 @@ def levinson(r, order=ORDER):
 
 class SampleNet(nn.Module):
     def __init__(self, n=320, fs=16000, h_a=448, h_b=32, head=64, cond=128, lpc="env",
-                 out="regress", base="dsp", band_gain=False, res_scale="none", cond_norm=False):
+                 out="regress", base="dsp", band_gain=False, res_scale="none", cond_norm=False, sconv=0, binconv=False):
         super().__init__()
         # res_scale="edsp": the head's output is RELATIVE: r_t = head * (RMS of e_dsp over the
         # hop), so the net works at O(1) whatever the loudness (e_dsp RMS is ~0.003 and moves
         # ~35x between hops; an absolute output needs ~1e-3 weights that Adam steps of 3e-4 shake).
         # cond_norm: centre/scale log levels before the conditioning convs (tanh stays linear).
         self.res_scale, self.cond_norm = res_scale, cond_norm
+        # sconv=C: a conv stack over the hop's decoded signals (pulse excitation u, DSP decode d,
+        # DSP excitation e_dsp, the last two relative to the hop's e_dsp level), run once per hop
+        # on the hop plus 64 past samples, zero past the hop end (no look-ahead beyond what the
+        # decoder already has); C features per sample go into GRU A next to the other inputs.
+        self.n_sconv = sconv
+        # binconv: a conv stack over the full-resolution frame (320 bins: log envelope and the
+        # decoded pulse spectrum in our MDCT domain), added to the frame conditioning.
         # band_gain: a learned per-frame gain on 20 bands of the DSP spectrum (log, zero at
         # init, bounded to +-2), so the model can lift or cut whole bands of the coded excitation
         # (e.g. the coder noise between harmonics, too-weak fricatives) instead of only adding.
@@ -139,7 +146,23 @@ class SampleNet(nn.Module):
             nn.init.zeros_(self.band_gain.weight); nn.init.zeros_(self.band_gain.bias)
         # sample-rate network: continuous inputs straight into GRU A
         self.n_win = WIN_PAST + 1 + WIN_AHEAD
-        self.gru_a = nn.GRU(SLOTS + self.n_win + cond, h_a, batch_first=True)
+        self.binconv = None
+        if binconv:
+            self.binconv = nn.Sequential(
+                nn.Conv1d(2, 16, 5, padding=2), nn.GELU(),
+                nn.Conv1d(16, 16, 5, stride=4, padding=2), nn.GELU(),     # 320 -> 80
+                nn.Conv1d(16, 16, 5, stride=4, padding=2), nn.GELU(),     # 80 -> 20
+                nn.Flatten(), nn.Linear(16 * (n // 16), cond))
+            with torch.no_grad():       # starts as a small, non-zero addition
+                self.binconv[-1].weight.mul_(0.1); self.binconv[-1].bias.zero_()
+        if sconv:
+            ch = 32
+            self.sconv = nn.Sequential(
+                nn.Conv1d(3, ch, 5, padding=2), nn.GELU(),
+                nn.Conv1d(ch, ch, 5, padding=4, dilation=2), nn.GELU(),
+                nn.Conv1d(ch, ch, 5, padding=8, dilation=4), nn.GELU(),
+                nn.Conv1d(ch, sconv, 1), nn.Tanh())
+        self.gru_a = nn.GRU(SLOTS + self.n_win + cond + sconv, h_a, batch_first=True)
         self.gru_b = nn.GRU(h_a + cond, h_b, batch_first=True)
         self.head = nn.Sequential(nn.Linear(h_b, head), nn.Tanh(),
                                   nn.Linear(head, 2 if out == "spread" else 1))
@@ -162,7 +185,13 @@ class SampleNet(nn.Module):
         x = torch.cat([bl, lg, kb], -1).transpose(1, 2)
         h = torch.tanh(self.fconv1(F.pad(x, (2, 0))))
         h = torch.tanh(self.fconv2(F.pad(h, (2, 0))))
-        cf = torch.tanh(self.fdense(h.transpose(1, 2)))              # per frame, causal
+        pre = self.fdense(h.transpose(1, 2))
+        if self.binconv is not None:     # frame t from frame t only
+            Bn, T = lge.shape[:2]
+            vr = Vp / Vp.pow(2).mean(-1, keepdim=True).add(1e-8).sqrt()
+            xb = torch.stack([(lge + 4.0) / 3.0, vr.clamp(-6, 6)], 2).reshape(Bn * T, 2, n)
+            pre = pre + self.binconv(xb).reshape(Bn, T, -1)
+        cf = torch.tanh(pre)                                          # per frame, causal
         c = cf[:, 1:]                                                # hop j uses frames <= j+1
         G = torch.exp(logE + logg)
         if self.band_gain is not None:   # frame t's band gains from frames <= t
@@ -189,7 +218,26 @@ class SampleNet(nn.Module):
             self.scale = lv.repeat_interleave(n, 1)[:, :L]
         else:
             self.scale = torch.ones_like(self.e_dsp)
+        self.conv_f = self.conv_feats(u, d_pe, self.e_dsp) if self.n_sconv else None
         return c, a, d_pe, self.pulse_window(u), self.lags(u)
+
+    SCONV_CTX = 64
+
+    def conv_feats(self, u, d, e):
+        """(B, L) signals -> (B, L, C): the conv stack per hop (hop + SCONV_CTX past samples)."""
+        n, ctx = self.n, self.SCONV_CTX
+        B, L = d.shape
+        H = -(-L // n)
+        pad = H * n - L
+        ep = F.pad(e, (0, pad)).detach()
+        lv = ep.unflatten(1, (H, n)).pow(2).mean(-1).add(1e-10).sqrt().repeat_interleave(n, 1)
+        x = torch.stack([F.pad(u, (0, pad)), F.pad(d, (0, pad)) / lv, ep / lv], 1).clamp(-10, 10)
+        w = F.pad(x, (ctx, 0)).unfold(2, n + ctx, n)                 # (B, 3, H, n + ctx)
+        h = self.sconv(w.permute(0, 2, 1, 3).reshape(B * H, 3, n + ctx))[..., ctx:]
+        return h.reshape(B, H, -1, n).permute(0, 1, 3, 2).reshape(B, H * n, -1)[:, :L]
+
+    def _static_in(self, uw, cs):
+        return torch.cat([uw, cs] + ([self.conv_f] if self.n_sconv else []), -1)
 
     def pulse_window(self, u):
         """(B, L) -> (B, L, 16): u_{t-7} .. u_{t+8}, entries past the end of the hop zeroed."""
@@ -253,7 +301,7 @@ class SampleNet(nn.Module):
         e_prev = F.pad(e_in, (1, 0))[:, :-1]
         cs = c.repeat_interleave(self.n, 1)
         xs = torch.stack([s_prev, p, e_prev, d, self._lagged(s_in, lag), self._lagged(e_in, lag)], -1)
-        ha, _ = self.gru_a(torch.cat([ulaw(xs), uw, cs], -1))
+        ha, _ = self.gru_a(torch.cat([ulaw(xs), self._static_in(uw, cs)], -1))
         hb, _ = self.gru_b(torch.cat([ha, cs], -1))
         e_hat, mu, ls = self._residual(hb)
         e_hat = e_hat * self.scale
@@ -314,7 +362,7 @@ class SampleNet(nn.Module):
         bi = torch.arange(B, device=d.device)
         Wih = self.gru_a.weight_ih_l0
         # the input-side work of GRU A that does not depend on the fed-back samples
-        gi_static = ulaw(d)[..., None] * Wih[:, 3] + torch.cat([uw, cs], -1) @ Wih[:, SLOTS:].T
+        gi_static = ulaw(d)[..., None] * Wih[:, 3] + self._static_in(uw, cs) @ Wih[:, SLOTS:].T
         W_dyn = torch.cat([Wih[:, :3], Wih[:, 4:6]], 1)          # s_{t-1}, p_t, e_{t-1}, s/e_{t-L}
         gb_static = cs @ self.gru_b.weight_ih_l0[:, self.h_a :].T + self.gru_b.bias_ih_l0
         ha, hb, hist, ehist, xw = st["ha"][0], st["hb"][0], st["hist"], st["ehist"], st["x"]
@@ -394,3 +442,29 @@ class SampleNet(nn.Module):
     @torch.no_grad()
     def decode(self, feats):
         return self.generate(feats)
+
+
+def load_expanding(net, sd, new_scale=0.1):
+    """Load a smaller SampleNet's weights into a wider one: matching tensors are copied; a
+    tensor that grew keeps the old values in its leading slice (per gate block for GRU
+    tensors) and its init x new_scale elsewhere; keys missing in sd keep their init.
+    Returns the keys that were new or grown."""
+    own, changed = net.state_dict(), []
+    for k, cur in own.items():
+        if k not in sd:
+            changed.append(k)
+            continue
+        old = sd[k].to(cur.device, cur.dtype)
+        if old.shape == cur.shape:
+            cur.copy_(old)
+            continue
+        changed.append(k)
+        t = cur * new_scale
+        if k.startswith("gru") and "_l0" in k:        # (3h, ...) -> gate blocks (3, h, ...)
+            t3, o3 = t.unflatten(0, (3, -1)), old.unflatten(0, (3, -1))
+            t3[(slice(None),) + tuple(slice(0, s) for s in o3.shape[1:])] = o3
+            t = t3.flatten(0, 1)
+        else:
+            t[tuple(slice(0, s) for s in old.shape)] = old
+        cur.copy_(t)
+    return changed

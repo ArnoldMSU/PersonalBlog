@@ -48,7 +48,8 @@ def load(path, band_gain=False):
     net = SampleNet(c["hop"], c["fs"], ha, hb, head, cond, c.get("lpc", "env"),
                     c.get("sn_out", "regress"), c.get("sn_base", "exc"),
                     band_gain or c.get("band_gain", False), c.get("res_scale", "none"),
-                    c.get("cond_norm", False))
+                    c.get("cond_norm", False), c.get("sconv", 0),
+                        c.get("binconv", False))
     net.load_state_dict(ck["net"], strict=False)
     return net.eval(), ck.get("step")
 
