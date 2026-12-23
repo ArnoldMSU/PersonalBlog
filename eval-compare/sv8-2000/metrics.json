@@ -1,0 +1,134 @@
+{
+ "1089_134686_000007_000002": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.365,
+    "stoi": 0.848
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 2.0,
+    "stoi": 0.9
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 1.957,
+    "stoi": 0.898
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.418,
+    "stoi": 0.844
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 2.323,
+    "stoi": 0.908
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 2.265,
+    "stoi": 0.906
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.04,
+    "stoi": 0.91
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 2.85,
+    "stoi": 0.932
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 2.854,
+    "stoi": 0.931
+   }
+  }
+ },
+ "1089_134686_000005_000000": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.443,
+    "stoi": 0.866
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 1.978,
+    "stoi": 0.916
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 2.068,
+    "stoi": 0.918
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.531,
+    "stoi": 0.891
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 2.317,
+    "stoi": 0.935
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 2.31,
+    "stoi": 0.933
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.083,
+    "stoi": 0.932
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 2.776,
+    "stoi": 0.953
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 2.806,
+    "stoi": 0.953
+   }
+  }
+ },
+ "1089_134686_000007_000004": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.296,
+    "stoi": 0.828
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 1.86,
+    "stoi": 0.885
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 1.809,
+    "stoi": 0.883
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.461,
+    "stoi": 0.839
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 2.375,
+    "stoi": 0.897
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 2.29,
+    "stoi": 0.896
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.076,
+    "stoi": 0.904
+   },
+   "blockgru_gan_2000": {
+    "pesq_wb": 2.923,
+    "stoi": 0.921
+   },
+   "blockgru_supervised_5000": {
+    "pesq_wb": 2.907,
+    "stoi": 0.919
+   }
+  }
+ }
+}
