@@ -205,6 +205,18 @@ def diag_bg(ckpt: str, clips: str = "1089_134686_000007_000002,1089_134686_00000
     vol.commit()
 
 
+@app.function(volumes={V: vol}, cpu=8, memory=16384, timeout=3600)
+def diag_drift(ckpt: str, clips: str = "1089_134686_000007_000002,1089_134686_000005_000000,1089_134686_000007_000004",
+               kbps: str = "4 8", out: str = "diag-drift"):
+    """CPU: BlockGRU state norms and harmonic noise per second along whole clips, vs a decode
+    restarted every 16 frames (scripts/diag_drift.py)."""
+    vol.reload()
+    cl = " ".join(f"{V}/raw/libritts_r/test.clean/{c}.flac" for c in clips.split(","))
+    sh(f"python scripts/diag_drift.py --ckpt {RUNS}/{ckpt} --clips {cl} --kbps {kbps} "
+       f"--out {V}/mdct/eval/{out}.json")
+    vol.commit()
+
+
 @app.function(volumes={V: vol}, gpu=GPU, cpu=4, memory=32768, timeout=1200)
 def bench_sample(run: str = "samplenet-1m-c", batches: str = "64,256,512,1024", frames: str = "2,8",
                  compile: bool = False):

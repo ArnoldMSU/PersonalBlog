@@ -196,6 +196,8 @@ class BlockGRU(nn.Module):
                     blk.append(xw)
                 wb = torch.stack(blk, 1)
                 fb = wb / lv_d[:, j, None]
+                if getattr(self, "trace", None) is not None and k == H - 1:
+                    self.trace.append([float(hl.norm(dim=-1).mean()) for hl in h])
                 if target is not None and tf_p > 0:
                     fb = tf_m * tb_ + (1 - tf_m) * fb
                 outs.append(wb)
