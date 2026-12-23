@@ -33,8 +33,15 @@ def dct_matrix(n):
 
 
 class BlockGRU(nn.Module):
-    def __init__(self, n=320, fs=16000, width=256, layers=3, env=64, head_init=0.01):
+    def __init__(self, n=320, fs=16000, width=256, layers=3, env=64, head_init=0.01,
+                 out="wave", env_res=False):
         super().__init__()
+        # out="exc": the layers refine our DSP EXCITATION (envelope-LPC residual of the DSP decode,
+        # relative to its hop level); the output is that excitation through the envelope's
+        # synthesis filter (= excitation x envelope), then de-emphasis: like the DSP decoder.
+        # env_res: a small bounded log residual on the envelope (20 bands per hop), applied
+        # before the synthesis filter and gain are derived from it.
+        self.out, self.env_res = out, env_res
         self.n, self.fs, self.width, self.layers = n, fs, width, layers
         self.H = n // BLK
         win, C = mdct_mats(n)
@@ -47,6 +54,10 @@ class BlockGRU(nn.Module):
         self.register_buffer("acf", pe[:, None] * torch.cos(w[:, None] * lag[None]) * lagwin)
         D = dct_matrix(BLK)
         self.env = nn.Linear(n + 2, env)
+        if env_res:
+            self.env_delta = nn.Linear(env, 20)
+            with torch.no_grad():
+                self.env_delta.weight.normal_(0, 0.01 / math.sqrt(env)); self.env_delta.bias.zero_()
         self.pos = nn.Embedding(self.H, 16)
         # analysis of the 4 input blocks (d, e_dsp, u, own previous output) for layer 1
         self.ana_in = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(4))
@@ -74,19 +85,32 @@ class BlockGRU(nn.Module):
         lge = logE + logg
         d = imdct_ola(torch.exp(lge) * Vp, self.win, self.C)
         u = imdct_ola(Vp, self.win, self.C)
-        with torch.autocast(lge.device.type, enabled=False):
-            P = torch.exp(2 * lge.float())
-            P = 0.5 * (P[:, :-1] + P[:, 1:])
+        # hop j: frames j and j+1 (all 320 bins), log gain, bitrate
+        fr = torch.cat([(lge + 4.0) / 3.0, (logg + 5.0) / 2.0, kb], -1)
+        env = torch.tanh(self.env(0.5 * (fr[:, :-1] + fr[:, 1:])))    # (B, Hops, env)
+
+        def lpc(P):
             r = P @ self.acf.float()
             r = r / r[..., :1].clamp_min(1e-12)
             r[..., 0] = r[..., 0] * 1.0001
             a = levinson(r.reshape(-1, ORDER + 1)).reshape(*r.shape[:2], ORDER)
+            err = r[..., 0] + (a * r[..., 1:]).sum(-1)               # prediction error (rel.)
+            return a, err.clamp_min(1e-9)
+
+        with torch.autocast(lge.device.type, enabled=False):
+            P = torch.exp(2 * lge.float())
+            P = 0.5 * (P[:, :-1] + P[:, 1:])
+            a, err = lpc(P)
+            self.a_syn, self.gain_syn = a, None
+            if self.env_res:     # bounded log-amplitude residual per band (+-1 = +-8.7 dB)
+                dl = torch.tanh(self.env_delta(env.float()))            # (B, Hops, 20)
+                Pm = P * torch.exp(2 * dl.repeat_interleave(n // 20, -1))
+                a2, err2 = lpc(Pm)
+                self.a_syn = a2
+                self.gain_syn = torch.sqrt(Pm.sum(-1) / P.sum(-1) * err2 / err)   # (B, Hops)
         dp = preemph(d)
         x = F.pad(dp, (ORDER, 0)).unfold(1, ORDER, 1)[:, : dp.shape[1]].flip(-1)
         e = dp - (-(x * a.repeat_interleave(n, 1)[:, : dp.shape[1]]).sum(-1))
-        # hop j: frames j and j+1 (all 320 bins), log gain, bitrate
-        fr = torch.cat([(lge + 4.0) / 3.0, (logg + 5.0) / 2.0, kb], -1)
-        env = torch.tanh(self.env(0.5 * (fr[:, :-1] + fr[:, 1:])))    # (B, Hops, env)
         self.a = a
         return d, e, u, env
 
@@ -108,12 +132,18 @@ class BlockGRU(nn.Module):
         pos = self.pos.weight
         h = [torch.zeros(B, self.width, device=d.device) for _ in range(self.layers)]
         fb = torch.zeros(B, BLK, device=d.device)
+        exc = self.out == "exc"
+        if exc:
+            a_l = self.a_syn.unbind(1)
+            g_l = self.gain_syn.unbind(1) if self.gain_syn is not None else None
+            hist = torch.zeros(B, ORDER, device=d.device)        # s_{t-1} .. s_{t-16}
+            xw = torch.zeros(B, device=d.device)                  # last de-emphasised sample
         outs, aux = [], [[] for _ in range(self.layers)] if keep_aux else None
         for j in range(hops):
             Dj, Ej, Uj = D_l[j].unbind(1), E_l[j].unbind(1), U_l[j].unbind(1)
             for k in range(H):
                 c = torch.cat([env_l[j], pos[k].expand(B, -1)], -1)
-                x = Dj[k]
+                x = Ej[k] if exc else Dj[k]
                 inp = torch.cat([self.ana_in[0](x), self.ana_in[1](Ej[k]), self.ana_in[2](Uj[k]),
                                  self.ana_in[3](fb)], -1)
                 below = None
@@ -127,10 +157,26 @@ class BlockGRU(nn.Module):
                     below = top
                     if keep_aux:
                         aux[l].append(x)
-                fb = x
-                outs.append(x * lv_d[:, j, None])
+                if not exc:
+                    fb = x
+                    outs.append(x * lv_d[:, j, None])
+                    continue
+                ev = x * lv_e[:, j, None]                           # refined excitation
+                if g_l is not None:
+                    ev = ev * g_l[j][:, None]
+                aj, blk = a_l[j], []
+                for i in range(BLK):                                # envelope synthesis filter
+                    st = ev[:, i] - (hist * aj).sum(-1)
+                    hist = torch.cat([st[:, None], hist[:, :-1]], 1)
+                    xw = st + PRE * xw                              # de-emphasis
+                    blk.append(xw)
+                wb = torch.stack(blk, 1)
+                fb = wb / lv_d[:, j, None]
+                outs.append(wb)
         y = torch.stack(outs, 1).flatten(1)
-        if keep_aux:
+        if keep_aux and exc:
+            self.aux = []          # per-layer estimates are excitations: not supervised here
+        elif keep_aux:
             self.aux = [torch.stack(a_, 1).flatten(1) * lv_d.repeat_interleave(n, 1)[:, : hops * n]
                         for a_ in aux]
         return y

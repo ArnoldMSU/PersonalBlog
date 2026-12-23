@@ -125,6 +125,13 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     # rollouts growing 8 -> 16 -> 32 and the LR going down; every layer's estimate supervised
     "blockgru": "--arch blockgru --bg-size 256,3 --deep-sup 0.3 --exc-until 600 "
                 "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
+    # the same, but the layers refine our DSP excitation; output = excitation through the
+    # envelope synthesis filter (+ de-emphasis), like the DSP decoder; -env adds a bounded
+    # log residual on the envelope (20 bands) before the filter and gain are derived
+    "blockgru-exc": "--arch blockgru --bg-out exc --bg-size 256,3 --exc-until 600 "
+                    "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
+    "blockgru-exc-env": "--arch blockgru --bg-out exc --bg-env-res --bg-size 256,3 --exc-until 600 "
+                        "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
 }
 
 

@@ -37,7 +37,8 @@ def load(path):
         from nn.blockgru import BlockGRU
         c = ck["cfg"]
         bw, bl = (int(v) for v in c.get("bg_size", "256,3").split(","))
-        net = BlockGRU(c["hop"], c["fs"], bw, bl)
+        net = BlockGRU(c["hop"], c["fs"], bw, bl, out=c.get("bg_out", "wave"),
+                       env_res=c.get("bg_env_res", False))
         net.load_state_dict(ck["net"]); net.eval()
         return net, c.get("pulses", "v2"), lambda f: net.decode(f)
     if ck.get("arch") == "samplenet":

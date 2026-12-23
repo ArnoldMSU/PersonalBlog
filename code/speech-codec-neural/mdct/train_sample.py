@@ -74,6 +74,8 @@ def main():
     ap.add_argument("--band-gain", action="store_true", help="learned per-band gain on the DSP spectrum")
     ap.add_argument("--arch", default="samplenet", choices=["samplenet", "blockgru"])
     ap.add_argument("--bg-size", default="256,3", help="BlockGRU width, layers")
+    ap.add_argument("--bg-out", default="wave", choices=["wave", "exc"])
+    ap.add_argument("--bg-env-res", action="store_true")
     ap.add_argument("--exc-until", type=int, default=0,
                     help="loss on the envelope-LPC residual (excitation domain) until this step")
     ap.add_argument("--deep-sup", type=float, default=0.0,
@@ -117,7 +119,7 @@ def main():
     if a.arch == "blockgru":
         from nn.blockgru import BlockGRU
         bw, bl = (int(v) for v in a.bg_size.split(","))
-        net = BlockGRU(N, fs, bw, bl).to(dev)
+        net = BlockGRU(N, fs, bw, bl, out=a.bg_out, env_res=a.bg_env_res).to(dev)
     else:
       net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base, a.band_gain,
                     a.res_scale, a.cond_norm, a.sconv,
