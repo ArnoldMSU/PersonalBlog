@@ -1,0 +1,134 @@
+{
+ "1089_134686_000007_000002": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.365,
+    "stoi": 0.848
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 1.968,
+    "stoi": 0.899
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 1.684,
+    "stoi": 0.874
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.418,
+    "stoi": 0.844
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 2.265,
+    "stoi": 0.906
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 1.826,
+    "stoi": 0.877
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.04,
+    "stoi": 0.91
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 2.85,
+    "stoi": 0.93
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 2.502,
+    "stoi": 0.919
+   }
+  }
+ },
+ "1089_134686_000005_000000": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.443,
+    "stoi": 0.866
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 1.972,
+    "stoi": 0.917
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 1.858,
+    "stoi": 0.906
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.531,
+    "stoi": 0.891
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 2.311,
+    "stoi": 0.933
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 1.985,
+    "stoi": 0.926
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.083,
+    "stoi": 0.932
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 2.77,
+    "stoi": 0.954
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 2.539,
+    "stoi": 0.949
+   }
+  }
+ },
+ "1089_134686_000007_000004": {
+  "3kbps": {
+   "dsp": {
+    "pesq_wb": 1.296,
+    "stoi": 0.828
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 1.826,
+    "stoi": 0.883
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 1.543,
+    "stoi": 0.857
+   }
+  },
+  "4kbps": {
+   "dsp": {
+    "pesq_wb": 1.461,
+    "stoi": 0.839
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 2.315,
+    "stoi": 0.896
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 1.927,
+    "stoi": 0.872
+   }
+  },
+  "8kbps": {
+   "dsp": {
+    "pesq_wb": 2.076,
+    "stoi": 0.904
+   },
+   "blockgru_exc_cont_4500": {
+    "pesq_wb": 2.883,
+    "stoi": 0.919
+   },
+   "one_sample_r2_best": {
+    "pesq_wb": 2.597,
+    "stoi": 0.913
+   }
+  }
+ }
+}
