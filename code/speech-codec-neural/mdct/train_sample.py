@@ -76,6 +76,22 @@ def main():
     ap.add_argument("--bg-size", default="256,3", help="BlockGRU width, layers")
     ap.add_argument("--bg-out", default="wave", choices=["wave", "exc"])
     ap.add_argument("--bg-env-res", action="store_true")
+    ap.add_argument("--bg-noise", action="store_true", help="BlockGRU: white-noise input block")
+    # GAN stage (as train.py): LSGAN, STFT (+period) discriminators, feature matching,
+    # discriminator-only warm-up, accuracy controller, adversarial ramp
+    ap.add_argument("--gan-start", type=int, default=-1, help="step the GAN stage starts (-1 = off)")
+    ap.add_argument("--adv-weight", type=float, default=0.1)
+    ap.add_argument("--fm-weight", type=float, default=1.0)
+    ap.add_argument("--d-scales", default="128:32,256:64,512:128")
+    ap.add_argument("--periods", default="2,3,5,7,11")
+    ap.add_argument("--d-sn", action="store_true")
+    ap.add_argument("--d-lr", type=float, default=2e-4)
+    ap.add_argument("--d-warmup", type=int, default=500)
+    ap.add_argument("--d-warmup-acc", type=float, default=0.8)
+    ap.add_argument("--gan-controller", action="store_true")
+    ap.add_argument("--d-acc-lo", type=float, default=0.65)
+    ap.add_argument("--d-acc-hi", type=float, default=0.85)
+    ap.add_argument("--adv-ramp", type=int, default=500)
     ap.add_argument("--exc-until", type=int, default=0,
                     help="loss on the envelope-LPC residual (excitation domain) until this step")
     ap.add_argument("--deep-sup", type=float, default=0.0,
@@ -119,7 +135,7 @@ def main():
     if a.arch == "blockgru":
         from nn.blockgru import BlockGRU
         bw, bl = (int(v) for v in a.bg_size.split(","))
-        net = BlockGRU(N, fs, bw, bl, out=a.bg_out, env_res=a.bg_env_res).to(dev)
+        net = BlockGRU(N, fs, bw, bl, out=a.bg_out, env_res=a.bg_env_res, noise_in=a.bg_noise).to(dev)
     else:
       net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base, a.band_gain,
                     a.res_scale, a.cond_norm, a.sconv,
@@ -159,6 +175,16 @@ def main():
             l = l + a.band_weight * band_loss(y, t)
         return l
     opt = torch.optim.AdamW(net.parameters(), a.lr, betas=(0.9, 0.99), weight_decay=0.0)
+    disc = opt_d = None
+    if a.gan_start >= 0:
+        from nn.losses import (MultiScaleSTFTDiscriminator, feature_matching, lsgan_d_loss,
+                               lsgan_g_loss)
+        disc = MultiScaleSTFTDiscriminator(
+            tuple(tuple(int(v) for v in sc.split(":")) for sc in a.d_scales.split(",")),
+            periods=tuple(int(p) for p in a.periods.split(",")) if a.periods else (),
+            sn=a.d_sn).to(dev)
+        opt_d = torch.optim.Adam(disc.parameters(), a.d_lr, betas=(0.6, 0.99))
+    gan_t0, gan_g0, d_acc, d_warm_left = None, 0, 0.5, a.d_warmup
     step = 0
     if a.resume:
         ck = torch.load(a.resume, map_location=dev)
@@ -340,6 +366,7 @@ def main():
             lr = a.lr_min + 0.5 * (a.lr - a.lr_min) * (1 + math.cos(math.pi * step / a.tf_steps))
         for g in opt.param_groups:
             g["lr"] = lr * warm
+        g_frozen = False
         if free:
             i = torch.randperm(len(feats), device=feats.device)[: a.fr_batch]
             feats, target = feats[i], target[i]
@@ -350,6 +377,46 @@ def main():
             loss = lossf(y, target)
             if bg and a.deep_sup:
                 loss = loss + a.deep_sup * sum(lossf(z, target) for z in net.aux[:-1]) / max(1, len(net.aux) - 1)
+            if disc is not None and step >= a.gan_start:
+                if gan_t0 is None:
+                    gan_t0 = step
+                    print(f"step {step}: GAN stage, discriminator warm-up", flush=True)
+                warming = d_warm_left > 0
+                if warming:
+                    n_d = 1
+                elif a.gan_controller:
+                    n_d = 2 if d_acc < a.d_acc_lo else (0 if d_acc > a.d_acc_hi else 1)
+                else:
+                    n_d = 1
+                def acc_of(ro, fo):
+                    return float(sum(((r.detach() > 0.5).float().mean() + (f_.detach() < 0.5).float().mean()) / 2
+                                     for (r, _), (f_, _) in zip(ro, fo)) / len(ro))
+                for _ in range(n_d):
+                    r_out, f_out = disc(target), disc(y.detach())
+                    loss_d = lsgan_d_loss(r_out, f_out)
+                    opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
+                    d_acc = 0.95 * d_acc + 0.05 * acc_of(r_out, f_out)
+                if step % a.log_every == 0:
+                    tb.add_scalar("gan/d_accuracy", d_acc, step); tb.add_scalar("gan/d_steps", n_d, step)
+                if warming:
+                    d_warm_left -= 1
+                    if d_acc >= a.d_warmup_acc and step - gan_t0 >= 200:
+                        d_warm_left = 0
+                    if d_warm_left == 0:
+                        gan_g0 = step + 1
+                        print(f"step {step}: D warm-up done, accuracy {d_acc:.2f}", flush=True)
+                    loss = loss * 0.0        # generator frozen during the warm-up
+                    g_frozen = True
+                else:
+                    ramp = min(1.0, (step - gan_g0 + 1) / a.adv_ramp) if a.adv_ramp else 1.0
+                    d_real, d_fake = disc(target), disc(y)
+                    l_adv, l_fm = lsgan_g_loss(d_fake), feature_matching(d_real, d_fake)
+                    if n_d == 0:
+                        d_acc = 0.95 * d_acc + 0.05 * acc_of(d_real, d_fake)
+                    loss = loss + ramp * (a.adv_weight * l_adv + a.fm_weight * l_fm)
+                    if step % a.log_every == 0:
+                        tb.add_scalar("gan/adv", l_adv.item(), step); tb.add_scalar("gan/fm", l_fm.item(), step)
+                        tb.add_scalar("gan/ramp", ramp, step)
         else:
             with torch.autocast(**amp):
                 y, (e, mu, ls) = net(feats, target, noise)
@@ -366,7 +433,7 @@ def main():
                 tb.add_scalar(f"weight_norm/{g}", v, step)
             tb.add_scalar("weight_norm/head_out_bias", net.head[2].bias.abs().sum().item(), step)
         gn = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
-        if torch.isfinite(loss) and torch.isfinite(gn):
+        if torch.isfinite(loss) and torch.isfinite(gn) and not g_frozen:
             opt.step()
         step += 1
         if step % a.log_every == 0:
@@ -392,6 +459,8 @@ def main():
         if step % a.ckpt_every == 0 or step == a.steps or step in eval_at:
             ck = {"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "cfg": cfg,
                   "arch": a.arch}
+            if disc is not None:
+                ck["disc"] = disc.state_dict()
             torch.save(ck, out / "last.pt")
             if step % a.decode_every == 0 or step == a.steps or step in eval_at:
                 torch.save(ck, out / f"ckpt-{step}.pt")

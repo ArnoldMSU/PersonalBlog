@@ -134,6 +134,11 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     # loss only, rollouts 8 -> 16 -> 32 with the LR going down, stop rule on mean PESQ
     "bgexc-cont": "--arch blockgru --bg-out exc --bg-size 256,3 --exc-until 0 "
                   "--free-run 8:1500:5e-4,16:4000:3e-4,32::2e-4 --decode-every 500 --stop-patience 4",
+    # GAN stage for BlockGRU-exc (init = the supervised best; adds the noise input, zero-ish):
+    # 500 discriminator-only warm-up steps, controller on D accuracy, adversarial ramp 500
+    "bgexc-gan": "--arch blockgru --bg-out exc --bg-size 256,3 --bg-noise --exc-until 0 "
+                 "--free-run 16::1e-4 --gan-start 0 --d-warmup 500 --gan-controller --adv-ramp 500 "
+                 "--adv-weight 0.1 --fm-weight 1.0 --decode-every 500",
     "blockgru-exc-env": "--arch blockgru --bg-out exc --bg-env-res --bg-size 256,3 --exc-until 600 "
                         "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
 }
@@ -173,6 +178,17 @@ def diag_sample(ckpts: str, mode: str = "stats", extra: str = "",
     ck = " ".join(f"{RUNS}/{c}" for c in ckpts.split(","))
     cl = " ".join(f"{V}/raw/libritts_r/test.clean/{c}.flac" for c in clips.split(","))
     sh(f"python scripts/diag_sample.py --mode {mode} --ckpt {ck} --clips {cl} {extra} "
+       f"--out {V}/mdct/eval/{out}.json")
+    vol.commit()
+
+
+@app.function(volumes={V: vol}, cpu=8, memory=16384, timeout=3600)
+def diag_bg(ckpt: str, clips: str = "1089_134686_000007_000002,1089_134686_000005_000000",
+            kbps: str = "3 4 8", out: str = "diag-bg"):
+    """CPU: is BlockGRU changing our excitation? (scripts/diag_blockgru.py), ckpt under runs/."""
+    vol.reload()
+    cl = " ".join(f"{V}/raw/libritts_r/test.clean/{c}.flac" for c in clips.split(","))
+    sh(f"python scripts/diag_blockgru.py --ckpt {RUNS}/{ckpt} --clips {cl} --kbps {kbps} "
        f"--out {V}/mdct/eval/{out}.json")
     vol.commit()
 

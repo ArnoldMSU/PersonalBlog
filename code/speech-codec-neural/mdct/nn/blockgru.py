@@ -34,14 +34,15 @@ def dct_matrix(n):
 
 class BlockGRU(nn.Module):
     def __init__(self, n=320, fs=16000, width=256, layers=3, env=64, head_init=0.01,
-                 out="wave", env_res=False):
+                 out="wave", env_res=False, noise_in=False):
         super().__init__()
         # out="exc": the layers refine our DSP EXCITATION (envelope-LPC residual of the DSP decode,
         # relative to its hop level); the output is that excitation through the envelope's
         # synthesis filter (= excitation x envelope), then de-emphasis: like the DSP decoder.
         # env_res: a small bounded log residual on the envelope (20 bands per hop), applied
         # before the synthesis filter and gain are derived from it.
-        self.out, self.env_res = out, env_res
+        self.out, self.env_res, self.noise_in = out, env_res, noise_in
+        # noise_in: a white-noise block (16 samples) into the first layer, for the GAN stage
         self.n, self.fs, self.width, self.layers = n, fs, width, layers
         self.H = n // BLK
         win, C = mdct_mats(n)
@@ -63,16 +64,19 @@ class BlockGRU(nn.Module):
         self.ana_in = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(4))
         self.ana = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(layers))
         self.ana_e = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(layers))
+        self.ana_z = nn.Linear(BLK, BLK, bias=False) if noise_in else None
         self.syn = nn.ModuleList(nn.Linear(BLK, BLK, bias=False) for _ in range(layers))
         self.head = nn.ModuleList(nn.Linear(width, BLK) for _ in range(layers))
         cond = env + 16
         self.cells = nn.ModuleList(
-            nn.GRUCell((4 * BLK if l == 0 else width) + 2 * BLK + cond, width) for l in range(layers))
+            nn.GRUCell(((5 if noise_in else 4) * BLK if l == 0 else width) + 2 * BLK + cond, width) for l in range(layers))
         with torch.no_grad():
             for m in list(self.ana_in) + list(self.ana) + list(self.ana_e):
                 m.weight.copy_(D)
             for m in self.syn:
                 m.weight.copy_(D.T)
+            if noise_in:
+                self.ana_z.weight.copy_(0.1 * D)
             for h in self.head:          # small, non-zero: the start is close to the DSP decode
                 h.weight.normal_(0, head_init / math.sqrt(width)); h.bias.zero_()
         self.aux = None
@@ -145,7 +149,8 @@ class BlockGRU(nn.Module):
                 c = torch.cat([env_l[j], pos[k].expand(B, -1)], -1)
                 x = Ej[k] if exc else Dj[k]
                 inp = torch.cat([self.ana_in[0](x), self.ana_in[1](Ej[k]), self.ana_in[2](Uj[k]),
-                                 self.ana_in[3](fb)], -1)
+                                 self.ana_in[3](fb)]
+                                + ([self.ana_z(torch.randn_like(fb))] if self.noise_in else []), -1)
                 below = None
                 for l, cell in enumerate(self.cells):
                     zin = inp if l == 0 else below
