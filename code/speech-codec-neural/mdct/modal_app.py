@@ -98,6 +98,19 @@ def bench_sample(run: str = "samplenet-1m-c", batches: str = "64,256,512,1024", 
     sh(f"python scripts/bench_sample.py --ckpt {RUNS}/{run}/last.pt --batches {batches} --frames {frames}")
 
 
+@app.function(volumes={V: vol}, cpu=8, memory=16384, timeout=1800)
+def compare(models: str, clips: str = "1089_134686_000007_000002,1089_134686_000005_000000,1089_134686_000007_000004",
+            kbps: str = "3 6 8",
+            out: str = "compare"):
+    """CPU: decode the same test clips with several checkpoints, side by side.
+    models = "name=runs/<run>/<ckpt>.pt,..." (paths relative to the runs folder)."""
+    vol.reload()
+    margs = " ".join(f"--model {m.split('=')[0]}={RUNS}/{m.split('=')[1]}" for m in models.split(","))
+    cl = " ".join(f"{V}/raw/libritts_r/test.clean/{c}.flac" for c in clips.split(","))
+    sh(f"python scripts/compare.py {margs} --clips {cl} --kbps {kbps} --out {V}/mdct/eval/{out}")
+    vol.commit()
+
+
 # ---------------------------------------------------------------- quick iteration
 SMALL = f"{V}/mdct/pulses-small"
 
