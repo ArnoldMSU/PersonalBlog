@@ -78,6 +78,8 @@ def main():
                     help="re-init the head output (random, non-zero), calibrated so the free-run output "
                          "differs from DSP by this many dB on the val clips")
     ap.add_argument("--eval-at", default="", help='extra decode steps, e.g. "100,200,500"')
+    ap.add_argument("--stop-patience", type=int, default=0,
+                    help="stop after this many decodes without a new best mean PESQ-WB (0 = off)")
     ap.add_argument("--stft-weight", type=float, default=1.0)
     ap.add_argument("--band-weight", type=float, default=0.0,
                     help="L1 of per-band log level (16 bands, 512 STFT) vs the target")
@@ -110,8 +112,13 @@ def main():
         w = {int(k): float(v) for k, v in (x.split(":") for x in a.kbps_weights.split(","))}
         rate_w = torch.tensor([w.get(k, 0.0) for k in ds.kbps], device=dev)
         print("bitrate weights", dict(zip(ds.kbps, (rate_w / rate_w.sum()).tolist())), flush=True)
-    fr_sched = [(int(t.split(":")[0]), int(t.split(":")[1]) if ":" in t else a.steps)
-                for t in a.free_run.split(",")] if a.free_run else []
+    # "F:until[:lr],..." (an empty until = to the end; lr overrides --fr-lr for that stage)
+    def _stage(t):
+        f = t.split(":")
+        return (int(f[0]), int(f[1]) if len(f) > 1 and f[1] else a.steps,
+                float(f[2]) if len(f) > 2 and f[2] else a.fr_lr)
+    fr_stages = [_stage(t) for t in a.free_run.split(",")] if a.free_run else []
+    fr_sched = [(f, u) for f, u, _ in fr_stages]
     from nn.losses import multires_stft_loss
     scales = ((128, 32), (256, 64), (512, 128), (1024, 256))
 
@@ -169,6 +176,34 @@ def main():
         print(f"DNSMOS off: {e}", flush=True)
         dnsmos = None
 
+    def smooth_metrics(t, y, n_fft=512, hop=128):
+        """vs the original: (1) noise between harmonics = spectral flatness 2-6 kHz in voiced
+        frames, ratio net/orig (1 = like the original, >1 noisier); (2) roughness = mean |change
+        of log band levels| between 20 ms frames, net minus orig, dB (>0 = rougher)."""
+        w = torch.hann_window(n_fft, device=t.device)
+        S = lambda v: torch.stft(v.float(), n_fft, hop, window=w, return_complex=True).abs().pow(2)
+        X, Y = S(t), S(y)
+        f = torch.fft.rfftfreq(n_fft, 1 / fs).to(t.device)
+        lo, hi = X[:, f < 1000].sum(1), X[:, f > 3000].sum(1)
+        e = X.sum(1)
+        voiced = (e > 1e-3 * e.amax(-1, keepdim=True)) & (lo > 3 * hi)
+        sel = (f >= 2000) & (f < 6000)
+        def flat(M):
+            m = M[:, sel] + 1e-10
+            return torch.exp(m.log().mean(1)) / m.mean(1)
+        fr = (flat(Y)[voiced].mean() / flat(X)[voiced].mean().clamp_min(1e-9)).item()
+        k = (n_fft // 2) // 16 * 16
+        def bands(M):   # 16 bands, 20 ms frames (hop*? -> pool 2.5 hops ~ 20 ms)
+            b = M[:, :k].unflatten(1, (16, -1)).mean(2)
+            b = F.avg_pool1d(b, N // hop, N // hop)
+            return 10 * torch.log10(b + 1e-10)
+        Bx, By = bands(X), bands(Y)
+        act = (Bx.amax(1) > Bx.amax((1, 2))[:, None] - 50)[:, 1:] & \
+              (Bx.amax(1) > Bx.amax((1, 2))[:, None] - 50)[:, :-1]
+        rx = (Bx.diff(dim=2).abs().mean(1))[act].mean()
+        ry = (By.diff(dim=2).abs().mean(1))[act].mean()
+        return {"hnoise_ratio": fr, "rough_db": (ry - rx).item()}
+
     def scores(x, y):
         t = x[:, N : N + y.shape[1]]
         e = (t - y).pow(2)
@@ -180,6 +215,7 @@ def main():
                                        zip(t.cpu().double().numpy(), y.clamp(-1, 1).cpu().double().numpy())]))}
         if dnsmos:
             m["dnsmos_ovrl"] = dnsmos(y)
+        m.update(smooth_metrics(t, y))
         return m
 
     @torch.no_grad()
@@ -233,6 +269,7 @@ def main():
         net.train()
         print(f"decode {step} ({dt:.0f} s for {y.numel() / fs:.0f} s of audio) "
               + " ".join(f"{n} {v:.3f}" for n, v in means.items()), flush=True)
+        return means.get("pesq_wb", float("nan"))
 
     dl = torch.utils.data.DataLoader(ds, a.batch, num_workers=a.workers, pin_memory=dev == "cuda",
                                      persistent_workers=a.workers > 0,
@@ -248,8 +285,10 @@ def main():
                 m = 10 * torch.log10((y - d[:, : y.shape[1]]).pow(2).sum() / d.pow(2).sum()).item()
                 net.head[2].weight.mul_(10 ** ((a.out_init - m) / 20))
             print(f"out-init calibration: net-DSP {m:.1f} dB -> target {a.out_init} dB", flush=True)
+    best_pq, since_best = -1.0, 0
     if step == 0:
-        validate_ce(); validate_decode()
+        validate_ce(); best_pq = validate_decode()
+        best_pq = best_pq if best_pq == best_pq else -1.0
     amp = dict(device_type="cuda", dtype=torch.bfloat16, enabled=dev == "cuda")
     t0 = time.time()
     while step < a.steps:
@@ -274,7 +313,8 @@ def main():
         noise = a.noise * min(1.0, step / max(1, a.noise_ramp))
         warm = min(1.0, (step + 1) / a.warmup)
         if free:      # gentle constant LR for the rollout fine-tune
-            lr, warm = a.fr_lr, min(1.0, (step - a.tf_steps + 1) / 100)
+            lr = next(l for _, until, l in fr_stages if step < until)
+            warm = min(1.0, (step - a.tf_steps + 1) / 100)
         else:
             lr = a.lr_min + 0.5 * (a.lr - a.lr_min) * (1 + math.cos(math.pi * step / a.tf_steps))
         for g in opt.param_groups:
@@ -312,7 +352,17 @@ def main():
         if step % a.val_every == 0:
             print(f"val {step} tf_loss {validate_ce():.4f}", flush=True)
         if step % a.decode_every == 0 or step == a.steps or step in eval_at:
-            validate_decode()
+            pq = validate_decode()
+            if pq == pq and pq > best_pq:
+                best_pq, since_best = pq, 0
+                torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "step": step,
+                            "cfg": cfg, "arch": "samplenet"}, out / "best.pt")
+            else:
+                since_best += 1
+            tb.add_scalar("val/best_pesq_wb", best_pq, step)
+            if a.stop_patience and since_best >= a.stop_patience:
+                print(f"stop: {since_best} decodes without a new best (best {best_pq:.3f})", flush=True)
+                a.steps = step
         if step % a.ckpt_every == 0 or step == a.steps or step in eval_at:
             ck = {"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "cfg": cfg,
                   "arch": "samplenet"}

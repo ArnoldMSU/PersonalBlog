@@ -107,6 +107,11 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     "bg-lr5e-4": "--res-scale edsp --out-init -16 --fr-lr 5e-4 --band-gain",
     "cont-bg-4f": "--res-scale edsp --fr-lr 3e-4 --band-gain",
     "cont-bg-8f": "--res-scale edsp --fr-lr 2e-4 --band-gain --free-run 8",
+    # round 3, the long run: 4-frame rollouts, then 8 at a lower LR; decode (+clips, best.pt)
+    # every 500 steps; stops after 4 decodes (2,000 steps) without a new best mean PESQ-WB
+    "long-4f8f": "--res-scale edsp --band-gain --free-run 4:4000:3e-4,8::1.5e-4 "
+                 "--decode-every 500 --stop-patience 4",
+    "long-8f": "--res-scale edsp --band-gain --free-run 8::2e-4 --decode-every 500 --stop-patience 4",
 }
 
 
