@@ -391,6 +391,10 @@ def main():
                 y, target = y[:, a.burn_in * N :], target[:, a.burn_in * N :]
             if bg and a.bg_tf and step % a.log_every == 0:
                 tb.add_scalar("train/teacher_forcing", tfp, step)
+            ok = torch.isfinite(y.detach()).all(1)      # a rare unstable row: drop it,
+            if bool(ok.any()) and not bool(ok.all()):  # don't lose the whole step
+                y, target = y[ok], target[ok]
+            nonfinite_rows += int((~ok).sum())
             exc = step < a.exc_until
             lossf = (lambda u, v: wave_loss(net.residual(u), net.residual(v))) if exc else wave_loss
             loss = lossf(y, target)
@@ -410,9 +414,8 @@ def main():
                 def acc_of(ro, fo):
                     return float(sum(((r.detach() > 0.5).float().mean() + (f_.detach() < 0.5).float().mean()) / 2
                                      for (r, _), (f_, _) in zip(ro, fo)) / len(ro))
-                ok = torch.isfinite(y.detach()).all(1)          # rows the generator got right
-                for _ in range(n_d if bool(ok.any()) else 0):
-                    r_out, f_out = disc(target[ok]), disc(y.detach()[ok])
+                for _ in range(n_d if bool(torch.isfinite(y.detach()).all()) else 0):
+                    r_out, f_out = disc(target), disc(y.detach())
                     loss_d = lsgan_d_loss(r_out, f_out)
                     opt_d.zero_grad(set_to_none=True); loss_d.backward()
                     gd = torch.nn.utils.clip_grad_norm_(disc.parameters(), 10.0)
@@ -421,10 +424,8 @@ def main():
                         d_acc = 0.95 * d_acc + 0.05 * acc_of(r_out, f_out)
                     else:
                         d_bad += 1
-                if not bool(ok.all()):
-                    nonfinite_rows += int((~ok).sum())
                 if step % a.log_every == 0:
-                    tb.add_scalar("gan/d_loss", float(loss_d) if bool(ok.any()) else float("nan"), step)
+                    tb.add_scalar("gan/d_loss", float(loss_d) if bool(torch.isfinite(y.detach()).all()) else float("nan"), step)
                     tb.add_scalar("gan/nonfinite_rows", nonfinite_rows, step)
                 if d_bad >= 20 or not all(torch.isfinite(p_).all() for p_ in disc.parameters()):
                     raise SystemExit(f"stop: discriminator non-finite at step {step} "
