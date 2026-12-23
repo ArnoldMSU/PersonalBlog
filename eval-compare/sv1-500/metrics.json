@@ -34,34 +34,6 @@
    "rel_500": {
     "pesq_wb": 1.666,
     "stoi": 0.863
-   },
-   "conv_mixgan2": {
-    "pesq_wb": 2.151,
-    "stoi": 0.899
-   },
-   "gru_18k": {
-    "pesq_wb": 1.699,
-    "stoi": 0.867
-   },
-   "gruconv_ladder": {
-    "pesq_wb": 1.749,
-    "stoi": 0.882
-   },
-   "gruconv_noise_final": {
-    "pesq_wb": 1.924,
-    "stoi": 0.883
-   },
-   "one_sample_12000": {
-    "pesq_wb": 1.605,
-    "stoi": 0.86
-   },
-   "one_sample_14000": {
-    "pesq_wb": 1.561,
-    "stoi": 0.867
-   },
-   "one_sample_8000": {
-    "pesq_wb": 1.481,
-    "stoi": 0.85
    }
   },
   "8kbps": {
@@ -80,34 +52,6 @@
    "rel_500": {
     "pesq_wb": 2.32,
     "stoi": 0.918
-   },
-   "conv_mixgan2": {
-    "pesq_wb": 2.784,
-    "stoi": 0.933
-   },
-   "gru_18k": {
-    "pesq_wb": 2.557,
-    "stoi": 0.921
-   },
-   "gruconv_ladder": {
-    "pesq_wb": 2.693,
-    "stoi": 0.926
-   },
-   "gruconv_noise_final": {
-    "pesq_wb": 2.719,
-    "stoi": 0.925
-   },
-   "one_sample_12000": {
-    "pesq_wb": 2.253,
-    "stoi": 0.915
-   },
-   "one_sample_14000": {
-    "pesq_wb": 2.3,
-    "stoi": 0.916
-   },
-   "one_sample_8000": {
-    "pesq_wb": 2.142,
-    "stoi": 0.912
    }
   }
  },
