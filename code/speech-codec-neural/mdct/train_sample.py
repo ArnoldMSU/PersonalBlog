@@ -193,6 +193,7 @@ def main():
             sn=a.d_sn).to(dev)
         opt_d = torch.optim.Adam(disc.parameters(), a.d_lr, betas=(0.6, 0.99))
     gan_t0, gan_g0, d_acc, d_warm_left = None, 0, 0.5, a.d_warmup
+    d_bad, nonfinite_rows, g_bad = 0, 0, 0
     step = 0
     if a.resume:
         ck = torch.load(a.resume, map_location=dev)
@@ -409,11 +410,25 @@ def main():
                 def acc_of(ro, fo):
                     return float(sum(((r.detach() > 0.5).float().mean() + (f_.detach() < 0.5).float().mean()) / 2
                                      for (r, _), (f_, _) in zip(ro, fo)) / len(ro))
-                for _ in range(n_d):
-                    r_out, f_out = disc(target), disc(y.detach())
+                ok = torch.isfinite(y.detach()).all(1)          # rows the generator got right
+                for _ in range(n_d if bool(ok.any()) else 0):
+                    r_out, f_out = disc(target[ok]), disc(y.detach()[ok])
                     loss_d = lsgan_d_loss(r_out, f_out)
-                    opt_d.zero_grad(set_to_none=True); loss_d.backward(); opt_d.step()
-                    d_acc = 0.95 * d_acc + 0.05 * acc_of(r_out, f_out)
+                    opt_d.zero_grad(set_to_none=True); loss_d.backward()
+                    gd = torch.nn.utils.clip_grad_norm_(disc.parameters(), 10.0)
+                    if torch.isfinite(loss_d) and torch.isfinite(gd):   # never train D on NaN
+                        opt_d.step(); d_bad = 0
+                        d_acc = 0.95 * d_acc + 0.05 * acc_of(r_out, f_out)
+                    else:
+                        d_bad += 1
+                if not bool(ok.all()):
+                    nonfinite_rows += int((~ok).sum())
+                if step % a.log_every == 0:
+                    tb.add_scalar("gan/d_loss", float(loss_d) if bool(ok.any()) else float("nan"), step)
+                    tb.add_scalar("gan/nonfinite_rows", nonfinite_rows, step)
+                if d_bad >= 20 or not all(torch.isfinite(p_).all() for p_ in disc.parameters()):
+                    raise SystemExit(f"stop: discriminator non-finite at step {step} "
+                                     f"({d_bad} bad D steps in a row)")
                 if step % a.log_every == 0:
                     tb.add_scalar("gan/d_accuracy", d_acc, step); tb.add_scalar("gan/d_steps", n_d, step)
                 if warming:
@@ -453,6 +468,9 @@ def main():
         gn = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         if torch.isfinite(loss) and torch.isfinite(gn) and not g_frozen:
             opt.step()
+        g_bad = 0 if (torch.isfinite(loss) and torch.isfinite(gn)) else g_bad + 1
+        if g_bad >= 20:
+            raise SystemExit(f"stop: loss non-finite for {g_bad} steps in a row at step {step}")
         step += 1
         if step % a.log_every == 0:
             sps = a.log_every / (time.time() - t0); t0 = time.time()

@@ -193,9 +193,9 @@ class BlockGRU(nn.Module):
                     ev = ev * g_l[j][:, None]
                 aj, blk = a_l[j], []
                 for i in range(BLK):                                # envelope synthesis filter
-                    st = ev[:, i] - (hist * aj).sum(-1)
+                    st = (ev[:, i] - (hist * aj).sum(-1)).clamp(-2, 2)   # no blow-up to inf
                     hist = torch.cat([st[:, None], hist[:, :-1]], 1)
-                    xw = st + PRE * xw                              # de-emphasis
+                    xw = (st + PRE * xw).clamp(-1, 1)               # de-emphasis
                     blk.append(xw)
                 wb = torch.stack(blk, 1)
                 fb = wb / lv_d[:, j, None]
