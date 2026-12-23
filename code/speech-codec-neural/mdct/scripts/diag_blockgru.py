@@ -32,7 +32,8 @@ ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
 c = ck["cfg"]
 bw, bl = (int(v) for v in c.get("bg_size", "256,3").split(","))
 mk = lambda: BlockGRU(c["hop"], c["fs"], bw, bl, out=c.get("bg_out", "wave"),
-                      env_res=c.get("bg_env_res", False), noise_in=c.get("bg_noise", False))
+                      env_res=c.get("bg_env_res", False), noise_in=c.get("bg_noise", False),
+                       ortho=False, learn_h0=c.get("bg_h0", False))
 net = mk(); net.load_state_dict(ck["net"]); net.eval()
 torch.manual_seed(0); init = mk()          # same init recipe (heads: small random)
 res = {"step": ck.get("step"), "weights": {}, "clips": []}

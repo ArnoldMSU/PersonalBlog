@@ -145,6 +145,12 @@ SWEEP_VARIANTS = {   # one change at a time vs the control, all from samplenet-1
     "bgexc-tf": "--arch blockgru --bg-out exc --bg-size 256,3 --exc-until 600 --bg-tf 1.0:400:700 "
                 "--bg-tf-noise 0.3 --free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 "
                 "--decode-every 500 --eval-at 100,200,300,400,500,700,1000",
+    # hidden-state tests (one change each vs blockgru-exc, from scratch): orthogonal recurrent
+    # init + update-gate bias +1 + learned initial state; and 2 burn-in frames without loss
+    "bgexc-ortho": "--arch blockgru --bg-out exc --bg-size 256,3 --bg-ortho --bg-h0 --exc-until 600 "
+                   "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
+    "bgexc-burn": "--arch blockgru --bg-out exc --bg-size 256,3 --burn-in 2 --exc-until 600 "
+                  "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
     "blockgru-exc-env": "--arch blockgru --bg-out exc --bg-env-res --bg-size 256,3 --exc-until 600 "
                         "--free-run 4:300:1e-3,8:1200:5e-4,16:2000:3e-4,32::2e-4 --decode-every 500",
 }

@@ -34,7 +34,7 @@ def dct_matrix(n):
 
 class BlockGRU(nn.Module):
     def __init__(self, n=320, fs=16000, width=256, layers=3, env=64, head_init=0.01,
-                 out="wave", env_res=False, noise_in=False):
+                 out="wave", env_res=False, noise_in=False, ortho=False, learn_h0=False):
         super().__init__()
         # out="exc": the layers refine our DSP EXCITATION (envelope-LPC residual of the DSP decode,
         # relative to its hop level); the output is that excitation through the envelope's
@@ -79,6 +79,14 @@ class BlockGRU(nn.Module):
                 self.ana_z.weight.copy_(0.1 * D)
             for h in self.head:          # small, non-zero: the start is close to the DSP decode
                 h.weight.normal_(0, head_init / math.sqrt(width)); h.bias.zero_()
+        if ortho:   # orthogonal recurrent weights per gate; update-gate bias +1 (keep memory)
+            with torch.no_grad():
+                for cell in self.cells:
+                    for g in range(3):
+                        nn.init.orthogonal_(cell.weight_hh[g * width : (g + 1) * width])
+                    cell.bias_ih[width : 2 * width].fill_(1.0)
+        # learned initial hidden state per layer (start of a stream)
+        self.h0 = nn.Parameter(torch.zeros(layers, width)) if learn_h0 else None
         self.aux = None
 
     # ------------------------------------------------------------------ per hop
@@ -138,7 +146,8 @@ class BlockGRU(nn.Module):
         D_l, E_l, U_l = D.unbind(1), E.unbind(1), U.unbind(1)
         env_l = env.unbind(1)
         pos = self.pos.weight
-        h = [torch.zeros(B, self.width, device=d.device) for _ in range(self.layers)]
+        h = ([self.h0[l].expand(B, -1) for l in range(self.layers)] if self.h0 is not None
+             else [torch.zeros(B, self.width, device=d.device) for _ in range(self.layers)])
         fb = torch.zeros(B, BLK, device=d.device)
         exc = self.out == "exc"
         if exc:

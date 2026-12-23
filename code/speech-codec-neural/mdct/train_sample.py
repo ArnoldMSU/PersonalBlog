@@ -79,6 +79,11 @@ def main():
     ap.add_argument("--bg-tf", default="", help='BlockGRU teacher forcing "p0:steps" or "p0:hold:steps": '
                     'share of true past blocks fed back, p0 until hold, then linearly to 0 at steps')
     ap.add_argument("--bg-tf-noise", type=float, default=0.3, help="noise on the true past (relative)")
+    ap.add_argument("--bg-ortho", action="store_true", help="orthogonal recurrent init, z-gate bias +1")
+    ap.add_argument("--bg-h0", action="store_true", help="learned initial hidden states")
+    ap.add_argument("--burn-in", type=int, default=0,
+                    help="free-running: this many extra frames before each chunk, no loss on them "
+                         "(warms up the GRU states and the synthesis filter from real context)")
     ap.add_argument("--bg-noise", action="store_true", help="BlockGRU: white-noise input block")
     # GAN stage (as train.py): LSGAN, STFT (+period) discriminators, feature matching,
     # discriminator-only warm-up, accuracy controller, adversarial ramp
@@ -138,7 +143,7 @@ def main():
     if a.arch == "blockgru":
         from nn.blockgru import BlockGRU
         bw, bl = (int(v) for v in a.bg_size.split(","))
-        net = BlockGRU(N, fs, bw, bl, out=a.bg_out, env_res=a.bg_env_res, noise_in=a.bg_noise).to(dev)
+        net = BlockGRU(N, fs, bw, bl, out=a.bg_out, env_res=a.bg_env_res, noise_in=a.bg_noise, ortho=a.bg_ortho, learn_h0=a.bg_h0).to(dev)
     else:
       net = SampleNet(N, fs, ha, hb, emb, cond, a.lpc, a.sn_out, a.sn_base, a.band_gain,
                     a.res_scale, a.cond_norm, a.sconv,
@@ -354,7 +359,7 @@ def main():
             feats, _ = coder(audio, rates)
         free = step >= a.tf_steps and fr_sched
         if free:
-            T = next(t for t, until in fr_sched if step < until) + 1
+            T = next(t for t, until in fr_sched if step < until) + 1 + a.burn_in
         else:
             T = next(t for t, until in sched if step < until) + 1      # T frames -> T-1 hops
         feats = feats[:, : (feats.shape[1] // T) * T]
@@ -381,6 +386,8 @@ def main():
                 tfp = p0 if step < hold else p0 * max(0.0, 1 - (step - hold) / max(1.0, ts - hold))
             y = (net.generate(feats.float(), keep_aux=bool(a.deep_sup), target=target, tf_p=tfp,
                               tf_noise=a.bg_tf_noise) if bg else net.generate(feats.float()))
+            if a.burn_in:     # no loss on the burn-in frames
+                y, target = y[:, a.burn_in * N :], target[:, a.burn_in * N :]
             if bg and a.bg_tf and step % a.log_every == 0:
                 tb.add_scalar("train/teacher_forcing", tfp, step)
             exc = step < a.exc_until
