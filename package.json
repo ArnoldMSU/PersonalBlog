@@ -19,7 +19,7 @@
     "@astrojs/sitemap": "^3.7.8",
     "@resvg/resvg-js": "^2.6.2",
     "astro": "^7.5.2",
-    "katex": "^0.19.1",
+    "katex": "^0.19.4",
     "opentype.js": "^2.0.2",
     "rehype-katex": "^7.0.1",
     "remark-math": "^6.0.0",
