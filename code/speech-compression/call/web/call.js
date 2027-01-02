@@ -262,7 +262,35 @@ function onWorker({ data: m }) {
 // the info channel, answered by 'prepared'), and switches only when all of them have it;
 // until then the previous codec goes on.
 // --------------------------------------------------------------------------------------
-const NEURAL_RATES = (document.querySelector('[data-neural]')?.dataset.neural ?? '').split(' ').filter(Boolean).map(Number);
+const NEURAL_FILES = Object.fromEntries( // rate -> version of its model file
+  (document.querySelector('[data-neural]')?.dataset.neural ?? '').split(' ').filter(Boolean).map((s) => s.split(':')));
+const NEURAL_RATES = Object.keys(NEURAL_FILES).map(Number);
+const SAVE_DATA = navigator.connection?.saveData === true; // then only when picked
+const downloads = {}; // rate -> { part, file }
+
+/** The model file of a sample rate, fetched once. The page starts this as soon as it opens, so
+ *  the file is usually there before the first pick; the browser keeps it for the next visit. */
+function download(rate) {
+  if (downloads[rate]) return downloads[rate];
+  const d = (downloads[rate] = { part: 0 });
+  d.file = (async () => {
+    const res = await fetch(`${BASE}neural-${rate / 1000}k.bin.gz?v=${NEURAL_FILES[rate]}`, { priority: 'low' });
+    if (!res.ok) throw new Error(`model file: ${res.status}`);
+    const total = Number(res.headers.get('content-length')) || 6.4e6, parts = [], reader = res.body.getReader();
+    for (let size = 0; ;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value), (size += value.length);
+      d.part = Math.min(1, size / total);
+      showPick();
+    }
+    d.done = true;
+    showPick();
+    return new Blob(parts);
+  })();
+  d.file.catch(() => delete downloads[rate]); // the next pick tries again
+  return d;
+}
 
 /** Loads the model of a sample rate once; resolves to whether it can be used. */
 function loadNeural(rate) {
@@ -275,13 +303,13 @@ function loadNeural(rate) {
     const n = (state.neural = { worker, rates: {} });
     worker.onmessage = ({ data: m }) => {
       const r = n.rates[m.rate];
-      if (m.type === 'progress') r.part = m.part;
       if (m.type === 'ready') {
         r.used = m.used, r.ms = m.ms;
         state.worker?.postMessage({ type: 'neural-ready', rate: m.rate });
+        for (const p of state.people.values()) tell(p, { type: 'prepared', rate: m.rate, ok: true });
       }
       if (m.type === 'failed') console.warn('neural codec:', m.error), delete n.rates[m.rate];
-      if (m.type !== 'progress') r.done(m.type === 'ready');
+      r.done(m.type === 'ready');
       showPick();
     };
     worker.onerror = (e) => { // no SIMD, blocked, out of memory
@@ -291,9 +319,13 @@ function loadNeural(rate) {
   }
   const rates = state.neural.rates;
   if (!rates[rate]) {
-    const r = (rates[rate] = { part: 0 });
+    const r = (rates[rate] = {});
     r.ready = new Promise((resolve) => (r.done = resolve));
-    state.neural.worker.postMessage({ type: 'load', rate });
+    const { worker } = state.neural;
+    download(rate).file.then((file) => worker.postMessage({ type: 'load', rate, file }), (err) => {
+      console.warn('neural codec:', err.message);
+      delete rates[rate], r.done(false);
+    });
   }
   return rates[rate].ready;
 }
@@ -312,6 +344,7 @@ async function onNeuralInfo(p, m) {
 
 /** Someone's info channel opened: they need the model before they can hear a neural codec. */
 function greet(p) {
+  for (const [rate, r] of Object.entries(state.neural?.rates ?? {})) if (r.used) tell(p, { type: 'prepared', rate: Number(rate), ok: true });
   const c = state.wanted;
   if (!state.started || !isNeural(c)) return;
   if (state.codec === c) setCodec(DEFAULT); // until they have it, so nobody misses a word
@@ -321,11 +354,16 @@ function greet(p) {
 /** The line under the neural buttons: what the pick is waiting for. */
 function showPick() {
   const c = state.wanted, el = $('neural-note');
-  if (c === state.codec || !isNeural(c) || !state.started) return void (el.textContent = el.dataset.text);
+  if (c === state.codec || !isNeural(c) || !state.started) {
+    const all = Object.values(downloads), tenths = Math.floor(10 * Math.min(...all.map((d) => d.part)));
+    const text = el.dataset.text + (!all.length ? '' : all.every((d) => d.done) ? ' It is here already.' : ` Loading in the background: ${10 * tenths}%.`);
+    if (el.textContent !== text) el.textContent = text;
+    return;
+  }
   const mine = state.neural?.rates[c.rate];
   const names = (list) => list.map((p) => p.name).join(', ');
   const refused = without(c.rate).filter((p) => p.neural?.[c.rate] === false), waiting = without(c.rate);
-  if (mine && !mine.used) el.textContent = `Loading the neural codec: ${Math.round(100 * mine.part)}%. ${state.codec.name} goes on until then.`;
+  if (mine && !mine.used) el.textContent = `Loading the neural codec: ${Math.round(100 * (downloads[c.rate]?.part ?? 0))}%. ${state.codec.name} goes on until then.`;
   else if (refused.length) el.textContent = `Not switched: the neural codec does not run for ${names(refused)}.`;
   else if (waiting.length) el.textContent = `Waiting for ${names(waiting)} to load the neural codec. If it takes long, ask them to reload the page.`;
 }
@@ -730,6 +768,7 @@ async function join() {
   renderPeople();
   connectSignaling();
   if (isNeural(state.wanted)) pickCodec(state.wanted);
+  else if (!SAVE_DATA) NEURAL_RATES.forEach(loadNeural); // ready before anybody picks it
 }
 
 function leaveRoom() {
@@ -791,3 +830,5 @@ function init() {
 // for the end-to-end test: window.call.state
 window.call = { state };
 init();
+const ahead = () => !SAVE_DATA && NEURAL_RATES.forEach(download); // once the page itself is there
+document.readyState === 'complete' ? ahead() : addEventListener('load', ahead);

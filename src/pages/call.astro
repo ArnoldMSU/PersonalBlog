@@ -8,12 +8,16 @@ import Base from '../layouts/Base.astro';
 import { site } from '../site.config';
 import BackToPost from '../components/BackToPost.astro';
 import { demoLd } from '../lib/seo';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 
 const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`;
 const description = 'Talk to up to six people in the browser through low-bitrate speech codecs compiled to WebAssembly, peer to peer, and switch codecs mid-call to hear the difference.';
 // The neural codec appears for the sample rates whose model file is in call/web/.
-const neural = [16000, 24000].filter((rate) => existsSync(`code/speech-compression/call/web/neural-${rate / 1000}k.bin.gz`));
+// Each with the hash of its file, which goes into the address: browsers keep the file for good.
+const file = (rate) => `code/speech-compression/call/web/neural-${rate / 1000}k.bin.gz`;
+const neural = [16000, 24000].filter((rate) => existsSync(file(rate)))
+  .map((rate) => `${rate}:${createHash('sha256').update(readFileSync(file(rate))).digest('hex').slice(0, 10)}`);
 const neuralText = 'The same pulses, decoded by a network with 10 million parameters. Everyone in the call downloads it once (6 MB).';
 const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/', post: '/writing/speech-compression/', code });
 ---

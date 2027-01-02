@@ -158,8 +158,10 @@ to 100 dB at all four bitrates, and WebGPU in float32 with the C decoder to abou
 WebAssembly is the default. The GPU is tried only where the processor needs more than 5 ms for
 a 20 ms frame: the network is small, and most of a GPU frame is waiting for its answer.
 
-The page shows the codec when the model file is in `web/`. Everybody in a call needs the
-file, so a pick switches only once all of them have loaded it. A lost packet repeats the last
+The page shows the codec when the model file is in `web/`, downloads the file in the background
+as soon as it opens (not in a browser set to save data) and prepares the network on joining.
+The address carries the file's hash, so browsers keep it for good. Everybody in a call needs
+the file, so a pick switches only once all of them have loaded it. A lost packet repeats the last
 frame 6 dB lower; a frame that waited more than 120 ms skips the network, which leaves the
 DSP decoder.
 
