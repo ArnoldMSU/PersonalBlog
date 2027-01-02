@@ -1,0 +1,282 @@
+---
+title: Speech compression, part 2
+titleMuted: how neural codecs describe a voice
+series:
+  name: Speech compression
+  part: 2
+  parts:
+    - title: From a vocal tract to a codec in the browser
+      href: /writing/speech-compression/
+    - title: Neural codecs
+subtitle: Some neural codecs keep the physical model of speech and learn the excitation. Others learn the whole description from data. A review of both, from LPCNet to EnCodec, NeuCodec, Qwen3-TTS and Phonon.
+excerpt: Neural speech codecs work at 0.4 to 3 kbps. We compare those that keep a physical model of the voice with those that learn everything, and show why a decoder has to invent the part of the signal that the bits do not carry.
+category: research
+date: 2027-01-02
+coverVisual: speech
+tags: [Speech compression, Neural codecs, Signal processing]
+draft: true
+---
+
+import Families from '../../../components/neural-codecs/Families.astro';
+import { GistSketch } from '../../../components/speech';
+import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean } from './data';
+
+<p class="lead">At 1 to 3 kbps many waveforms fit the same bits, and the decoder has to choose one. Neural codecs do this with a network trained on speech. They differ in what they send: some keep the vocal-tract model of Part 1, others learn their own description of the sound.</p>
+
+<Overview
+  learn={[
+    'Which parts of a codec each family learns, and which it keeps as signal processing',
+    'How residual and scalar quantizers turn a network’s output into a bitrate',
+    'Why a decoder trained only to match the waveform goes quiet on noise-like sounds',
+  ]}
+  fresh={[
+    'One comparison of speech codecs and TTS codecs by frame rate, bits per frame and the place where randomness enters',
+    'The codecs and Proposition 1 are known results, cited where they appear',
+  ]}
+/>
+
+## Two ways to use a network
+
+<Gist>
+- Every codec sends a short description of each frame and rebuilds sound from it.
+- The description can be physical (filter, pitch, excitation) or learned from data.
+- A physical description needs few bits and little training; a learned one can hold what the physical model leaves out.
+<GistSketch kind="neural" slot="visual" />
+</Gist>
+
+[Part 1](/writing/speech-compression/) described 20 ms of speech by a vocal-tract filter and an excitation, and decoded it with fixed formulas. The first family of neural codecs keeps this description and trains only the decoder. The second family trains the encoder, the quantizer and the decoder together, and nothing in its bitstream has a physical name. Fig. 1 places five systems between these ends.
+
+<Families caption="Fig. 1 — The learned parts of five codecs. Top to bottom: no learned part, a learned decoder behind a fixed description, everything learned." />
+
+## Codecs with a physical model
+
+<Gist>
+- The bits carry the spectral envelope and the pitch, as in a classical vocoder.
+- A network generates the excitation that the vocoder of Part 1 replaced by pulses or noise.
+- Since the filter is given, the network is small and runs in real time on a CPU.
+<GistSketch kind="hybrid" slot="visual" />
+</Gist>
+
+The LPC vocoder of Part 1 is intelligible and buzzy at 2.4 kbps. In 2017 Kleijn et al. kept the bitstream of such a coder, Codec 2 at 2.4 kbps, and replaced its decoder by a WaveNet[^wavenet]. In their listening test the result joined the group of much higher-rate waveform coders. The parameters had carried enough information; the fixed decoder had been the weak part.
+
+### LPCNet: the filter stays, the excitation is learned
+
+<Gist label="Main idea">
+- Linear prediction removes the spectral envelope from the network's task.
+- The network predicts a distribution of the next excitation sample, and the decoder draws from it.
+</Gist>
+
+WaveNet needs a large network because it has to model the vocal tract as well. LPCNet[^lpcnet] computes that part. Its decoder derives the prediction coefficients from the transmitted envelope and generates each sample as
+
+<Where items={{ 'x_n': 'output sample at 16 kHz', 'a_k': 'prediction coefficients, order 16, from the decoded envelope', 'e_n': 'excitation sample', 'P_\\theta': 'distribution given by the recurrent network', 'c': 'decoded envelope and pitch of the frame' }} />
+
+$$
+x_n = \sum_{k=1}^{16} a_k\, x_{n-k} + e_n, \qquad e_n \sim P_\theta(\,\cdot \mid x_{<n},\, e_{<n},\, c).
+$$
+
+This is the source–filter equation of Part 1 with a learned source. At 1.6 kbps a packet has 64 bits for 40 ms (Fig. 2): most of them describe the envelope. The sampling network has about 72 thousand nonzero weights and costs 3 GFLOPS.[^lpcnetcodec] The total delay is 65 ms.
+
+<BitBudget title="LPCNet, one 40 ms packet" total="64 bits · 1.6 kbps" caption="Fig. 2 — Where the bits of a 1.6 kbps packet go. The envelope is a cepstrum, sent by a vector quantizer and small corrections." items={[
+  { label: 'Envelope', bits: 46 },
+  { label: 'Pitch', bits: 11 },
+  { label: 'Energy', bits: 7 },
+]} />
+
+### Pitch prediction and steered filters
+
+<Gist label="Main idea">
+- A voiced sound almost repeats after one pitch period, so the last period is a good first guess for the next.
+- Instead of generating sound, a network can also steer the classical post-filter.
+</Gist>
+
+LPCNet runs its network once per sample. FARGAN[^fargan], a vocoder on nearly the same features, generates 2.5 ms at a time. It gives the network its own output from one pitch period earlier, the long-term predictor of CELP, and needs 0.6 GFLOPS against 2.8 for LPCNet in the same comparison.
+
+NoLACE[^nolace] leaves the codec untouched. It runs after the Opus decoder, and a network sets the coefficients of pitch and formant filters, the post-filters of Part 1, and of per-sample gains that shape the signal in time. Opus keeps its bitstream, and old decoders still work. In its authors' listening test at 6 kbps this gives 92 % of the MOS improvement of a full LPCNet resynthesis.
+
+The same principle is used in synthesis. DDSP[^ddsp] has a network control an oscillator bank of harmonics and a filter on white noise, and the sound itself comes from the two signal generators.
+
+The physical model also sets the limit of this family. An envelope and one pitch value describe one clean voice. Two speakers, music or a room do not fit the description, and no decoder can recover what was never measured.
+
+## Fully neural auto-encoders
+
+<Gist>
+- An encoder network maps the waveform to a few vectors per second, and a decoder network maps them back.
+- The quantizer between them fixes the bitrate: frames per second times bits per frame.
+- Spectral and adversarial losses decide how it sounds.
+<GistSketch kind="chain" slot="visual" />
+</Gist>
+
+A fully neural codec is a triple: an encoder $E$ that maps the waveform to a vector $z_t$ per frame, a quantizer that replaces $z_t$ by an index, and a decoder $D$ that maps the quantized vectors to a waveform. All three are trained together, so the vectors hold whatever helped the decoder.
+
+### The quantizer sets the bitrate
+
+<Gist label="Main idea">
+- Residual quantization codes the vector in steps, each step correcting the error of the last.
+- Finite scalar quantization rounds each coordinate and needs no codebook.
+</Gist>
+
+One codebook for 3 kbps at 75 frames per second would need $2^{40}$ entries. Residual vector quantization, introduced for neural codecs by SoundStream[^soundstream], uses a chain of small codebooks instead:
+
+<Where items={{ 'z': 'encoder output for one frame', 'r_i': 'what is left after stage $i$', 'C_i': 'codebook of stage $i$, $K$ vectors', 'q_i': 'nearest vector of stage $i$', 'N_q': 'number of stages', 'f': 'frames per second' }} />
+
+$$
+\begin{gathered}
+r_0 = z, \qquad q_i = \operatorname*{arg\,min}_{q \in C_i} \lVert r_{i-1} - q \rVert, \\
+r_i = r_{i-1} - q_i, \qquad \hat z = \sum_{i=1}^{N_q} q_i .
+\end{gathered}
+$$
+
+Each stage costs $\log_2 K$ bits, so the bitrate is $f N_q \log_2 K$. Dropping the last stages lowers the bitrate without retraining, if the codec was trained with a random number of stages. Finite scalar quantization[^fsq] has a fixed grid in place of codebooks: a projection of $z$ to $d$ bounded coordinates, each rounded to one of $L$ levels, which costs $d \log_2 L$ bits. Fig. 3 shows how differently the codecs below divide their rate.
+
+<Plot
+  caption="Fig. 3 — Frames per second against bits per frame, both on log scales. Along each grey line the bitrate is constant: 0.5, 1, 2 and 4 kbps from bottom to top. Phonon is absent, since its vectors are not quantized."
+  spec={{
+    x: rateX, y: rateY, aspect: 1.9, aspectPhone: 0.95,
+    series: rateLines, points: ratePoints, labels: rateLabels,
+    xAxis: { ends: ['9 frames/s', '110 frames/s'] },
+    yAxis: { ends: ['9 bits', '300'] },
+    ariaLabel: 'Frame rate against bits per frame for six codecs',
+  }}
+/>
+
+### EnCodec: codecs for transmission
+
+<Gist label="Main idea">
+- Convolutions shrink 320 samples to one vector, 75 times per second.
+- A discriminator on the spectrogram pushes the output toward real recordings.
+</Gist>
+
+EnCodec[^encodec] is the most common baseline of this family. At 24 kHz its causal convolutional encoder, with a two-layer LSTM, produces 75 vectors per second, and 2 to 32 codebooks of 1024 entries give 1.5 to 24 kbps. The training loss adds five terms: waveform error, multi-scale mel-spectrogram error, an adversarial loss from discriminators on complex spectrograms, feature matching and a commitment term for the quantizer. It streams with 13 ms of initial delay.
+
+On clean speech its authors report MUSHRA scores of 67 at 3 kbps and 83 at 6 kbps, where Opus has 30 at 6 kbps and 77 at 12 kbps. EnCodec at 6 kbps is above Opus at 12 kbps on this test. The price is a network at both ends of the call.
+
+### Mimi and the Qwen3-TTS tokenizers: codecs for language models
+
+<Gist label="Main idea">
+- A speech language model predicts codec tokens, so fewer frames per second make its task shorter.
+- One codebook is trained to carry the content of speech, the rest carry the sound.
+</Gist>
+
+Many recent codecs are built for text-to-speech, where the bits are written by a language model and transmission is a side use. Mimi[^mimi], the codec of Moshi, adds transformers around the quantizer and lowers the frame rate to 12.5 per second. Eight codebooks of 2048 entries give 1.1 kbps. The first codebook is trained to match the features of WavLM, a self-supervised speech model, so that it follows what is said. Mimi drops the reconstruction losses and keeps the adversarial and feature-matching ones. Its authors report worse objective scores and better perceived quality.
+
+Qwen3-TTS[^qwen] has two codecs. The 12 Hz tokenizer follows Mimi, with one semantic and fifteen acoustic codebooks: 16 × 11 bits at 12.5 frames per second, or 2.2 kbps. Its decoder is a causal transformer followed by causal convolutions. On LibriSpeech its authors measure a wideband PESQ of 3.21, against 2.88 for Mimi with the same number of codebooks. The 25 Hz tokenizer sends a single index out of 32768 per frame, 0.38 kbps. So few bits hold the content, and the decoder takes the voice from a reference recording. It is a generative model: a diffusion transformer produces a mel-spectrogram from noise, and a BigVGAN vocoder turns it into sound.
+
+### NeuCodec: one index per frame
+
+<Gist label="Main idea">
+- Eight coordinates with four levels each give one 16-bit index, 50 times per second.
+- A flipped bit changes one coordinate of eight, so bit errors do less damage.
+</Gist>
+
+NeuCodec[^neucodec] sends 0.8 kbps. It has two encoders, one convolutional for the sound and one pretrained speech model (Wav2Vec2-BERT) for the content, and merges them before a finite scalar quantizer with $4^8 = 65536$ values. The decoder is a transformer whose last layer predicts a magnitude and a phase spectrum, and an inverse STFT returns the waveform. It reads 16 kHz and writes 24 kHz. The encoder is large, 635 million parameters, or 42 million in a distilled version.
+
+The paper flips random bits of the indices. Codecs with residual quantizers degrade sharply once more than 1 % of the bits are wrong, while NeuCodec keeps a high intelligibility score (STOI) up to 10 %. Two bits of the index are one coordinate, so a flipped bit moves one of eight coordinates by a bounded step. In a learned codebook it selects an unrelated vector.
+
+### Phonon: no quantizer
+
+<Gist label="Main idea">
+- If the sound is generated and never transmitted, the vectors can stay continuous.
+- The codec then has no bitrate, only a frame rate and a dimension.
+</Gist>
+
+Phonon[^phonon] is a family of small text-to-speech models by Gradium that runs in a browser. Its audio decoder comes from the Mimi line through Pocket TTS[^calm], where the residual quantizer is replaced by a Gaussian bottleneck, as in a variational auto-encoder. A frame of 80 ms is a vector of 32 real numbers. In the paper behind Pocket TTS such a codec reaches PESQ 2.42, against 2.13 for Mimi at 1.1 kbps. The rates are not equal, because real numbers have no fixed size in bits, and Phonon's own smaller decoder was not measured there.
+
+That decoder had 10.3 million parameters in the first release and has 2.7 million in the newest models[^phononsmall]. Only the decoder is released, so Phonon cannot compress a recording.
+
+## Where the missing detail comes from
+
+<Gist>
+- At low rates many waveforms fit the same bits.
+- A decoder trained on squared error returns their average, and the average of noise is silence.
+- Sampling, a noise input or an adversarial loss makes the decoder pick one of them instead.
+<GistSketch kind="vocoder" slot="visual" />
+</Gist>
+
+The hiss of an /s/ is noise. The bits can give its spectrum and loudness, but not its samples. Proposition 1 says what a decoder does with such a sound if it is trained to minimise the squared error, and what it costs to do better. Fig. 4 shows the effect on a synthetic hiss.
+
+<Where items={{ 'x': 'a frame of speech, a random vector with finite energy', 'c': 'the bits received for it', 'D(c)': 'decoder output', "x'": 'a second signal drawn from the same conditional distribution' }} />
+
+<Theorem kind="Proposition" title="Regression loses the energy that the bits do not explain (classical)">
+
+The decoder that minimises $\mathbb{E}\lVert x - D(c)\rVert^2$ is $D^*(c) = \mathbb{E}[x \mid c]$, and its output has the energy
+
+$$
+\mathbb{E}\lVert D^*(c)\rVert^2 = \mathbb{E}\lVert x\rVert^2 - \mathbb{E}\lVert x - D^*(c)\rVert^2 .
+$$
+
+If instead the decoder outputs a random $x'$ that, given $c$, has the distribution of $x$ and is independent of it, then
+
+$$
+\mathbb{E}\lVert x'\rVert^2 = \mathbb{E}\lVert x\rVert^2, \qquad \mathbb{E}\lVert x - x'\rVert^2 = 2\,\mathbb{E}\lVert x - D^*(c)\rVert^2 .
+$$
+
+</Theorem>
+
+<InShort label="What it gives">
+- The regression decoder is too quiet by exactly its own error. For noise of known spectrum and random phase, $D^*(c) = 0$.
+- A decoder that draws a plausible signal has the right energy and twice the squared error, 3 dB less SNR.
+- Scores that compare waveforms therefore punish the decoder that sounds natural. This is an instance of the perception–distortion tradeoff[^blau].
+</InShort>
+
+<Figure caption="Fig. 4 — First: three noise signals with the same spectrum; any of them is a correct /s/. Second: the average of 64 such signals on the same scale, which is what regression returns as the number grows.">
+  <Panels>
+    <Panel label="Signals that fit the bits">
+      <Plot bare height={140} spec={{ x: [0, 1], y: [-3.6, 3.6], series: [...others.map((y) => ({ x: t, y, soft: true })), { x: t, y: one }] }} />
+    </Panel>
+    <Panel label="Their average" accent>
+      <Plot bare height={140} spec={{ x: [0, 1], y: [-3.6, 3.6], series: [{ x: t, y: mean, accent: true }] }} />
+    </Panel>
+  </Panels>
+</Figure>
+
+<Proof>
+
+Write $m = \mathbb{E}[x \mid c]$. For any $D$, the cross term $\mathbb{E}\langle x - m,\, m - D(c)\rangle$ vanishes after conditioning on $c$, so $\mathbb{E}\lVert x - D(c)\rVert^2 = \mathbb{E}\lVert x - m\rVert^2 + \mathbb{E}\lVert m - D(c)\rVert^2$, which is smallest for $D = m$. Taking $D = 0$ gives the energy identity. For the second part, $x'$ has the same distribution as $x$, hence the same energy. Given $c$, the vectors $x - m$ and $x' - m$ are independent with mean zero, so $\mathbb{E}\lVert x - x'\rVert^2 = \mathbb{E}\lVert x - m\rVert^2 + \mathbb{E}\lVert x' - m\rVert^2 = 2\,\mathbb{E}\lVert x - m\rVert^2$.
+
+</Proof>
+
+Codecs bring the randomness in at three places. LPCNet draws every excitation sample from a distribution. DDSP filters a noise signal, as the LPC vocoder does. The 25 Hz tokenizer of Qwen and Phonon start a generative model from Gaussian noise, Qwen for the mel-spectrogram and Phonon for the vector of each frame.
+
+EnCodec, Mimi, NeuCodec and the 12 Hz tokenizer of Qwen have no random input: in their released code the same indices always give the same waveform. Their adversarial loss makes the output look like one plausible signal instead of the average, and the detail of an /s/ is then a fixed function of the indices. They pay the same price as in Proposition 1: where $\mathbb{E}[x \mid c] = 0$, any output with the energy of $x$ that is computed from $c$ alone has twice the error of $D^*$.
+
+## The codecs side by side
+
+<Gist>
+- The lowest rate, 0.38 kbps, belongs to the codec whose decoder generates most of the sound.
+- The codecs for language models use few, long frames. EnCodec, built for streaming, uses short ones.
+- Scores from different papers use different recordings and cannot be ranked together.
+</Gist>
+
+<table>
+  <thead><tr><th>Codec</th><th>What is sent</th><th>Frames/s</th><th>kbps</th><th>Randomness</th></tr></thead>
+  <tbody>
+    <tr><td>LPCNet</td><td>envelope, pitch, energy</td><td>25</td><td>1.6</td><td>every sample</td></tr>
+    <tr><td>EnCodec</td><td>2–32 indices of 10 bits</td><td>75</td><td style="white-space:nowrap">1.5–24</td><td>none</td></tr>
+    <tr><td>Mimi</td><td>8 indices of 11 bits</td><td>12.5</td><td>1.1</td><td>none</td></tr>
+    <tr><td style="white-space:nowrap">Qwen3-TTS, 12 Hz</td><td>16 indices of 11 bits</td><td>12.5</td><td>2.2</td><td>none</td></tr>
+    <tr><td style="white-space:nowrap">Qwen3-TTS, 25 Hz</td><td>1 index of 15 bits</td><td>25</td><td>0.38</td><td>start of the diffusion</td></tr>
+    <tr><td>NeuCodec</td><td>1 index of 16 bits</td><td>50</td><td>0.8</td><td>none</td></tr>
+    <tr><td>Phonon</td><td>32 real numbers</td><td>12.5</td><td>–</td><td>in the TTS model, not the decoder</td></tr>
+  </tbody>
+</table>
+
+The frame length is a lower bound on the delay. A codec with 80 ms frames waits 80 ms before it can send anything, which is fine for a speech model and long for a call; EnCodec waits 13 ms.
+
+The two families leave a gap between them. A physical bitstream is small, readable and cheap to compute, but LPCNet and its relatives receive only an envelope, a pitch and an energy. A learned bitstream carries any sound and needs a large network at both ends. The codec of Part 1 sends more than LPCNet does, an envelope and the pulses of the excitation, and it has no learned part yet. The next part of this write-up gives it a neural decoder.
+
+[^wavenet]: W. B. Kleijn et al., [WaveNet based low rate speech coding](https://arxiv.org/abs/1712.01120), ICASSP 2018.
+[^lpcnet]: J.-M. Valin, J. Skoglund, [LPCNet](https://arxiv.org/abs/1810.11846), ICASSP 2019.
+[^lpcnetcodec]: J.-M. Valin, J. Skoglund, [A real-time wideband neural vocoder at 1.6 kb/s](https://arxiv.org/abs/1903.12087), Interspeech 2019.
+[^fargan]: J.-M. Valin et al., [FARGAN](https://arxiv.org/abs/2405.21069), 2024.
+[^nolace]: J. Büthe et al., [NoLACE](https://arxiv.org/abs/2309.14521), ICASSP 2024.
+[^ddsp]: J. Engel et al., [DDSP](https://arxiv.org/abs/2001.04643), ICLR 2020.
+[^soundstream]: N. Zeghidour et al., [SoundStream](https://arxiv.org/abs/2107.03312), TASLP 2022.
+[^fsq]: F. Mentzer et al., [Finite scalar quantization](https://arxiv.org/abs/2309.15505), ICLR 2024.
+[^encodec]: A. Défossez et al., [EnCodec](https://arxiv.org/abs/2210.13438), TMLR 2023.
+[^mimi]: A. Défossez et al., [Moshi](https://arxiv.org/abs/2410.00037), 2024.
+[^qwen]: H. Hu et al., [Qwen3-TTS technical report](https://arxiv.org/abs/2601.15621), 2026.
+[^neucodec]: H. Julian et al., [Finite scalar quantization enables redundant and transmission-robust neural audio compression](https://arxiv.org/abs/2509.09550), 2025.
+[^phonon]: Gradium, [A closer look at Phonon](https://gradium.ai/blog/phonon-closer-look-nov-2026), 2026, and the [model card](https://huggingface.co/gradium/phonon-31m-en).
+[^phononsmall]: Gradium, [Phonon gets smaller](https://huggingface.co/blog/phonon-small), 2026.
+[^calm]: S. Rouard et al., [Continuous audio language models](https://arxiv.org/abs/2509.06926), ICLR 2026.
+[^blau]: Y. Blau, T. Michaeli, [The perception-distortion tradeoff](https://arxiv.org/abs/1711.06077), CVPR 2018.

@@ -1,0 +1,55 @@
+---
+/**
+ * Which parts of a speech codec are learned: one row per codec, three stages each
+ * (encoder, what is sent, decoder). Orange marks a trained part, white a fixed formula.
+ * Plain HTML, so text never overlaps; on phones every row stacks.
+ *   <Families caption="Fig. 1 — …" />
+ */
+interface Props { caption?: string }
+const { caption } = Astro.props;
+const rows = [
+  { name: 'Part 1', s: [['LPC, MDCT, pulse search', 0], ['filter and pulses', 0], ['inverse MDCT, post-filter', 0]] },
+  { name: 'LPCNet', s: [['cepstrum and pitch analysis', 0], ['filter and pitch', 0], ['a network draws the excitation, LPC filters it', 1]] },
+  { name: 'NoLACE', s: [['Opus encoder', 0], ['Opus bits', 0], ['Opus decoder, then filters steered by a network', 1]] },
+  { name: 'EnCodec', s: [['convolutional network', 1], ['indices of learned vectors', 1], ['convolutional network', 1]] },
+  { name: 'Phonon', s: [['network, used in training only', 1], ['32 real numbers per frame', 1], ['convolutions and attention', 1]] },
+] as [string, any][] | any[];
+const heads = ['Encoder', 'What is sent', 'Decoder'];
+---
+<figure class="rv fam">
+  <div class="card">
+    <div class="r h mono" aria-hidden="true"><span></span>{heads.map((h) => <span>{h}</span>)}</div>
+    {rows.map((r) => (
+      <div class="r">
+        <span class="n">{r.name}</span>
+        {r.s.map(([t, l]: [string, number], i: number) => (
+          <span class:list={['b', { l }]}><i class="mono">{heads[i]}</i>{t}{l ? <em class="sr">(learned)</em> : null}</span>
+        ))}
+      </div>
+    ))}
+    <p class="k mono"><span><i class="sw l"></i>learned from data</span><span><i class="sw"></i>fixed signal processing</span></p>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<style>
+  .fam { margin: 40px 0; }
+  .card { padding: 20px; border-radius: 24px; background: var(--card); }
+  .r { display: grid; grid-template-columns: 76px repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; align-items: stretch; }
+  .h { font-size: 11px; color: var(--ink-2); }
+  .n { align-self: center; font-size: 15px; color: var(--ink); }
+  .b { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 14px; line-height: 1.35; color: var(--ink); }
+  .b.l { border-color: var(--accent); background: #fdf1ea; }
+  .b i { display: none; font-style: normal; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .k { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 16px 0 0; font-size: 12px; color: var(--ink-2); max-width: none; }
+  .k span { display: inline-flex; align-items: center; gap: 8px; }
+  .sw { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); background: #fff; }
+  .sw.l { border-color: var(--accent); background: #fdf1ea; }
+  figcaption { margin-top: 12px; font-size: 12px; color: var(--ink-2); line-height: 1.45; }
+  @media (max-width: 700px) {
+    .card { padding: 16px 12px; }
+    .h { display: none; }
+    .r { grid-template-columns: 1fr; gap: 6px; margin-bottom: 20px; }
+    .b i { display: block; font-size: 11px; color: var(--ink-2); }
+  }
+</style>
