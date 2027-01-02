@@ -351,7 +351,7 @@ LPCNet uses the same filter, but it starts from no excitation at all. Here the p
 
 Fig. 14 shows the network. It is a U-Net over three time scales. Steps of 1 ms see the signals themselves, steps of 5 ms see a few pitch periods, and steps of 20 ms see words: their attention reaches 5 s back, and they hold most of the 9.9 million parameters. Since these large layers run only 50 times per second, the whole network needs about 1.2 billion multiplications per second. Attention looks only at the past and uses distances instead of absolute positions, so the decoder runs with a fixed memory.
 
-<Arch codec="ours" caption="Fig. 14 — Our codec at 16 kHz. The decoder holds a second funnel: from 1 ms steps down to 20 ms and back. Dotted lines are skip connections, which add the left side of the funnel to the right one." />
+<Arch codec="ours" caption="Fig. 14 — Our codec at 16 kHz. The decoder holds a second funnel: from 1 ms steps down to 20 ms and back. Dotted lines are skip connections, which add the left side of the funnel to the right one. Envelope, gain and bitrate enter at the 5 ms and 20 ms steps." />
 
 The decoder writes a full frame at once. The delay is 40 ms, one frame and its MDCT overlap, and 60 ms at 2 kbps, where two frames share an envelope. With 8-bit weights a 20 ms frame takes about 0.95 ms on one core of an M2 Max at 16 kHz, 21 times faster than real time. The scores below are from the unquantized model.
 

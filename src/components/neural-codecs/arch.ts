@@ -73,7 +73,7 @@ export const codecs: Record<string, Codec> = {
     bits: ['Opus bitstream', 'unchanged, from 6 kbps'],
     dec: [
       { t: 'Opus decoder', s: 'gives the signal and its parameters', r: 16000 },
-      { t: 'Feature encoder', s: 'convolutions and a GRU, width 160\nreads spectrum, pitch and bitrate', r: 200, k: 'learned' },
+      { t: 'Feature encoder', s: 'convolutions and a GRU 160\nreads spectrum, pitch and bitrate', r: 200, k: 'learned' },
       { t: '2 pitch filters', s: '16 coefficients each, new every 5 ms', r: 16000, k: 'steered' },
       { t: '4 spectral filters', s: '16 coefficients, two channels inside', r: 16000, k: 'steered' },
       { t: 'Gains per sample', s: 'on one channel, between the spectral filters', r: 16000, k: 'steered' },
@@ -186,8 +186,8 @@ export const codecs: Record<string, Codec> = {
     dec: [
       { t: 'Part 1 decoder', s: 'pulses, excitation and a first version of the speech', r: 16000 },
       { t: '2 convolution blocks', s: '1 ms steps, width 128', r: 1000, k: 'learned', noise: 'noise input' },
-      { t: 'Attention, 1 layer', s: '5 ms steps, width 256, last 400 ms', r: 200, k: 'learned' },
-      { t: 'Attention, 2 layers', s: '20 ms steps, width 512, last 5 s\nreads envelope, gain and bitrate', r: 50, k: 'learned' },
+      { t: 'Attention, 1 layer', s: '5 ms steps, width 256\nover the last 400 ms', r: 200, k: 'learned' },
+      { t: 'Attention, 2 layers', s: '20 ms steps, width 512\nover the last 5 s', r: 50, k: 'learned' },
       { t: 'Attention, 1 layer', s: '5 ms steps, width 256', r: 200, k: 'learned' },
       { t: '2 convolution blocks', s: '1 ms steps, width 128', r: 1000, k: 'learned' },
       { t: 'Add to the excitation', s: '16 corrected samples per 1 ms', r: 16000 },
