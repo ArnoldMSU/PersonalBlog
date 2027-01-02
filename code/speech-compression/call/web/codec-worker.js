@@ -139,6 +139,37 @@ function cleanUp(mic, ref) {
   return out;
 }
 
+/** The microphone's speech brought to a normal level before the codec: with the browser's own
+ * gain control off, a laptop or a phone at arm's length easily gives -45 dBFS. Only speech
+ * moves the gain: blocks well above the background noise, while the others are quiet (what is
+ * left of their echo must not). What is left of the echo is turned down instead of up. */
+const LEVEL = { speech: -20, boost: 32, cut: -12, above: 10, far: -45, echo: -14 }; // dB
+const level = { speech: null, floor: null, voiced: 0, db: 0, gain: 1 };
+
+function setLevel(x, ref) {
+  if (!x.length) return x;
+  const s = x.length / send.rate, dB = (v) => 20 * Math.log10(v + 1e-6), e = dB(rms(x));
+  const far = dB(rms(ref)) > LEVEL.far;
+  if (e > -90) level.floor = level.floor === null ? e : Math.min(e, level.floor + 1.5 * s); // dB/s up, at once down
+  const voice = level.floor !== null && e > Math.max(level.floor + LEVEL.above, -72);
+  if (voice && !far) { // power over 1.5 s of speech, sooner at the start
+    level.voiced += s;
+    const a = Math.exp(-s / Math.min(1.5, level.voiced)), was = level.speech === null ? 0 : 10 ** (level.speech / 10);
+    level.speech = 10 * Math.log10(a * was + (1 - a) * 10 ** (e / 10) + 1e-12);
+    if (level.voiced > 0.1) level.db = Math.max(LEVEL.cut, Math.min(LEVEL.boost, LEVEL.speech - level.speech));
+  }
+  const echo = far && (level.speech === null || e < level.speech - 10);
+  const goal = 10 ** ((level.db + (echo ? LEVEL.echo : 0)) / 20);
+  let peak = 0;
+  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  const from = Math.min(level.gain, 0.9 / (peak + 1e-9));
+  const to = Math.min(from + (goal - from) * (1 - Math.exp(-s / (goal < from ? 0.03 : 0.2))), 0.9 / (peak + 1e-9));
+  const y = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) y[i] = x[i] * (from + ((to - from) * (i + 1)) / x.length);
+  level.gain = to;
+  return y;
+}
+
 const rms = (x) => {
   let e = 0;
   for (const v of x) e += v * v;
@@ -167,7 +198,7 @@ function onMic({ mic, ref }) {
   if (!send.kind) return;
   const raw = send.down(mic);
   send.rawLevel = Math.max(send.rawLevel * 0.8, rms(raw));
-  const x = cleanUp(raw, send.refDown(ref)); // keeps learning the echo while muted too
+  const x = setLevel(cleanUp(raw, send.refDown(ref)), ref); // keeps learning the echo while muted too
   if (send.muted) {
     send.level *= 0.8;
     return;

@@ -94,6 +94,8 @@ const MAX_PEOPLE = 6;
 const MAX_MESSAGE = 16 * 1024;
 const MAX_MESSAGES = 200;
 const WINDOW_MS = 10_000;
+/** Relayed packets on top: 50 a second and person, to five others, with room to spare. */
+const MAX_PACKETS = 4000;
 
 interface Person {
   id: string;
@@ -124,14 +126,14 @@ function cleanName(raw: string | null): string {
  * connection: a mesh). A message with `to` goes to that person only, stamped with `from`.
  */
 export class Room extends DurableObject {
-  private counts = new Map<WebSocket, { since: number; n: number }>();
+  private counts = new Map<WebSocket, { since: number; n: number; packets: number }>();
 
-  /** False (and the socket closed) once it sends more than MAX_MESSAGES in WINDOW_MS. */
-  private withinRate(ws: WebSocket): boolean {
+  /** False (and the socket closed) once it sends more than MAX_MESSAGES or MAX_PACKETS in WINDOW_MS. */
+  private withinRate(ws: WebSocket, packet: boolean): boolean {
     const now = Date.now();
     let c = this.counts.get(ws);
-    if (!c || now - c.since > WINDOW_MS) this.counts.set(ws, (c = { since: now, n: 0 }));
-    if (++c.n <= MAX_MESSAGES) return true;
+    if (!c || now - c.since > WINDOW_MS) this.counts.set(ws, (c = { since: now, n: 0, packets: 0 }));
+    if (packet ? ++c.packets <= MAX_PACKETS : ++c.n <= MAX_MESSAGES) return true;
     ws.close(4008, 'too many messages');
     this.leave(ws);
     return false;
@@ -160,8 +162,9 @@ export class Room extends DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (!this.withinRate(ws)) return;
-    if (typeof message !== 'string' || message.length > MAX_MESSAGE) return;
+    if (!this.withinRate(ws, typeof message !== 'string')) return;
+    if (typeof message !== 'string') return this.relay(ws, message);
+    if (message.length > MAX_MESSAGE) return;
     let m: Record<string, unknown>;
     try {
       m = JSON.parse(message);
@@ -174,6 +177,22 @@ export class Room extends DurableObject {
     for (const other of this.ctx.getWebSockets()) {
       if (other !== ws && (other.deserializeAttachment() as Person).id === m.to) {
         other.send(JSON.stringify({ ...out, from: me.id }));
+      }
+    }
+  }
+
+  /** Two people without a direct connection: bytes that start with the 8-letter id of the
+   * receiver go to them with the sender's id in its place. Nothing is kept. */
+  private relay(ws: WebSocket, message: ArrayBuffer): void {
+    if (message.byteLength < 9 || message.byteLength > MAX_MESSAGE) return;
+    const head = new Uint8Array(message, 0, 8);
+    const to = new TextDecoder().decode(head);
+    const me = ws.deserializeAttachment() as Person;
+    for (const other of this.ctx.getWebSockets()) {
+      if (other !== ws && (other.deserializeAttachment() as Person).id === to) {
+        new TextEncoder().encodeInto(me.id, head);
+        other.send(message);
+        return;
       }
     }
   }

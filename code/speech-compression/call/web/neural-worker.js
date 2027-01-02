@@ -1,9 +1,8 @@
 // The neural codec, in a worker of its own so that the network never holds up the
 // microphone: neural-relaxed.wasm (codec/neural.c), or neural.wasm where the browser has no
-// relaxed SIMD, and a 6 MB model file per sample rate, all fetched when someone first picks
-// the codec.
+// relaxed SIMD, and a 6 MB model file per sample rate, which the page downloads (call.js).
 //
-//   page         -> { type: 'load', rate }                 <- { type: 'progress' | 'ready' | 'failed', rate }
+//   page         -> { type: 'load', rate, file }           <- { type: 'ready' | 'failed', rate }
 //   codec worker -> { encode: pcm, kind, rate, bps }       <- { packet, kind, bps, ms }
 //   (by port)       { decode: id, key, rate, bps, payload, at }  <- { id, key, pcm, ms }
 //                   { gone: id }
@@ -43,22 +42,6 @@ async function startModule() {
   pcm = w.nc_malloc(4 * 960), wire = w.nc_malloc(4096);
 }
 
-async function fetchModel(rate) {
-  const res = await fetch(`neural-${rate / 1000}k.bin.gz`);
-  if (!res.ok) throw new Error(`model file: ${res.status}`);
-  const total = Number(res.headers.get('content-length')) || 5.7e6;
-  const parts = [], reader = res.body.getReader();
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value), (size += value.length);
-    postMessage({ type: 'progress', rate, part: Math.min(1, size / total) });
-  }
-  const file = new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Response(file).arrayBuffer();
-}
-
 /** Milliseconds per frame (median), decoding `n` lost packets: the cost is the same. */
 async function time(rate, gpu, n = 40) {
   const d = { codec: w.nc_create(rate, 6000), stream: gpu?.stream() }, ms = [];
@@ -71,8 +54,9 @@ async function time(rate, gpu, n = 40) {
   return ms.sort((a, b) => a - b)[n >> 1];
 }
 
-async function load(rate) {
-  const [file] = await Promise.all([fetchModel(rate), w ? null : startModule()]);
+async function load(rate, zipped) {
+  const unzipped = new Response(zipped.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const [file] = await Promise.all([unzipped, w ? null : startModule()]);
   const p = w.nc_malloc(file.byteLength);
   u8(p, file.byteLength).set(new Uint8Array(file));
   const got = w.nc_load(p, file.byteLength);
@@ -164,8 +148,8 @@ onmessage = async ({ data: m }) => {
     engine = m.engine, port = m.port;
     port.onmessage = onPort;
   } else if (m.type === 'load') {
-    const { rate } = m;
-    if (!loading.has(rate)) loading.set(rate, load(rate));
+    const { rate, file } = m;
+    if (!loading.has(rate)) loading.set(rate, load(rate, file));
     try {
       postMessage({ type: 'ready', rate, ...(await loading.get(rate)) });
     } catch (err) {
