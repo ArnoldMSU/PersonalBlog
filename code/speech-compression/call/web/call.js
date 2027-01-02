@@ -270,7 +270,7 @@ const NEURAL_FILES = Object.fromEntries( // rate -> version of its model file
   (document.querySelector('[data-neural]')?.dataset.neural ?? '').split(' ').filter(Boolean).map((s) => s.split(':')));
 const NEURAL_RATES = Object.keys(NEURAL_FILES).map(Number);
 const SAVE_DATA = navigator.connection?.saveData === true; // then only when picked
-const downloads = {}; // rate -> { part, file }
+const downloads = {}; // rate -> { part, file, done, urgent: somebody waits for it }
 
 /** The model file of a sample rate, fetched once. The page starts this as soon as it opens, so
  *  the file is usually there before the first pick; the browser keeps it for the next visit. */
@@ -288,7 +288,7 @@ function download(rate) {
       d.part = Math.min(1, size / total);
       showPick();
       // during a call, and not waited for: at most 1 Mbit/s, the voices come first
-      if (state.started && !isNeural(state.wanted)) await new Promise((r) => setTimeout(r, value.length / 125));
+      if (state.started && !d.urgent) await new Promise((r) => setTimeout(r, value.length / 125));
     }
     d.done = true;
     showPick();
@@ -347,6 +347,7 @@ const without = (rate) => [...state.people.values()].filter((p) => p.connected &
 async function onNeuralInfo(p, m) {
   const { rate } = m;
   if (!NEURAL_RATES.includes(rate)) return tell(p, { type: 'prepared', rate: Number(rate), ok: false });
+  if (m.type === 'prepare') download(rate).urgent = true;
   if (m.type === 'prepare') tell(p, { type: 'prepared', rate, ok: await loadNeural(rate) });
   if (m.type === 'prepared') (p.neural ??= {})[rate] = m.ok === true, showPick();
 }
@@ -757,6 +758,7 @@ async function pickCodec(c) {
   state.wanted = c;
   if (isNeural(c) && state.started) {
     markPicked();
+    download(c.rate).urgent = true;
     const ok = loadNeural(c.rate);
     showPick();
     for (const p of without(c.rate)) tell(p, { type: 'prepare', rate: c.rate });
