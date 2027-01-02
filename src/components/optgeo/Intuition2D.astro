@@ -1,0 +1,214 @@
+---
+/**
+ * 2D: twelve balls without and with momentum, and the 3D surfaces rebuilt from each
+ * optimizer's steps.
+ */
+import data from '../../content/writing/optimizer-geometry/data/recon2d.json';
+import { scale, contourSpec } from './plot';
+import Panels from './Panels.astro';
+const S = 260,
+  pad = 6;
+const [a, b] = data.extent;
+const X = scale(a, b, pad, S - pad),
+  Y = scale(a, b, S - pad, pad);
+const D = data as any;
+const lineD = (ln: number[][]) =>
+  ln.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join('');
+const cols = [
+  { key: 'gd', title: 'Without momentum', note: 'stuck in the first wells' },
+  { key: 'hb', title: 'With momentum, `β = 0.9`', note: 'roll past the outer wells' },
+];
+const MW = 300,
+  MH = 210;
+const meshPath = (q: number[][], m: any) => {
+  const s = Math.min((MW - 20) / m.w, (MH - 20) / m.h),
+    ox = (MW - m.w * s) / 2,
+    oy = (MH + m.h * s) / 2;
+  return (
+    q
+      .map(
+        ([x, y], i) =>
+          `${i ? 'L' : 'M'}${(ox + x * s).toFixed(1)} ${(oy - y * s).toFixed(1)}`,
+      )
+      .join('') + 'Z'
+  );
+};
+const meshPt = (p: number[], m: any) => {
+  const s = Math.min((MW - 20) / m.w, (MH - 20) / m.h),
+    ox = (MW - m.w * s) / 2,
+    oy = (MH + m.h * s) / 2;
+  return [ox + p[0] * s, oy - p[1] * s];
+};
+const ends = (k: string) => D.trajs[k].map((t: number[][]) => t[t.length - 1]);
+const atCentre = (k: string) =>
+  ends(k).filter(([x, y]: number[]) => Math.hypot(x, y) < 0.1).length;
+const ring = Array.from({ length: 41 }, (_, i) => (2 * Math.PI * i) / 40);
+const top = cols.map((c) => {
+  const s = contourSpec(data.extent as [number, number], D.panels.L.lines, {
+    opacity: 0.25,
+    width: 0.8,
+    ariaLabel: `${c.title}: twelve trajectories on the contour map of the loss`,
+  });
+  s.series.push(
+    ...D.trajs[c.key].map((t: number[][]) => ({
+      x: t.map((p) => p[0]),
+      y: t.map((p) => p[1]),
+      width: 1.2,
+    })),
+  );
+  s.series.push({
+    x: ring.map((a) => 0.2 * Math.cos(a)),
+    y: ring.map((a) => 0.2 * Math.sin(a)),
+    width: 1,
+    opacity: 1,
+    style: 'dotted',
+  } as any);
+  s.points.push(
+    ...D.trajs[c.key].map((t: number[][]) => ({
+      x: t[0][0],
+      y: t[0][1],
+      r: 3.2,
+      hollow: true,
+    })),
+  );
+  s.points.push(...ends(c.key).map(([x, y]: number[]) => ({ x, y, r: 4 })));
+  return {
+    title: c.title,
+    sub: `${atCentre(c.key)} of 12 reach the centre · ${c.note}`,
+    spec: s,
+  };
+});
+---
+
+<Panels
+  panels={top}
+  caption={[
+    'Fig. 5 — Top: 12 balls from a circle (hollow) to where they stop (black), on',
+    'contours of L. The dotted ring marks the global minimum. Bottom: the surface',
+    'each optimizer descends, rebuilt from 30,000 runs. Momentum flattens the outer',
+    'wells and keeps the 3 central ones.',
+  ].join(' ')}
+>
+  <div class="grid">
+    {cols.map((c) => {
+      const m = D.meshes[c.key];
+      return (
+        <div class="card">
+          <span class="pl mono">Surface rebuilt from its steps</span>
+          <svg
+            viewBox={`0 0 ${MW} ${MH}`}
+            role="img"
+            aria-label={
+              `Surface rebuilt from ${c.title.toLowerCase()} steps, ` +
+              `${m.minima.length} wells`
+            }
+          >
+            {m.quads.map((q: number[][]) => (
+              <path d={meshPath(q, m)} class="q" />
+            ))}
+            {m.minima.map((p: number[]) => {
+              const [x, y] = meshPt(p, m);
+              return <circle cx={x} cy={y - 2} r="3.4" class="en" />;
+            })}
+          </svg>
+          <p class="mono s">
+            {m.minima.length} {m.minima.length === 1 ? 'well' : 'wells'} (dots)
+            {c.key === 'hb' ? ' · 6 of 12 balls stop in these' : ' · same as the loss'}
+          </p>
+        </div>
+      );
+    })}
+  </div>
+</Panels>
+<style>
+  .og {
+    margin: 48px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 32px;
+  }
+  .card {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .h {
+    margin: 0 6px 6px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .s {
+    margin: 6px 6px 0;
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .frame {
+    fill: none;
+    stroke: rgba(29, 29, 31, 0.15);
+  }
+  .ct {
+    fill: none;
+    stroke: rgba(29, 29, 31, 0.25);
+    stroke-width: 0.8;
+  }
+  .tr {
+    fill: none;
+    stroke: #1d1d1f;
+    stroke-width: 1.2;
+    stroke-linejoin: round;
+  }
+  .st {
+    fill: #fff;
+    stroke: #1d1d1f;
+    stroke-width: 1.2;
+  }
+  .en {
+    fill: #e8682a;
+    stroke: #fff;
+    stroke-width: 1.5;
+  }
+  .pl {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .goal {
+    fill: none;
+    stroke: #1d1d1f;
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+  }
+  .q {
+    fill: #fff;
+    stroke: #86868b;
+    stroke-width: 0.6;
+  }
+  figcaption {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  @media (max-width: 900px) {
+    .grid {
+      gap: 8px;
+    }
+    .h {
+      font-size: 12px;
+    }
+    .s {
+      font-size: 11px;
+    }
+  }
+</style>

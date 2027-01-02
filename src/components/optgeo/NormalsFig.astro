@@ -1,0 +1,101 @@
+---
+/**
+ * Normals of the graph of L; dropped onto the floor they become the gradient-flow
+ * arrows. One point is annotated.
+ */
+import data from '../../content/writing/optimizer-geometry/data/normals.json';
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
+// equal scales on both axes, so normals look normal: x spans 5.2, y spans 5.2 / aspect
+const ASPECT = 1.7,
+  X0 = -2.6,
+  X1 = 2.6,
+  Y0 = -1.1,
+  Y1 = Y0 + (X1 - X0) / ASPECT;
+const FLOOR = -0.4,
+  HI = 7; // floor line and the annotated point (x = 1.8)
+const items = data.xn.map((x: number, i: number) => {
+  const g = data.g[i],
+    n = Math.hypot(g, 1),
+    len = i === HI ? 0.95 : 0.5;
+  return {
+    i,
+    x,
+    y: data.Ln[i],
+    dx: (-g / n) * len,
+    dy: (1 / n) * len,
+    tx: 1 / n,
+    ty: g / n,
+  };
+});
+const h = items[HI];
+const seg = (
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  style: 'dashed' | 'dotted',
+  opacity: number,
+) => ({ x: [x1, x2], y: [y1, y2], style, opacity, width: 1.1 });
+const spec: PlotSpec = {
+  x: [X0, X1],
+  y: [Y0, Y1],
+  aspect: ASPECT,
+  aspectPhone: ASPECT,
+  ariaLabel:
+    'A curve with its normal vectors; dropped onto the floor they point downhill',
+  series: [
+    { x: [X0, X1], y: [FLOOR, FLOOR], width: 1, opacity: 0.3 },
+    { x: data.x, y: data.L },
+    seg(
+      h.x - h.tx * 0.7,
+      h.y - h.ty * 0.7,
+      h.x + h.tx * 0.7,
+      h.y + h.ty * 0.7,
+      'dashed',
+      0.5,
+    ),
+    seg(h.x, h.y, h.x, FLOOR, 'dotted', 0.5),
+    seg(h.x + h.dx, h.y + h.dy, h.x + h.dx, FLOOR, 'dotted', 0.5),
+  ],
+  arrows: [
+    ...items
+      .filter((it) => it.i !== HI)
+      .flatMap((it) => [
+        { x: it.x, y: it.y, dx: it.dx, dy: it.dy, opacity: 0.35 },
+        ...(Math.abs(it.dx) > 0.06
+          ? [{ x: it.x, y: FLOOR, dx: it.dx, dy: 0, opacity: 0.35 }]
+          : []),
+      ]),
+    { x: h.x, y: h.y, dx: h.dx, dy: h.dy },
+    { x: h.x, y: FLOOR, dx: h.dx, dy: 0 },
+  ],
+  points: [{ x: h.x, y: h.y, r: 3.5, accent: true }],
+  labels: [
+    { x: h.x + h.dx, y: h.y + h.dy, text: 'normal n = (−∇L, 1)', prefer: 'left' },
+    {
+      x: h.x + h.dx / 2,
+      y: FLOOR,
+      text: 'shadow of n = −∇L',
+      sub: 'the direction of the step',
+      prefer: 'below',
+    },
+    {
+      x: h.x - h.tx * 0.45,
+      y: h.y - h.ty * 0.45,
+      text: 'tangent',
+      kind: 'tag',
+      prefer: 'right',
+      phone: false,
+    },
+  ],
+};
+---
+
+<Panels
+  panels={[{ spec, sub: 'every shadow points downhill' }]}
+  caption={[
+    'Fig. 1 — Drop each normal of the graph onto the floor and you get a gradient-',
+    'descent arrow. An optimizer is a field of such arrows.',
+  ].join(' ')}
+/>

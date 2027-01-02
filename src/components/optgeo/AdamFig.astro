@@ -1,0 +1,89 @@
+---
+/**
+ * Fig. 5: one tilted valley, gradient descent vs Adam. Both step fields are measured
+ * from runs and split by the Poisson solver into the closest surface plus the swirl.
+ * Data: code/optimizer-geometry/make_adam2d.py.
+ */
+import Panels from './Panels.astro';
+import type { PlotSpec } from '../../lib/plot';
+import data from '../../content/writing/optimizer-geometry/data/adam2d.json';
+
+const D = data as any;
+const [a, b] = D.extent as [number, number];
+const frame = { x: [a, b, b, a, a], y: [a, a, b, b, a], width: 1, opacity: 0.15 };
+const lines = (ls: number[][][], opacity: number, width = 0.9) =>
+  ls.map((ln) => ({
+    x: ln.map((p) => p[0]),
+    y: ln.map((p) => p[1]),
+    width,
+    opacity,
+  }));
+// draw each arrow along the step (-g), scaled so the longest is LEN
+const LEN = 0.42;
+const arrows = (f: number[][], opacity = 0.75) => {
+  const m = Math.max(...f.map(([, , u, v]) => Math.hypot(u, v)));
+  return f.flatMap(([x, y, u, v]) => {
+    const k = LEN / m;
+    return Math.hypot(u, v) * k < 0.06 ? [] : [{ x, y, dx: -u * k, dy: -v * k, opacity }];
+  });
+};
+const path = (p: number[][], accent: boolean) => ({
+  x: p.map((q) => q[0]),
+  y: p.map((q) => q[1]),
+  width: 2.2,
+  ...(accent ? { accent: true } : {}),
+});
+const start = D.gd.path[0];
+const base = { x: [a, b] as [number, number], y: [a, b] as [number, number], aspect: 1 };
+
+const p1: PlotSpec = {
+  ...base,
+  ariaLabel: 'Gradient descent: arrows cross the contours at right angles',
+  series: [frame, ...lines(D.loss, 0.3), path(D.gd.path, false)],
+  arrows: arrows(D.gd.field),
+  points: [{ x: start[0], y: start[1], r: 3.5 }],
+  labels: [{ x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' }],
+};
+const p2: PlotSpec = {
+  ...base,
+  ariaLabel: 'Adam: arrows point along the diagonals, not across the contours',
+  series: [frame, ...lines(D.loss, 0.3), path(D.adam.path, true)],
+  arrows: arrows(D.adam.field),
+  points: [{ x: start[0], y: start[1], r: 3.5 }],
+  labels: [{ x: start[0], y: start[1], text: 'start', kind: 'tag', prefer: 'left' }],
+};
+const p3: PlotSpec = {
+  ...base,
+  ariaLabel: "Adam's arrows split: the closest surface and the rotational part left over",
+  series: [frame, ...lines(D.adam.surface, 0.55, 1)],
+  arrows: arrows(D.adam.swirl_arrows, 0.9),
+};
+---
+
+<Panels
+  panels={[
+    {
+      title: '1. Gradient descent',
+      sub: `arrows ⟂ contours: rotational fraction ${D.gd.swirl.toFixed(3)}`,
+      spec: p1,
+    },
+    {
+      accent: true,
+      title: '2. Adam, same loss',
+      sub: 'arrows on diagonals, a different route',
+      spec: p2,
+    },
+    {
+      title: '3. Adam, split',
+      sub: `contours: closest surface · arrows: rotational part ${D.adam.swirl.toFixed(2)}`,
+      spec: p3,
+    },
+  ]}
+  caption={[
+    'Fig. 5 — A quadratic rotated by 20°, with Hessian eigenvalues 1 and 0.12.',
+    'Arrows are the average steps measured from 30,000 runs (learning rate 0.02);',
+    'paths show 400 steps from one start. Adam rescales each coordinate, so its arrows',
+    'leave the contours at an angle. The closest surface is a quadratic rotated toward',
+    'the diagonal, and the rotational part circulates around it.',
+  ].join(' ')}
+/>

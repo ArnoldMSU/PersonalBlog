@@ -1,0 +1,499 @@
+---
+/**
+ * Live demo of the optimizer write-up: five optimizers on one 2D loss, side by side.
+ * Everything runs in the browser with exact gradients (no noise). The update rules are the
+ * ones of the post (code/optimizer-geometry/experiments/ball.py has the 1D version).
+ */
+import Base from '../../layouts/Base.astro';
+import BackToPost from '../../components/BackToPost.astro';
+import { site } from '../../site.config';
+
+const code = `${site.repo}/tree/${site.repoBranch}/code/optimizer-geometry`;
+---
+<Base
+  title="Optimizer playground"
+  description="Run gradient descent, heavy ball, Adam, SAM and a smoothing schedule on the same loss landscape in the browser, and see which local minimum each one reaches."
+  noindex
+>
+  <main class="wrap play">
+    <header class="head">
+      <BackToPost post="/writing/optimizer-geometry/" title="Optimizer geometry" />
+      <span class="eyebrow in">Live demo · optimizer geometry</span>
+      <h1 class="h1 in d1">Five optimizers, <span class="muted">one landscape.</span></h1>
+      <p class="lead in d2">
+        Pick a loss, click on the map to choose a starting point, and press Run. Every method uses
+        the same effective learning rate, the same number of steps and a learning rate that decays
+        to zero. Switch on the smoothed loss to see the surface that momentum descends.
+      </p>
+    </header>
+
+    <section class="card in d2" aria-label="Playground">
+      <div class="tabs" role="radiogroup" aria-label="Loss">
+        <button class="chip" type="button" data-loss="wide" aria-pressed="true">Wide vs narrow minima</button>
+        <button class="chip" type="button" data-loss="ripple" aria-pressed="false">Ripples on a bowl</button>
+        <button class="chip" type="button" data-loss="quad" aria-pressed="false">Rotated quadratic</button>
+      </div>
+
+      <div class="stage">
+        <canvas id="map" aria-label="Contour map of the loss with the optimizer trajectories"></canvas>
+        <p id="hint" class="hint mono">click the map to move the start</p>
+      </div>
+
+      <ul id="legend" class="legend" aria-label="Methods"></ul>
+
+      <div class="actions">
+        <button id="run" class="pill dark" type="button">Run</button>
+        <button id="many" class="pill" type="button">200 random starts</button>
+        <label class="check"><input id="smooth" type="checkbox" /> Show the smoothed loss k<sub>ℓ</sub> ∗ L</label>
+      </div>
+
+      <div class="sliders">
+        <label><span>Learning rate η <b id="v-eta" class="mono"></b></span><input id="eta" type="range" min="-3" max="-0.3" step="0.05" value="-1" /></label>
+        <label><span>Momentum β <b id="v-beta" class="mono"></b></span><input id="beta" type="range" min="0" max="0.97" step="0.01" value="0.9" /></label>
+        <label><span>SAM radius ρ <b id="v-rho" class="mono"></b></span><input id="rho" type="range" min="0" max="1" step="0.01" value="0.2" /></label>
+        <label><span>Start smoothing ℓ₀ (ours) <b id="v-ell" class="mono"></b></span><input id="ell" type="range" min="0.1" max="3" step="0.05" value="2" /></label>
+        <label><span>Steps <b id="v-steps" class="mono"></b></span><input id="steps" type="range" min="50" max="1000" step="50" value="200" /></label>
+      </div>
+    </section>
+
+    <section id="stats-card" class="card in d3" aria-label="Random starts" hidden>
+      <div class="row-head"><h2>Reached the global minimum</h2><span id="stats-n" class="dim sub mono"></span></div>
+      <div id="stats" class="bars"></div>
+    </section>
+
+    <section class="notes in d3">
+      <p>
+        <b>The methods.</b> Gradient descent: x ← x − η∇L. Heavy ball: v ← βv + ∇L, x ← x − η(1−β)v.
+        Adam: the usual update with β₁ = β, β₂ = 0.999. SAM: heavy ball with the gradient taken at
+        x + ρ∇L/‖∇L‖. Ours: v ← βv + (1−β)∇L, x ← x − ℓ(1−β)v/‖v‖, so every step has the same length and
+        the smoothing length is ℓ, which goes from ℓ₀ to 0 on a cosine. All learning rates follow the same
+        cosine to zero.
+      </p>
+      <p>
+        <b>The smoothed loss</b> is L averaged with the radial kernel k<sub>ℓ</sub> of the write-up. Its
+        narrow local minima are gone; only basins wider than ℓ remain. During a run it follows the
+        schedule: ℓ shrinks from ℓ₀ to 0, the surface sharpens back into L, and the orange path follows
+        its minimum. Heavy ball descends a smoothed loss too, with ℓ ≈ step length/(1−β).
+      </p>
+      <p class="dim">
+        Read the write-up: <a href="/writing/optimizer-geometry/">What surface does your optimizer descend?</a>
+        · Code: <a href={code}>code/optimizer-geometry</a>
+      </p>
+    </section>
+  </main>
+</Base>
+
+<script>
+  type V = [number, number];
+  interface Loss { f: (x: number, y: number) => number; g: (x: number, y: number) => V; ext: [number, number]; start: V; min: V; tol: number }
+
+  // ------------------------------------------------------------------------------------------
+  // Losses
+  // ------------------------------------------------------------------------------------------
+  const gauss = (x: number, y: number, cx: number, cy: number, s: number) =>
+    Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * s * s));
+  const WIDE: [number, number, number, number][] = [
+    // depth, cx, cy, width: one wide global minimum, two medium ones, then ripples
+    [1.6, -1.4, -1.0, 0.9],
+    [0.9, 1.6, 1.1, 0.3],
+    [0.9, 1.4, -1.6, 0.3],
+  ];
+  const RW = 7, RA = 0.06;
+  const losses: Record<string, Loss> = {
+    wide: {
+      f: (x, y) => {
+        let v = 0.06 * (x * x + y * y) + RA * (2 - Math.cos(RW * x) - Math.cos(RW * y));
+        for (const [d, cx, cy, s] of WIDE) v -= d * gauss(x, y, cx, cy, s);
+        return v;
+      },
+      g: (x, y) => {
+        let gx = 0.12 * x + RA * RW * Math.sin(RW * x), gy = 0.12 * y + RA * RW * Math.sin(RW * y);
+        for (const [d, cx, cy, s] of WIDE) {
+          const e = d * gauss(x, y, cx, cy, s) / (s * s);
+          gx += e * (x - cx); gy += e * (y - cy);
+        }
+        return [gx, gy];
+      },
+      ext: [-3, 3], start: [2.6, 2.4], min: [-1.4, -1.0], tol: 0.45,
+    },
+    ripple: {
+      // the 2D loss of Fig. 4: a tilted quadratic plus ripples, global minimum at 0
+      f: (x, y) => 0.5 * (x * x + 2 * y * y) + 0.3 * x * y + 0.5 * (2 - Math.cos(6 * x) - Math.cos(6 * y)),
+      g: (x, y) => [x + 0.3 * y + 3 * Math.sin(6 * x), 2 * y + 0.3 * x + 3 * Math.sin(6 * y)],
+      ext: [-3, 3], start: [2.6, 2.2], min: [0, 0], tol: 0.3,
+    },
+    quad: (() => {
+      // the quadratic of Fig. 5: axes rotated by 20°, Hessian eigenvalues 1 and 0.12
+      const th = (20 * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th);
+      return {
+        f: (x: number, y: number) => { const u = c * x + s * y, v = -s * x + c * y; return 0.5 * (0.12 * u * u + v * v); },
+        g: (x: number, y: number): V => {
+          const u = c * x + s * y, v = -s * x + c * y, gu = 0.12 * u, gv = v;
+          return [c * gu - s * gv, s * gu + c * gv];
+        },
+        ext: [-3, 3] as [number, number], start: [-2.6, 2.2] as V, min: [0, 0] as V, tol: 0.2,
+      };
+    })(),
+  };
+
+  // ------------------------------------------------------------------------------------------
+  // Optimizers (one step each; t in [0, 1) is the fraction of the run, c the cosine factor)
+  // ------------------------------------------------------------------------------------------
+  interface P { eta: number; beta: number; rho: number; ell: number; steps: number }
+  interface S { x: V; v: V; m: V; s: V; k: number }
+  type Step = (L: Loss, st: S, p: P, c: number) => void;
+  const norm = (a: V) => Math.hypot(a[0], a[1]) || 1e-12;
+  const hb = (st: S, g: V, p: P, c: number) => {
+    st.v = [p.beta * st.v[0] + g[0], p.beta * st.v[1] + g[1]];
+    const h = c * p.eta * (1 - p.beta);
+    st.x = [st.x[0] - h * st.v[0], st.x[1] - h * st.v[1]];
+  };
+  const METHODS: { key: string; name: string; color: string; dash?: number[]; step: Step }[] = [
+    { key: 'gd', name: 'Gradient descent', color: '#1d1d1f', step: (L, st, p, c) => {
+      const g = L.g(...st.x); st.x = [st.x[0] - c * p.eta * g[0], st.x[1] - c * p.eta * g[1]];
+    } },
+    { key: 'hb', name: 'Heavy ball', color: '#1d1d1f', dash: [6, 5], step: (L, st, p, c) => hb(st, L.g(...st.x), p, c) },
+    { key: 'adam', name: 'Adam', color: '#86868b', step: (L, st, p, c) => {
+      const g = L.g(...st.x), b1 = p.beta, b2 = 0.999; st.k += 1;
+      st.m = [b1 * st.m[0] + (1 - b1) * g[0], b1 * st.m[1] + (1 - b1) * g[1]];
+      st.s = [b2 * st.s[0] + (1 - b2) * g[0] ** 2, b2 * st.s[1] + (1 - b2) * g[1] ** 2];
+      const mc = 1 - b1 ** st.k, sc = 1 - b2 ** st.k;
+      for (const i of [0, 1]) st.x[i] -= (c * p.eta * (st.m[i] / mc)) / (Math.sqrt(st.s[i] / sc) + 1e-8);
+    } },
+    { key: 'sam', name: 'SAM with momentum', color: '#86868b', dash: [6, 5], step: (L, st, p, c) => {
+      const g0 = L.g(...st.x), n = norm(g0);
+      hb(st, L.g(st.x[0] + (p.rho * g0[0]) / n, st.x[1] + (p.rho * g0[1]) / n), p, c);
+    } },
+    { key: 'blur', name: 'Smoothing schedule (ours)', color: '#E8682A', step: (L, st, p, c) => {
+      const g = L.g(...st.x);
+      st.v = [p.beta * st.v[0] + (1 - p.beta) * g[0], p.beta * st.v[1] + (1 - p.beta) * g[1]];
+      const n = norm(st.v), h = c * p.ell * (1 - p.beta);
+      st.x = [st.x[0] - (h * st.v[0]) / n, st.x[1] - (h * st.v[1]) / n];
+    } },
+  ];
+  const fresh = (x: V): S => ({ x: [x[0], x[1]], v: [0, 0], m: [0, 0], s: [0, 0], k: 0 });
+  const cosine = (t: number) => 0.5 * (1 + Math.cos(Math.PI * t));
+
+  // ------------------------------------------------------------------------------------------
+  // State and controls
+  // ------------------------------------------------------------------------------------------
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const canvas = $<HTMLCanvasElement>('map');
+  let ctx = canvas.getContext('2d')!;
+  let lossKey = 'wide';
+  let start: V = [...losses.wide.start] as V;
+  let paths: Record<string, V[]> = {};
+  let anim = 0;
+  let smoothGrid: { z: Float64Array; n: number; x0: number; h: number; ell: number } | null = null;
+  const params = (): P => ({
+    eta: 10 ** Number($<HTMLInputElement>('eta').value),
+    beta: Number($<HTMLInputElement>('beta').value),
+    rho: Number($<HTMLInputElement>('rho').value),
+    ell: Number($<HTMLInputElement>('ell').value),
+    steps: Number($<HTMLInputElement>('steps').value),
+  });
+  const showValues = () => {
+    const p = params();
+    $('v-eta').textContent = p.eta.toPrecision(2);
+    $('v-beta').textContent = p.beta.toFixed(2);
+    $('v-rho').textContent = p.rho.toFixed(2);
+    $('v-ell').textContent = p.ell.toFixed(2);
+    $('v-steps').textContent = String(p.steps);
+  };
+
+  // ------------------------------------------------------------------------------------------
+  // Drawing: filled shading plus contour lines from marching squares, at the real pixel size
+  // ------------------------------------------------------------------------------------------
+  const N = 140;
+  let W = 0, H = 0, dpr = 1;
+  const grid = (f: (x: number, y: number) => number, n = N) => {
+    const L = losses[lossKey], [a, b] = L.ext, z = new Float64Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) z[j * n + i] = f(a + ((b - a) * i) / (n - 1), a + ((b - a) * j) / (n - 1));
+    return z;
+  };
+  const toPx = (x: number, y: number): V => {
+    const [a, b] = losses[lossKey].ext;
+    return [((x - a) / (b - a)) * W, H - ((y - a) / (b - a)) * H];
+  };
+  // z is an n×n grid whose node (i, j) sits at (x0 + i h, x0 + j h); by default it spans the map
+  const contours = (z: Float64Array, n: number, levels: number[], stroke: string, width: number, x0?: number, hh?: number) => {
+    ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.beginPath();
+    const [ea, eb] = losses[lossKey].ext;
+    const o = x0 ?? ea, h = hh ?? (eb - ea) / (n - 1);
+    const sx = (W * h) / (eb - ea), sy = (H * h) / (eb - ea), ox = ((o - ea) / (eb - ea)) * W, oy = ((o - ea) / (eb - ea)) * H;
+    for (const lv of levels) {
+      for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+        const v = [z[j * n + i], z[j * n + i + 1], z[(j + 1) * n + i + 1], z[(j + 1) * n + i]];
+        const pts: V[] = [];
+        const edge = (p: number, q: number, x0: number, y0: number, x1: number, y1: number) => {
+          if ((v[p] < lv) !== (v[q] < lv)) {
+            const t = (lv - v[p]) / (v[q] - v[p]);
+            pts.push([ox + (i + x0 + t * (x1 - x0)) * sx, H - oy - (j + y0 + t * (y1 - y0)) * sy]);
+          }
+        };
+        edge(0, 1, 0, 0, 1, 0); edge(1, 2, 1, 0, 1, 1); edge(3, 2, 0, 1, 1, 1); edge(0, 3, 0, 0, 0, 1);
+        for (let k = 0; k + 1 < pts.length; k += 2) { ctx.moveTo(...pts[k]); ctx.lineTo(...pts[k + 1]); }
+      }
+    }
+    ctx.stroke();
+  };
+  const levelsOf = (z: Float64Array, count: number) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of z) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    // denser levels near the bottom, where the minima are
+    return Array.from({ length: count }, (_, k) => lo + (hi - lo) * ((k + 0.5) / count) ** 2);
+  };
+  let baseGrid = grid(losses.wide.f);
+  // The contour map is drawn once into an offscreen canvas and copied on every frame.
+  const bg = document.createElement('canvas');
+  let bgKey = '';
+  const background = () => {
+    const key = `${lossKey}|${W}|${dpr}|${smoothGrid ? 's' : '-'}`;
+    if (key === bgKey) return;
+    bgKey = key; bg.width = canvas.width; bg.height = canvas.height;
+    const main = ctx;
+    ctx = bg.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+    contours(baseGrid, N, levelsOf(baseGrid, 26), smoothGrid ? '#e8e8ed' : '#d2d2d7', 1);
+    ctx = main;
+  };
+  const draw = (upto = Infinity) => {
+    background();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(bg, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (smoothGrid) {
+      contours(smoothGrid.z, smoothGrid.n, levelsOf(smoothGrid.z, 18), 'rgba(29,29,31,.5)', 1.25, smoothGrid.x0, smoothGrid.h);
+      ctx.font = '500 13px ui-monospace, SFMono-Regular, Menlo, monospace'; ctx.fillStyle = '#1d1d1f';
+      ctx.fillText(`smoothing ℓ = ${smoothGrid.ell.toFixed(2)}`, 12, 22);
+    }
+    // global minimum
+    const L = losses[lossKey], [mx, my] = toPx(...L.min);
+    ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1.25; ctx.beginPath();
+    ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my); ctx.moveTo(mx, my - 6); ctx.lineTo(mx, my + 6); ctx.stroke();
+    // trajectories, ours last so it stays on top
+    for (const m of METHODS) {
+      const p = paths[m.key]; if (!p) continue;
+      const n = Math.min(p.length, upto);
+      ctx.strokeStyle = m.color; ctx.lineWidth = m.key === 'blur' ? 2.5 : 1.75; ctx.setLineDash(m.dash ?? []);
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath();
+      for (let k = 0; k < n; k++) { const q = toPx(...p[k]); if (k) ctx.lineTo(...q); else ctx.moveTo(...q); }
+      ctx.stroke(); ctx.setLineDash([]);
+      const e = toPx(...p[n - 1]);
+      ctx.fillStyle = m.color; ctx.beginPath(); ctx.arc(e[0], e[1], m.key === 'blur' ? 5 : 4, 0, 2 * Math.PI); ctx.fill();
+    }
+    // start
+    const s = toPx(...start);
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(s[0], s[1], 5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+  };
+  const resize = () => {
+    const w = canvas.parentElement!.clientWidth;
+    W = w; H = w; dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
+    draw();
+  };
+
+  // ------------------------------------------------------------------------------------------
+  // Smoothed loss k_ℓ * L with the radial kernel of the post, by direct summation on a grid
+  // ------------------------------------------------------------------------------------------
+  // FFT convolution: the loss is sampled once on a padded grid, so the cost no longer grows
+  // with the kernel width (direct summation took seconds for large ℓ).
+  const fft = (re: Float64Array, im: Float64Array, inv: boolean) => {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = ((inv ? 2 : -2) * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const a = i + k, b = a + len / 2;
+          const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+          const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+        }
+      }
+    }
+  };
+  const fft2 = (re: Float64Array, im: Float64Array, n: number, inv: boolean) => {
+    const r = new Float64Array(n), c = new Float64Array(n);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let a = 0; a < n; a++) {
+        for (let b = 0; b < n; b++) { const q = pass ? b * n + a : a * n + b; r[b] = re[q]; c[b] = im[q]; }
+        fft(r, c, inv);
+        for (let b = 0; b < n; b++) { const q = pass ? b * n + a : a * n + b; re[q] = r[b]; im[q] = c[b]; }
+      }
+    }
+  };
+  // The loss is sampled once on a periodic grid padded by 4ℓ₀ and transformed. The kernel's
+  // Fourier transform is 1/√(1 + ℓ²|ω|²), so any ℓ ≤ ℓ₀ costs one inverse FFT: cheap enough to
+  // follow the shrinking ℓ of a run frame by frame.
+  const NF = 256;
+  let spec: { re: Float64Array; im: Float64Array; x0: number; h: number; w2: Float64Array; i0: number; m: number; key: string } | null = null;
+  const spectrum = () => {
+    const L = losses[lossKey], [a, b] = L.ext, ell0 = params().ell, key = `${lossKey}|${ell0}`;
+    if (spec && spec.key === key) return spec;
+    const pad = 4 * ell0, h = (b - a + 2 * pad) / NF, x0 = a - pad;
+    const re = new Float64Array(NF * NF), im = new Float64Array(NF * NF);
+    for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) re[j * NF + i] = L.f(x0 + i * h, x0 + j * h);
+    fft2(re, im, NF, false);
+    const w2 = new Float64Array(NF * NF);
+    for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) {
+      const fi = i < NF / 2 ? i : i - NF, fj = j < NF / 2 ? j : j - NF;
+      w2[j * NF + i] = ((2 * Math.PI) / (NF * h)) ** 2 * (fi * fi + fj * fj);
+    }
+    // visible block: grid nodes inside [a, b]
+    const i0 = Math.ceil((a - x0) / h), m = Math.floor((b - x0) / h) - i0 + 1;
+    spec = { re, im, x0, h, w2, i0, m, key };
+    return spec;
+  };
+  const smoothAt = (ell: number) => {
+    const S = spectrum(), re = new Float64Array(NF * NF), im = new Float64Array(NF * NF);
+    for (let q = 0; q < NF * NF; q++) { const k = 1 / Math.sqrt(1 + ell * ell * S.w2[q]); re[q] = S.re[q] * k; im[q] = S.im[q] * k; }
+    fft2(re, im, NF, true);
+    const z = new Float64Array(S.m * S.m), sc = 1 / (NF * NF);
+    for (let j = 0; j < S.m; j++) for (let i = 0; i < S.m; i++) z[j * S.m + i] = re[(j + S.i0) * NF + i + S.i0] * sc;
+    smoothGrid = { z, n: S.m, x0: S.x0 + S.i0 * S.h, h: S.h, ell };
+  };
+  const smooth = () => smoothAt(params().ell);
+
+  // ------------------------------------------------------------------------------------------
+  // Runs
+  // ------------------------------------------------------------------------------------------
+  const runOne = (L: Loss, x0: V, p: P, m: (typeof METHODS)[number], keep: boolean) => {
+    const st = fresh(x0), out: V[] = keep ? [[...st.x] as V] : [];
+    for (let k = 0; k < p.steps; k++) {
+      m.step(L, st, p, cosine(k / p.steps));
+      if (!Number.isFinite(st.x[0]) || Math.abs(st.x[0]) > 50 || Math.abs(st.x[1]) > 50) break;
+      if (keep) out.push([...st.x] as V);
+    }
+    return { end: st.x, path: out };
+  };
+  const reached = (L: Loss, x: V) => Math.hypot(x[0] - L.min[0], x[1] - L.min[1]) < L.tol;
+  const legend = () => {
+    const L = losses[lossKey];
+    $('legend').innerHTML = METHODS.map((m) => {
+      const p = paths[m.key], end = p ? p[p.length - 1] : null;
+      const res = end ? (reached(L, end) ? 'global minimum' : 'stopped elsewhere') : '';
+      const sw = m.dash ? `background: repeating-linear-gradient(90deg, ${m.color} 0 6px, transparent 6px 10px)` : `background: ${m.color}`;
+      return `<li><span class="sw" style="${sw}"></span><span class="nm">${m.name}</span><span class="res mono${end && reached(L, end) ? ' ok' : ''}">${res}</span></li>`;
+    }).join('');
+  };
+  const run = () => {
+    cancelAnimationFrame(anim);
+    const L = losses[lossKey], p = params();
+    paths = Object.fromEntries(METHODS.map((m) => [m.key, runOne(L, start, p, m, true).path]));
+    const total = Math.max(...Object.values(paths).map((q) => q.length));
+    // play the run in about five seconds, whatever the number of steps
+    const t0 = performance.now(), DURATION = 5000;
+    const tick = () => {
+      const n = Math.max(1, Math.ceil((total * (performance.now() - t0)) / DURATION));
+      // the smoothing schedule's ℓ at this step: ℓ₀ times the cosine factor
+      if (smoothGrid) {
+        const ell = params().ell * cosine(Math.min(n, total) / total);
+        if (Math.abs(ell - smoothGrid.ell) > 0.01) smoothAt(ell);
+      }
+      draw(n); if (n < total) anim = requestAnimationFrame(tick); else legend();
+    };
+    legend(); $('legend').querySelectorAll('.res').forEach((e) => (e.textContent = ''));
+    tick();
+  };
+  const many = () => {
+    const L = losses[lossKey], p = params(), [a, b] = L.ext, n = 200;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const starts: V[] = Array.from({ length: n }, () => [a + (b - a) * rnd(), a + (b - a) * rnd()]);
+    const rows = METHODS.map((m) => ({ m, v: (100 * starts.filter((s) => reached(L, runOne(L, s, p, m, false).end)).length) / n }));
+    $('stats').innerHTML = rows.map(({ m, v }) =>
+      `<div class="obar"><span class="bl">${m.name}</span><span class="track"><span class="fill${m.key === 'blur' ? ' acc' : ''}" style="width:${v}%"></span></span><span class="bv mono">${Math.round(v)}%</span></div>`).join('');
+    $('stats-n').textContent = `${n} uniform starts · current settings`;
+    $<HTMLElement>('stats-card').hidden = false;
+  };
+
+  // ------------------------------------------------------------------------------------------
+  // Wiring
+  // ------------------------------------------------------------------------------------------
+  const DEFAULTS: Record<string, Partial<Record<string, number>>> = {
+    wide: { eta: -1, ell: 2 }, ripple: { eta: -1, ell: 2 }, quad: { eta: -0.3, ell: 1 },
+  };
+  const setLoss = (k: string) => {
+    for (const [id, v] of Object.entries(DEFAULTS[k])) $<HTMLInputElement>(id).value = String(v);
+    showValues();
+    lossKey = k; start = [...losses[k].start] as V; paths = {};
+    document.querySelectorAll<HTMLButtonElement>('[data-loss]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.loss === k)));
+    baseGrid = grid(losses[k].f);
+    smoothGrid = null; if ($<HTMLInputElement>('smooth').checked) smooth();
+    $<HTMLElement>('stats-card').hidden = true;
+    legend(); draw();
+  };
+  document.querySelectorAll<HTMLButtonElement>('[data-loss]').forEach((b) => b.addEventListener('click', () => setLoss(b.dataset.loss!)));
+  canvas.addEventListener('click', (e) => {
+    const r = canvas.getBoundingClientRect(), [a, b] = losses[lossKey].ext;
+    start = [a + ((e.clientX - r.left) / r.width) * (b - a), a + (1 - (e.clientY - r.top) / r.height) * (b - a)];
+    run();
+  });
+  $('run').addEventListener('click', run);
+  $('many').addEventListener('click', many);
+  $<HTMLInputElement>('smooth').addEventListener('change', (e) => {
+    smoothGrid = null; if ((e.target as HTMLInputElement).checked) smooth(); draw();
+  });
+  for (const id of ['eta', 'beta', 'rho', 'ell', 'steps']) {
+    $(id).addEventListener('input', showValues);
+    $(id).addEventListener('change', () => {
+      if (id === 'ell' && $<HTMLInputElement>('smooth').checked) smooth();
+      if (Object.keys(paths).length) run(); else draw();
+    });
+  }
+  new ResizeObserver(resize).observe(canvas.parentElement!);
+  showValues(); legend(); resize(); run();
+</script>
+
+<style>
+  .play { padding-top: 64px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 24px; max-width: 760px; }
+  .head { display: flex; flex-direction: column; gap: 16px; margin-bottom: 8px; }
+  .lead { margin: 0; font-size: 18px; line-height: 1.5; color: var(--ink-2); }
+  .card[hidden] { display: none; }
+  .card { background: var(--card, #fff); border-radius: 24px; padding: 28px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+  .chip[aria-pressed='true'] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .stage { position: relative; width: 100%; }
+  canvas { display: block; border-radius: 16px; cursor: crosshair; touch-action: manipulation; }
+  .hint { position: absolute; left: 12px; bottom: 10px; margin: 0; font-size: 11px; color: var(--muted); pointer-events: none; }
+  .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 20px; }
+  .legend :global(li) { display: flex; align-items: center; gap: 10px; font-size: 14px; min-width: 0; }
+  .legend :global(.sw) { flex: none; width: 22px; height: 3px; border-radius: 2px; }
+  .legend :global(.nm) { white-space: nowrap; }
+  .legend :global(.res) { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .legend :global(.res.ok) { color: var(--ink); }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; }
+  .check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+  .sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px 24px; }
+  .sliders label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink-2); }
+  .sliders label span { display: flex; justify-content: space-between; gap: 8px; }
+  .sliders b { font-weight: 400; color: var(--ink); font-size: 13px; }
+  input[type='range'] { width: 100%; accent-color: var(--ink); }
+  .row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; font-weight: 500; }
+  .sub { margin: 0; font-size: 12px; }
+  .dim { color: var(--ink-2); }
+  .bars { display: flex; flex-direction: column; gap: 12px; }
+  .bars :global(.obar) { display: grid; grid-template-columns: 190px 1fr 44px; gap: 12px; align-items: center; font-size: 14px; }
+  .bars :global(.track) { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+  .bars :global(.fill) { display: block; height: 100%; background: var(--ink); border-radius: 4px; }
+  .bars :global(.fill.acc) { background: var(--accent); }
+  .bars :global(.bv) { text-align: right; font-size: 13px; }
+  .notes p { font-size: 14px; line-height: 1.6; color: var(--ink-2); margin: 0 0 16px; }
+  .notes b { color: var(--ink); font-weight: 500; }
+  @media (max-width: 560px) {
+    .card { padding: 20px; border-radius: 20px; }
+    .bars :global(.obar) { grid-template-columns: 1fr 44px; }
+    .bars :global(.bl) { grid-column: 1 / -1; }
+  }
+</style>
