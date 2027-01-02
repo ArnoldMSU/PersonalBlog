@@ -397,7 +397,7 @@ Fig. 15 compares the codecs on six English sentences by six speakers that were i
 
 PESQ compares waveforms, and by Proposition 1 it punishes a decoder for detail that is plausible and different. DNSMOS, which hears only the output, gives our codec 3.46 to 3.50 at all four rates, 3.51 for Qwen and 3.53 for the original. It cannot separate them, so listen to the clips.
 
-One point favours us: the test sentences come from the same corpus as our English training data, by other speakers, and the other codecs were trained on broader material. Six sentences are also a small sample. On our larger English test set the 24 kHz model scores 0.11 to 0.17 lower at every rate (table below), and we did not run the other codecs on that set, so small differences in Fig. 15 mean little.
+One point favours us: the test sentences come from the same corpus as our English training data, by other speakers, and the other codecs were trained on broader material. Six sentences are also a small sample, so small differences in Fig. 15 mean little. The comparison below repeats the test on 24.
 
 <table>
   <thead><tr><th>PESQ</th><th>2 kbps</th><th>3 kbps</th><th>6 kbps</th><th>8 kbps</th></tr></thead>
@@ -415,7 +415,83 @@ The table gives the three models on the larger test sets used during training. T
 
 <LanguageGrid langs={clips} note="Speakers from LibriTTS-R test-clean, in no training set of ours." />
 
-At 16 and 24 kHz the largest step is the one from 3 to 6 kbps: at 3 kbps the excitation is a pitch train alone, and at 6 kbps every frame adds five or six pulses. Up to 3 kbps a learned bitstream is the better choice today, and adding a learned encoder in front of our decoder is the natural next experiment.
+At 16 and 24 kHz the largest step is the one from 3 to 6 kbps: at 3 kbps the excitation is a pitch train alone, and at 6 kbps every frame adds five or six pulses.
+
+### The same test on 24 sentences
+
+<Gist>
+- At 6 kbps our codec scores higher than Opus and EnCodec, and at 8 kbps higher than Opus.
+- At 2 to 3 kbps Qwen, Mimi and the NeuTTS codec score higher than ours.
+</Gist>
+
+The table below uses 24 sentences by 24 speakers of LibriTTS-R test-clean, with every codec on the same recordings. They come from the corpus of our English training data, by other speakers, which again favours us. Our codec runs as in the call demo, with 4-bit weights and real packets.
+
+The table adds NeuTTS Mini[^neutts], a text-to-speech model by Neuphonic. Its voice encoder and audio decoder work as a codec, and a frame of 80 ms is a vector of 512 real numbers. It has no quantizer, so we rounded the vectors ourselves, and the bitrate is the entropy of the rounded numbers, an estimate without a real bitstream. Without rounding it scores 3.45. A quantizer trained with the decoder would probably do better at the low rates.
+
+<table>
+  <thead><tr><th>Codec</th><th>kbps</th><th>PESQ</th><th>STOI</th></tr></thead>
+  <tbody>
+    <tr><td>Opus</td><td>11.7</td><td>3.90</td><td>0.977</td></tr>
+    <tr><td><strong>Ours</strong></td><td>8.0</td><td>3.46</td><td>0.961</td></tr>
+    <tr><td>NeuTTS codec, our quantizer</td><td>≈ 8</td><td>3.44</td><td>–</td></tr>
+    <tr><td>Opus</td><td>7.6</td><td>2.86</td><td>0.961</td></tr>
+    <tr><td>NeuTTS codec, our quantizer</td><td>≈ 6</td><td>3.39</td><td>–</td></tr>
+    <tr><td><strong>Ours</strong></td><td>6.0</td><td>3.28</td><td>0.956</td></tr>
+    <tr><td>EnCodec</td><td>6.0</td><td>2.84</td><td>0.950</td></tr>
+    <tr><td>Opus</td><td>5.8</td><td>2.24</td><td>0.922</td></tr>
+    <tr><td>EnCodec</td><td>3.0</td><td>2.13</td><td>0.919</td></tr>
+    <tr><td>NeuTTS codec, our quantizer</td><td>≈ 2.8</td><td>3.05</td><td>–</td></tr>
+    <tr><td><strong>Ours</strong></td><td>2.8</td><td>2.65</td><td>0.934</td></tr>
+    <tr><td>Qwen 12 Hz</td><td>2.2</td><td>3.36</td><td>0.968</td></tr>
+    <tr><td>Mimi</td><td>2.2</td><td>3.07</td><td>0.951</td></tr>
+    <tr><td>NeuTTS codec, our quantizer</td><td>≈ 2</td><td>2.62</td><td>–</td></tr>
+    <tr><td><strong>Ours</strong></td><td>2.0</td><td>2.38</td><td>0.921</td></tr>
+    <tr><td>EnCodec</td><td>1.5</td><td>1.62</td><td>0.873</td></tr>
+    <tr><td>Mimi</td><td>1.1</td><td>2.43</td><td>0.923</td></tr>
+  </tbody>
+</table>
+
+For the codecs we ran here the 95 % interval of a mean is ±0.06 to ±0.13 PESQ. Opus is libopus 1.4 in voice mode with 16 kHz input, without the NoLACE filter of later versions. At 5.8 and 7.6 kbps it chooses by itself to send only the band below 4 kHz. Forced to send the band up to 8 kHz it scores lower still, 1.42 and 2.67. Phonon is missing because its encoder is not released, and we have not run NeuCodec.
+
+### Advantages and disadvantages
+
+<Gist>
+- Our codec fits calls at 6 to 8 kbps: short frames, no network in the encoder, a small decoder.
+- Below 3 kbps, and for language models, the learned codecs are the better choice.
+</Gist>
+
+<table>
+  <thead><tr><th>Codec</th><th>Parameters, encoder / decoder</th><th>Frame</th><th>License</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Ours</strong></td><td>none / 10 M</td><td>20 ms</td><td>Apache 2.0</td></tr>
+    <tr><td>Opus 1.4</td><td>none / none</td><td>20 ms</td><td>BSD</td></tr>
+    <tr><td>EnCodec</td><td>7 M / 7 M, 8 M in codebooks</td><td>13 ms</td><td>not stated for the weights</td></tr>
+    <tr><td>Mimi</td><td>39 M / 40 M, 17 M in codebooks</td><td>80 ms</td><td>CC BY 4.0</td></tr>
+    <tr><td>Qwen 12 Hz</td><td>39 M / 105 M, 26 M in codebooks</td><td>80 ms</td><td>Apache 2.0</td></tr>
+    <tr><td>NeuTTS Mini</td><td>39 M / 11 M</td><td>80 ms</td><td>own, paid above $1M revenue</td></tr>
+  </tbody>
+</table>
+
+The codebook counts are for the whole released model; the rates in the first table use a part of them.
+
+**What speaks for our codec**
+
+- **Quality at 6 to 8 kbps.** At 6 kbps it is 1.0 PESQ above Opus and 0.4 above EnCodec, and at 8 kbps 0.6 above Opus. It also keeps the band above 4 kHz, which Opus drops there.
+- **Cost.** The encoder has no network. The decoder is a 6.3 MB download and runs 25 times faster than real time in Chrome on an M2 Max.
+- **Delay.** It is 40 ms at 3 to 8 kbps and 60 ms at 2 kbps. One frame of Mimi, Qwen or NeuTTS alone is 80 ms.
+- **A readable bitstream.** The packets hold an envelope, a gain, a pitch and pulses. If the neural network cannot keep up, the fixed decoder of Part 1 plays the same packet.
+
+**What speaks against it**
+
+- **Quality below 3 kbps.** At 2 kbps it is 1.0 PESQ below Qwen and 0.7 below Mimi, which use 2.2 kbps. Our 2.8 kbps mode is still 0.7 and 0.4 below them.
+- **Naturalness.** UTMOS, a network that predicts listeners' ratings, separates the codecs where DNSMOS did not. It gives ours 3.98 at 6 kbps and 3.66 at 2 kbps, against 4.29 and 4.11 for the NeuTTS codec and 4.27 for the recordings.
+- **No mode above 8 kbps.** Opus at 12 kbps scores 3.90, and our highest mode 3.46.
+- **More work and delay than Opus.** Opus needs no network, and its delay is 26.5 ms. EnCodec waits only 13 ms.
+- **Clean single voices only.** The bitstream describes one voice. We have not measured music, noise or two speakers at once, and expect them to be worse. Languages other than English already score lower.
+- **Not made for language models.** It sends 50 frames per second, each a mix of envelope, gain, pitch and pulses, where Qwen and Mimi send 12.5 frames of codebook indices.
+- **Not tested enough.** We have no listening test and no scores under packet loss, for which Opus has its own protection.
+
+On these measurements we would choose our codec for a call at 6 to 8 kbps, and Opus at 12 kbps. For storage or speech generation near 2 kbps we would choose Qwen or Mimi. A learned encoder in front of our decoder is the natural next experiment for the low rates.
 
 [^wavenet]: W. B. Kleijn et al., [WaveNet based low rate speech coding](https://arxiv.org/abs/1712.01120), ICASSP 2018.
 [^lpcnet]: J.-M. Valin, J. Skoglund, [LPCNet](https://arxiv.org/abs/1810.11846), ICASSP 2019.
@@ -434,5 +510,6 @@ At 16 and 24 kHz the largest step is the one from 3 to 6 kbps: at 3 kbps the exc
 [^calm]: S. Rouard et al., [Continuous audio language models](https://arxiv.org/abs/2509.06926), ICLR 2026.
 [^energy]: T. Gneiting, A. Raftery, [Strictly proper scoring rules](https://doi.org/10.1198/016214506000001437), JASA 2007.
 [^sed]: A. Gritsenko et al., [A spectral energy distance for parallel speech synthesis](https://arxiv.org/abs/2008.01160), NeurIPS 2020.
+[^neutts]: Neuphonic, [NeuTTS Mini 1](https://huggingface.co/neuphonic/neutts-mini-1), 2026.
 [^librittsr]: Y. Koizumi et al., [LibriTTS-R](https://arxiv.org/abs/2305.18802), Interspeech 2023.
 [^blau]: Y. Blau, T. Michaeli, [The perception-distortion tradeoff](https://arxiv.org/abs/1711.06077), CVPR 2018.
