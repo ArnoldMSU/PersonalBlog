@@ -8,8 +8,8 @@ series:
     - title: From a vocal tract to a codec in the browser
       href: /writing/speech-compression/
     - title: Neural codecs
-subtitle: Some neural codecs keep the physical model of speech and learn the excitation. Others learn the whole description from data. A review of both, from LPCNet to EnCodec, NeuCodec, Qwen3-TTS and Phonon.
-excerpt: Neural speech codecs work at 0.4 to 3 kbps. We compare those that keep a physical model of the voice with those that learn everything, and show why a decoder has to invent the part of the signal that the bits do not carry.
+subtitle: Some neural codecs keep the physical model of speech and learn the excitation. Others learn the whole description from data. A review of both, and our own codec, the pulses of Part 1 with a neural decoder at 2 to 8 kbps.
+excerpt: Neural speech codecs work at 0.4 to 3 kbps. We compare those that keep a physical model of the voice with those that learn everything, and add our own, a 10-million-parameter decoder for the bitstream of Part 1, with audio at 2, 3, 6 and 8 kbps.
 category: research
 date: 2027-01-02
 coverVisual: speech
@@ -18,10 +18,11 @@ draft: true
 ---
 
 import Families from '../../../components/neural-codecs/Families.astro';
-import { GistSketch } from '../../../components/speech';
-import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean } from './data';
+import UNet from '../../../components/neural-codecs/UNet.astro';
+import { GistSketch, ListeningBoard, LanguageGrid } from '../../../components/speech';
+import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean, pesqLines, pesqPoints, pesqLabels, board, clips } from './data';
 
-<p class="lead">At 1 to 3 kbps many waveforms fit the same bits, and the decoder has to choose one. Neural codecs do this with a network trained on speech. They differ in what they send: some keep the vocal-tract model of Part 1, others learn their own description of the sound.</p>
+<p class="lead">At 1 to 3 kbps many waveforms fit the same bits, and the decoder has to choose one. Neural codecs do this with a network trained on speech. They differ in what they send: some keep the vocal-tract model of Part 1, others learn their own description of the sound. We review both, then build a codec of the first kind: it sends the envelope and pulses of Part 1, and a network of 9.9 million parameters corrects the decoded excitation.</p>
 
 <Overview
   learn={[
@@ -29,11 +30,19 @@ import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean }
     'How residual and scalar quantizers turn a network’s output into a bitrate',
     'Why a decoder trained only to match the waveform goes quiet on noise-like sounds',
   ]}
+  build={[
+    'A streaming neural decoder for the Part 1 bitstream, at 8, 16 and 24 kHz and at 2, 3, 6 and 8 kbps',
+  ]}
   fresh={[
-    'One comparison of speech codecs and TTS codecs by frame rate, bits per frame and the place where randomness enters',
+    'Our decoder: a network on three time scales that corrects the excitation of a pulse coder and leaves the vocal-tract filter as a formula',
+    'Measurements of our codec, EnCodec, Mimi, Qwen and Opus on the same six sentences',
     'The codecs and Proposition 1 are known results, cited where they appear',
   ]}
 />
+
+**Listen first.** One sentence at 24 kHz through our codec and four others, from high bitrate to low. The scores are means over six speakers.
+
+<ListeningBoard title="One sentence, every codec · 24 kHz" rows={board} pcm={384} />
 
 ## Two ways to use a network
 
@@ -44,9 +53,9 @@ import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean }
 <GistSketch kind="neural" slot="visual" />
 </Gist>
 
-[Part 1](/writing/speech-compression/) described 20 ms of speech by a vocal-tract filter and an excitation, and decoded it with fixed formulas. The first family of neural codecs keeps this description and trains only the decoder. The second family trains the encoder, the quantizer and the decoder together, and nothing in its bitstream has a physical name. Fig. 1 places five systems between these ends.
+[Part 1](/writing/speech-compression/) described 20 ms of speech by a vocal-tract filter and an excitation, and decoded it with fixed formulas. The first family of neural codecs keeps this description and trains only the decoder. The second family trains the encoder, the quantizer and the decoder together, and nothing in its bitstream has a physical name. Fig. 1 places six systems between these ends.
 
-<Families caption="Fig. 1 — The learned parts of five codecs. Top to bottom: no learned part, a learned decoder behind a fixed description, everything learned." />
+<Families caption="Fig. 1 — The learned parts of six codecs. Top to bottom: no learned part, a learned decoder behind a fixed description (LPCNet, ours, NoLACE), everything learned." />
 
 ## Codecs with a physical model
 
@@ -129,13 +138,13 @@ $$
 Each stage costs $\log_2 K$ bits, so the bitrate is $f N_q \log_2 K$. Dropping the last stages lowers the bitrate without retraining, if the codec was trained with a random number of stages. Finite scalar quantization[^fsq] has a fixed grid in place of codebooks: a projection of $z$ to $d$ bounded coordinates, each rounded to one of $L$ levels, which costs $d \log_2 L$ bits. Fig. 3 shows how differently the codecs below divide their rate.
 
 <Plot
-  caption="Fig. 3 — Frames per second against bits per frame, both on log scales. Along each grey line the bitrate is constant: 0.5, 1, 2 and 4 kbps from bottom to top. Phonon is absent, since its vectors are not quantized."
+  caption="Fig. 3 — Frames per second against bits per frame, both on log scales. Along each grey line the bitrate is constant: 0.5, 1, 2, 4 and 8 kbps from bottom to top. Ours is drawn at 6 kbps. Phonon is absent, since its vectors are not quantized."
   spec={{
     x: rateX, y: rateY, aspect: 1.9, aspectPhone: 0.95,
     series: rateLines, points: ratePoints, labels: rateLabels,
     xAxis: { ends: ['9 frames/s', '110 frames/s'] },
     yAxis: { ends: ['9 bits', '300'] },
-    ariaLabel: 'Frame rate against bits per frame for six codecs',
+    ariaLabel: 'Frame rate against bits per frame for seven codecs',
   }}
 />
 
@@ -251,6 +260,7 @@ EnCodec, Mimi, NeuCodec and the 12 Hz tokenizer of Qwen have no random input: in
   <thead><tr><th>Codec</th><th>Sent</th><th>Frames/s</th><th>kbps</th><th>Randomness</th></tr></thead>
   <tbody>
     <tr><td>LPCNet</td><td>envelope, pitch, energy</td><td>25</td><td>1.6</td><td>every sample</td></tr>
+    <tr><td>Ours</td><td>envelope, gain, pulses</td><td>50</td><td>2–8</td><td>noise input</td></tr>
     <tr><td>EnCodec</td><td>2–32 indices of 10 bits</td><td>75</td><td style="white-space:nowrap">1.5–24</td><td>none</td></tr>
     <tr><td>Mimi</td><td>8 indices of 11 bits</td><td>12.5</td><td>1.1</td><td>none</td></tr>
     <tr><td>Qwen 12 Hz</td><td>16 indices of 11 bits</td><td>12.5</td><td>2.2</td><td>none</td></tr>
@@ -262,7 +272,118 @@ EnCodec, Mimi, NeuCodec and the 12 Hz tokenizer of Qwen have no random input: in
 
 The frame length is a lower bound on the delay. A codec with 80 ms frames waits 80 ms before it can send anything, which is fine for a speech model and long for a call; EnCodec waits 13 ms.
 
-The two families leave a gap between them. A physical bitstream is small, readable and cheap to compute, but LPCNet and its relatives receive only an envelope, a pitch and an energy. A learned bitstream carries any sound and needs a large network at both ends. The codec of Part 1 sends more than LPCNet does, an envelope and the pulses of the excitation, and it has no learned part yet. The next part of this write-up gives it a neural decoder.
+The two families leave a gap between them. A physical bitstream is small, readable and cheap to compute, but LPCNet and its relatives receive only an envelope, a pitch and an energy. A learned bitstream carries any sound and needs a large network at both ends. Our codec sits in this gap. It sends more than LPCNet does, and only its decoder is a network.
+
+## Our codec: a neural decoder for pulses
+
+<Gist>
+- The encoder is the one of Part 1: an envelope, a gain and a few pulses per frame, with no network.
+- The fixed decoder already gives a rough excitation. The network predicts what is missing from it.
+- The vocal-tract filter stays a formula, so the network never has to learn it.
+<GistSketch kind="hybrid" slot="visual" />
+</Gist>
+
+### What is sent
+
+<Gist label="Main idea">
+- Up to 3 kbps only the envelope, the gain and the pitch are sent.
+- Above that, every further bit buys pulses, and pulses fix the waveform.
+</Gist>
+
+A frame is 20 ms. Its spectral envelope is sent as line spectral frequencies through fixed codebooks, 10 numbers at 8 and 16 kHz and 16 numbers at 24 kHz. The remaining bits hold the gain, a pitch pulse train and single pulses on the MDCT spectrum. The envelope is coded without reference to earlier frames, so a lost packet does not disturb the envelopes after it.
+
+<table>
+  <thead><tr><th>24 kHz mode</th><th>Envelope</th><th>Gain</th><th>Pitch train</th><th>Pulses</th><th>Bits / 20 ms</th></tr></thead>
+  <tbody>
+    <tr><td>2 kbps</td><td>15</td><td>5</td><td>20</td><td>none</td><td>40</td></tr>
+    <tr><td>3 kbps</td><td>30</td><td>6</td><td>20</td><td>none</td><td>56</td></tr>
+    <tr><td>6 kbps</td><td>40</td><td>6</td><td>20</td><td>5, in 53 bits</td><td>119</td></tr>
+    <tr><td>8 kbps</td><td>40</td><td>6</td><td>20</td><td>9, in 89 bits</td><td>155</td></tr>
+  </tbody>
+</table>
+
+The modes are named by their budget; the bits actually used give 2.0, 2.8, 5.95 and 7.75 kbps, and the listening board counts these. At 2 kbps two frames share one envelope of 30 bits.
+
+### The network corrects the excitation
+
+<Gist label="Main idea">
+- Decode with the formulas of Part 1 first, then let the network add a correction to the excitation.
+- The output always passes through the decoded vocal-tract filter.
+</Gist>
+
+The fixed decoder turns the bits into three signals: the pulses $u$, the waveform $d$ and its excitation $e$. The network $f_\theta$ sees all of them, and the speech is
+
+<Where items={{ 'e': 'excitation from the Part 1 decoder', 'u, d': 'its pulses and its waveform', 'z': 'Gaussian noise, one value per sample', 'c': 'decoded envelope, gain and bitrate', '\\sigma': 'level of $e$ in the frame', '1/A': 'synthesis filter computed from the decoded envelope' }} />
+
+$$
+\hat e = e + \sigma\, f_\theta(e, u, d, z;\, c), \qquad \hat x = \tfrac{1}{A}\, \hat e .
+$$
+
+LPCNet uses the same filter, but it starts from no excitation at all. Here the pulses already place the energy in time, and a correction of zero returns the output of the fixed decoder. Training starts from there. The filter has 16 coefficients, computed in every frame from the decoded envelope, and costs no extra bits.
+
+Fig. 5 shows the network. It is a U-Net over three time scales. Steps of 1 ms see the signals themselves, steps of 5 ms see a few pitch periods, and steps of 20 ms see words: their attention reaches 5 s back, and they hold most of the 9.9 million parameters. Since these large layers run only 50 times per second, the whole network needs about 1.2 billion multiplications per second. Attention looks only at the past and uses distances instead of absolute positions, so the decoder runs with a fixed memory.
+
+<UNet caption="Fig. 5 — Our decoder. On the left the time step grows from 1 to 20 ms, on the right it shrinks again. The last layer gives 16 values per 1 ms, the correction of the excitation at 16 kHz." />
+
+The decoder writes a full frame at once. The delay is 40 ms, one frame and its MDCT overlap, and 60 ms at 2 kbps, where two frames share an envelope. With 8-bit weights a 20 ms frame takes about 0.95 ms on one core of an M2 Max at 16 kHz, 21 times faster than real time. The scores below are from the unquantized model.
+
+### Training, and a noise input that was ignored
+
+<Gist label="Main idea">
+- Spectral losses set the loudness of every band, a waveform loss keeps the phase where the bits carry it.
+- Given random input, the network first learned to ignore it and repeated one pattern in every frame.
+- A loss on two outputs with different noise removed the pattern.
+</Gist>
+
+The losses follow Proposition 1. Where the bits determine the waveform, below 2 kHz, the output should match it: a patch loss compares small time–frequency patches after one free phase rotation each. Above, only the spectrum is known, and a multi-resolution spectrogram loss and a loudness loss per band compare that. A waveform loss per band is weighted by how well the bits describe that band at the given bitrate. The adversarial part has 12 discriminators, 4 on spectrograms and 8 on the waveform, with 56 million parameters that are needed in training only.
+
+Proposition 1 also says that something random has to fill in the rest, so the decoder gets noise as an input. In training it found another way to reach the right spectrum: it ignored the noise and added the same fixed pattern to every 20 ms frame, which is heard as a metallic tone. With the adversarial loss, 5 to 18 % of the energy between 4 and 8 kHz repeated from frame to frame, and in real speech this share is 0 %. We then decoded half of each batch twice with different noise, and subtracted half of the spectral distance between the two outputs from the loss, above 2 kHz. This turns the spectral error into an energy distance[^energy], which is smallest when the outputs vary as much as real speech does. In the final models the repeated share is 0.5 % at 16 kHz and 0.9 % at 24 kHz.
+
+The training data is LibriTTS-R[^librittsr], about 550 hours of English, and in the later stages half of the clips are recordings in many other languages. One model per sample rate serves all four bitrates.
+
+## Results
+
+<Gist>
+- At 6 and 8 kbps our codec is ahead of EnCodec at 6 kbps, with a network on one side only.
+- Near 2 kbps Mimi and Qwen score higher, with longer frames and much larger networks.
+- The codec works in other languages, with lower scores than in English.
+<GistSketch kind="neural" slot="visual" />
+</Gist>
+
+Fig. 6 compares the codecs on six English sentences by six speakers that were in no training set of ours. At 6 kbps our wideband PESQ is 3.37, against 2.88 for EnCodec. Near 2 kbps we are behind: Mimi reaches 3.18 and Qwen 3.35 at 2.2 kbps, and we have 2.46 at 2.0 kbps. These two send one frame per 80 ms, four times as long as ours, and learn their bits together with the decoder. Their released models have 96 and 171 million parameters at both ends together. Opus at 12 kbps is above all of them with 3.95.
+
+<Plot
+  caption="Fig. 6 — Wideband PESQ against bitrate (log scale), mean over six sentences at 24 kHz. The open codecs were run through their real indices; our rate is counted from the bits of each parameter."
+  spec={{
+    x: [Math.log2(0.95), Math.log2(14)], y: [1.3, 4.3], aspect: 1.9, aspectPhone: 0.95,
+    series: pesqLines, points: pesqPoints, labels: pesqLabels,
+    xAxis: { ends: ['1 kbps', '14 kbps'] },
+    yAxis: { ticks: [2, 3, 4] },
+    ariaLabel: 'PESQ against bitrate for five codecs',
+  }}
+/>
+
+PESQ compares waveforms, and by Proposition 1 it punishes a decoder for detail that is plausible and different. DNSMOS, which hears only the output, gives our codec 3.46 to 3.50 at all four rates, 3.51 for Qwen and 3.53 for the original. It cannot separate them, so the clips are the better judge.
+
+One point favours us: the test sentences come from the same corpus as our English training data, by other speakers, and the other codecs were trained on broader material.
+
+<table>
+  <thead><tr><th>PESQ</th><th>2 kbps</th><th>3 kbps</th><th>6 kbps</th><th>8 kbps</th></tr></thead>
+  <tbody>
+    <tr><td>8 kHz, English</td><td>3.33</td><td>3.65</td><td>3.97</td><td>4.07</td></tr>
+    <tr><td>8 kHz, other languages</td><td>2.83</td><td>3.12</td><td>3.62</td><td>3.82</td></tr>
+    <tr><td>16 kHz, English</td><td>2.40</td><td>2.73</td><td>3.41</td><td>3.61</td></tr>
+    <tr><td>16 kHz, other languages</td><td>1.85</td><td>1.99</td><td>2.69</td><td>3.03</td></tr>
+    <tr><td>24 kHz, English</td><td>2.35</td><td>2.56</td><td>3.23</td><td>3.39</td></tr>
+    <tr><td>24 kHz, other languages</td><td>1.82</td><td>1.96</td><td>2.67</td><td>2.96</td></tr>
+  </tbody>
+</table>
+
+The table gives the three models on the larger test sets used during training. The 8 kHz rows use narrowband PESQ, whose scale differs, so they cannot be compared with the rows below.
+
+<LanguageGrid langs={clips} note="Speakers from LibriTTS-R test-clean, in no training set of ours." />
+
+At 16 and 24 kHz the largest step is the one from 3 to 6 kbps: at 3 kbps the excitation is a pitch train alone, and at 6 kbps every frame adds five or six pulses. Up to 3 kbps a learned bitstream is the better choice today, and adding a learned encoder in front of our decoder is the natural next experiment.
 
 [^wavenet]: W. B. Kleijn et al., [WaveNet based low rate speech coding](https://arxiv.org/abs/1712.01120), ICASSP 2018.
 [^lpcnet]: J.-M. Valin, J. Skoglund, [LPCNet](https://arxiv.org/abs/1810.11846), ICASSP 2019.
@@ -279,4 +400,6 @@ The two families leave a gap between them. A physical bitstream is small, readab
 [^phonon]: Gradium, [A closer look at Phonon](https://gradium.ai/blog/phonon-closer-look-nov-2026), 2026, and the [model card](https://huggingface.co/gradium/phonon-31m-en).
 [^phononsmall]: Gradium, [Phonon gets smaller](https://huggingface.co/blog/phonon-small), 2026.
 [^calm]: S. Rouard et al., [Continuous audio language models](https://arxiv.org/abs/2509.06926), ICLR 2026.
+[^energy]: T. Gneiting, A. Raftery, [Strictly proper scoring rules](https://doi.org/10.1198/016214506000001437), JASA 2007.
+[^librittsr]: Y. Koizumi et al., [LibriTTS-R](https://arxiv.org/abs/2305.18802), Interspeech 2023.
 [^blau]: Y. Blau, T. Michaeli, [The perception-distortion tradeoff](https://arxiv.org/abs/1711.06077), CVPR 2018.

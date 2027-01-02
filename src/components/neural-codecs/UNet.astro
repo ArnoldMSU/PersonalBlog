@@ -1,0 +1,73 @@
+---
+/**
+ * Our neural decoder at a glance: three time scales, down on the left, up on the right, with the
+ * fixed signal processing (white) around the network (orange). Plain HTML, so text never overlaps.
+ *   <UNet caption="Fig. 5 — …" />
+ */
+interface Props { caption?: string }
+const { caption } = Astro.props;
+const L = [
+  { k: 'a', t: '1 ms', s: '20 steps per frame', d: '2 convolution blocks, width 128', u: '2 convolution blocks, width 128' },
+  { k: 'b', t: '5 ms', s: '4 steps per frame', d: 'attention over the last 400 ms, width 256', u: 'attention over the last 400 ms, width 256' },
+];
+---
+<figure class="rv un">
+  <div class="card">
+    <div class="g">
+      <div class="col io">
+        <div class="b"><span class="mono">from the bits, by formula</span>excitation, pulses and waveform of the Part 1 decoder</div>
+        <div class="b"><span class="mono">noise</span>16 new random values per 1 ms</div>
+      </div>
+      <div class="col io">
+        <div class="b"><span class="mono">speech</span>20 ms of output</div>
+        <div class="b"><span class="mono">synthesis filter</span>1/A(z) from the decoded envelope</div>
+      </div>
+      <i class="dn" aria-hidden="true"></i><i class="up" aria-hidden="true"><em class="mono">excitation + correction</em></i>
+      {L.map((l) => (
+        <>
+          <div class:list={['b', 'l', 'd', l.k]}><span class="mono">{l.t} · {l.s}</span>{l.d}</div>
+          <div class:list={['b', 'l', 'u', l.k]}><span class="mono">{l.t}</span>{l.u}</div>
+          <i class="dn" aria-hidden="true"></i><i class="up" aria-hidden="true"></i>
+        </>
+      ))}
+      <div class="b l c"><span class="mono">20 ms · 1 step per frame</span>2 attention blocks over the last 5 s, width 512, with 6.3 of the 9.9 million parameters</div>
+      <i class="up mid" aria-hidden="true"></i>
+      <div class="b c2"><span class="mono">from the bits</span>envelope, gain, bitrate</div>
+    </div>
+    <p class="k mono"><span><i class="sw l"></i>learned</span><span><i class="sw"></i>fixed signal processing</span><span><i class="sk"></i>skip connection (sum)</span></p>
+  </div>
+  {caption && <figcaption class="mono">{caption}</figcaption>}
+</figure>
+<style>
+  .un { margin: 40px 0; }
+  .card { padding: 24px; border-radius: 24px; background: var(--card); }
+  .g { display: grid; grid-template-columns: 1fr 1fr; column-gap: 56px; }
+  .col { display: flex; flex-direction: column; gap: 8px; }
+  .b { position: relative; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: 15px; line-height: 1.35; color: var(--ink); }
+  .b .mono { display: block; margin-bottom: 4px; font-size: 11px; line-height: 1.4; color: var(--ink-2); }
+  .b.l { border-color: var(--accent); background: #fdf1ea; }
+  /* skip connections: a dotted line across the gap */
+  .d::after { content: ''; position: absolute; left: calc(100% + 1px); top: 50%; width: 56px; border-top: 2px dotted var(--ink-2); }
+  .dn, .up { position: relative; display: block; height: 34px; }
+  .dn::before, .up::before { content: ''; position: absolute; left: 50%; top: 6px; bottom: 6px; border-left: 1.5px solid var(--ink); }
+  .dn::after, .up::after { content: ''; position: absolute; left: calc(50% - 3.25px); width: 7px; height: 7px; border: solid var(--ink); border-width: 0 1.5px 1.5px 0; }
+  .dn::after { bottom: 6px; transform: rotate(45deg); }
+  .up::after { top: 6px; transform: rotate(225deg); }
+  .up em { position: absolute; left: calc(50% + 14px); top: 8px; font-style: normal; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+  .c, .c2 { grid-column: 1 / -1; width: 72%; margin: 0 auto; }
+  .mid { grid-column: 1 / -1; }
+  .k { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 20px 0 0; font-size: 12px; color: var(--ink-2); max-width: none; }
+  .k span { display: inline-flex; align-items: center; gap: 8px; }
+  .sw { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); background: #fff; }
+  .sw.l { border-color: var(--accent); background: #fdf1ea; }
+  .sk { width: 20px; border-top: 2px dotted var(--ink-2); }
+  figcaption { margin-top: 12px; font-size: 12px; color: var(--ink-2); line-height: 1.45; }
+  @media (max-width: 600px) {
+    .card { padding: 16px 12px; }
+    .g { column-gap: 18px; }
+    .d::after { width: 18px; }
+    .b { padding: 10px; font-size: 13px; }
+    .c, .c2 { width: 100%; }
+    .up em { display: none; }
+  }
+</style>

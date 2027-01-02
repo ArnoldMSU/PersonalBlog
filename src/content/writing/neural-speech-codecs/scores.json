@@ -1,0 +1,206 @@
+{
+ "orig": {
+  "mean": {
+   "pesq": 4.64,
+   "stoi": 1.0,
+   "dnsmos": 3.53
+  },
+  "board": {
+   "pesq": 4.64,
+   "stoi": 1.0,
+   "dnsmos": 3.5
+  },
+  "voice": {
+   "pesq": 4.64,
+   "stoi": 1.0,
+   "dnsmos": 3.57
+  }
+ },
+ "opus-12": {
+  "mean": {
+   "pesq": 3.95,
+   "stoi": 0.978,
+   "dnsmos": 3.48
+  },
+  "board": {
+   "pesq": 4.11,
+   "stoi": 0.98,
+   "dnsmos": 3.49
+  },
+  "voice": {
+   "pesq": 3.79,
+   "stoi": 0.981,
+   "dnsmos": 3.5
+  }
+ },
+ "ours-8": {
+  "mean": {
+   "pesq": 3.56,
+   "stoi": 0.962,
+   "dnsmos": 3.5
+  },
+  "board": {
+   "pesq": 3.71,
+   "stoi": 0.966,
+   "dnsmos": 3.48
+  },
+  "voice": {
+   "pesq": 3.54,
+   "stoi": 0.971,
+   "dnsmos": 3.57
+  }
+ },
+ "ours-6": {
+  "mean": {
+   "pesq": 3.37,
+   "stoi": 0.957,
+   "dnsmos": 3.5
+  },
+  "board": {
+   "pesq": 3.44,
+   "stoi": 0.959,
+   "dnsmos": 3.4
+  },
+  "voice": {
+   "pesq": 3.45,
+   "stoi": 0.967,
+   "dnsmos": 3.61
+  }
+ },
+ "ours-3": {
+  "mean": {
+   "pesq": 2.69,
+   "stoi": 0.935,
+   "dnsmos": 3.5
+  },
+  "board": {
+   "pesq": 2.61,
+   "stoi": 0.935,
+   "dnsmos": 3.47
+  },
+  "voice": {
+   "pesq": 3.03,
+   "stoi": 0.952,
+   "dnsmos": 3.57
+  }
+ },
+ "ours-2": {
+  "mean": {
+   "pesq": 2.46,
+   "stoi": 0.925,
+   "dnsmos": 3.46
+  },
+  "board": {
+   "pesq": 2.42,
+   "stoi": 0.923,
+   "dnsmos": 3.5
+  },
+  "voice": {
+   "pesq": 2.78,
+   "stoi": 0.947,
+   "dnsmos": 3.53
+  }
+ },
+ "encodec-6": {
+  "mean": {
+   "pesq": 2.88,
+   "stoi": 0.947,
+   "dnsmos": 3.32
+  },
+  "board": {
+   "pesq": 3.27,
+   "stoi": 0.955,
+   "dnsmos": 3.27
+  },
+  "voice": {
+   "pesq": 2.61,
+   "stoi": 0.953,
+   "dnsmos": 3.12
+  }
+ },
+ "encodec-3": {
+  "mean": {
+   "pesq": 2.19,
+   "stoi": 0.917,
+   "dnsmos": 3.04
+  },
+  "board": {
+   "pesq": 2.37,
+   "stoi": 0.922,
+   "dnsmos": 2.96
+  },
+  "voice": {
+   "pesq": 2.01,
+   "stoi": 0.927,
+   "dnsmos": 2.53
+  }
+ },
+ "encodec-1.5": {
+  "mean": {
+   "pesq": 1.61,
+   "stoi": 0.875,
+   "dnsmos": 2.73
+  },
+  "board": {
+   "pesq": 1.78,
+   "stoi": 0.886,
+   "dnsmos": 2.78
+  },
+  "voice": {
+   "pesq": 1.52,
+   "stoi": 0.889,
+   "dnsmos": 2.52
+  }
+ },
+ "mimi-16": {
+  "mean": {
+   "pesq": 3.18,
+   "stoi": 0.952,
+   "dnsmos": 3.49
+  },
+  "board": {
+   "pesq": 3.29,
+   "stoi": 0.96,
+   "dnsmos": 3.49
+  },
+  "voice": {
+   "pesq": 3.12,
+   "stoi": 0.961,
+   "dnsmos": 3.58
+  }
+ },
+ "mimi-8": {
+  "mean": {
+   "pesq": 2.53,
+   "stoi": 0.926,
+   "dnsmos": 3.44
+  },
+  "board": {
+   "pesq": 2.53,
+   "stoi": 0.939,
+   "dnsmos": 3.36
+  },
+  "voice": {
+   "pesq": 2.57,
+   "stoi": 0.938,
+   "dnsmos": 3.57
+  }
+ },
+ "qwen-12hz": {
+  "mean": {
+   "pesq": 3.35,
+   "stoi": 0.967,
+   "dnsmos": 3.51
+  },
+  "board": {
+   "pesq": 3.53,
+   "stoi": 0.973,
+   "dnsmos": 3.5
+  },
+  "voice": {
+   "pesq": 3.51,
+   "stoi": 0.969,
+   "dnsmos": 3.6
+  }
+ }
+}

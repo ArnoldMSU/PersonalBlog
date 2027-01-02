@@ -7,8 +7,8 @@
  */
 import { rate } from '../../lib/bitrate';
 interface Row { label: string; note?: string; src: string; kbps: number | null; pesq?: number; stoi?: number; dnsmos?: number; ref?: boolean }
-interface Props { rows: Row[]; title?: string; narrow?: boolean }
-const { rows, title, narrow = false } = Astro.props;
+interface Props { rows: Row[]; title?: string; narrow?: boolean; /** kbps of the 16-bit PCM original: 384 at 24 kHz */ pcm?: number }
+const { rows, title, narrow = false, pcm = narrow ? 128 : 256 } = Astro.props;
 const num = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(v >= 10 ? 1 : 2).replace(/0$/, ''));
 const pesq = narrow ? 'PESQ' : 'PESQ-WB';
 const items = rows.map((r) => {
@@ -42,7 +42,7 @@ const items = rows.map((r) => {
     <span><b>{pesq}</b> predicts a listener's score from 1 to {narrow ? '4.5' : '4.64'}: higher is better.</span>
     <span><b>STOI</b> is intelligibility from 0 to 1: higher is better.</span>
     <span><b>DNSMOS</b> rates how natural the clip sounds, from 1 to 5, without looking at the original: higher is better.</span>
-    <span><b>kbps</b> and <b>size</b>: lower is better. <b>Smaller</b> is the size against 16-bit PCM ({narrow ? 128 : 256} kbps).</span>
+    <span><b>kbps</b> and <b>size</b>: lower is better. <b>Smaller</b> is the size against 16-bit PCM ({pcm} kbps).</span>
   </p>
 </div>
 <script>

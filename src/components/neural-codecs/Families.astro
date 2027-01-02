@@ -10,6 +10,7 @@ const { caption } = Astro.props;
 const rows = [
   { name: 'Part 1', s: [['LPC, MDCT, pulse search', 0], ['filter and pulses', 0], ['inverse MDCT, post-filter', 0]] },
   { name: 'LPCNet', s: [['cepstrum and pitch analysis', 0], ['filter and pitch', 0], ['a network draws the excitation, LPC filters it', 1]] },
+  { name: 'Ours', s: [['LPC, MDCT, pulse search', 0], ['filter and pulses', 0], ['a network corrects the excitation, LPC filters it', 1]] },
   { name: 'NoLACE', s: [['Opus encoder', 0], ['Opus bits', 0], ['Opus decoder, then filters steered by a network', 1]] },
   { name: 'EnCodec', s: [['convolutional network', 1], ['indices of learned vectors', 1], ['convolutional network', 1]] },
   { name: 'Phonon', s: [['network, used in training only', 1], ['32 real numbers per frame', 1], ['convolutions and attention', 1]] },
