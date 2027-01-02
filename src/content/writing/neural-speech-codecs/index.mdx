@@ -248,15 +248,15 @@ EnCodec, Mimi, NeuCodec and the 12 Hz tokenizer of Qwen have no random input: in
 </Gist>
 
 <table>
-  <thead><tr><th>Codec</th><th>What is sent</th><th>Frames/s</th><th>kbps</th><th>Randomness</th></tr></thead>
+  <thead><tr><th>Codec</th><th>Sent</th><th>Frames/s</th><th>kbps</th><th>Randomness</th></tr></thead>
   <tbody>
     <tr><td>LPCNet</td><td>envelope, pitch, energy</td><td>25</td><td>1.6</td><td>every sample</td></tr>
     <tr><td>EnCodec</td><td>2–32 indices of 10 bits</td><td>75</td><td style="white-space:nowrap">1.5–24</td><td>none</td></tr>
     <tr><td>Mimi</td><td>8 indices of 11 bits</td><td>12.5</td><td>1.1</td><td>none</td></tr>
-    <tr><td style="white-space:nowrap">Qwen3-TTS, 12 Hz</td><td>16 indices of 11 bits</td><td>12.5</td><td>2.2</td><td>none</td></tr>
-    <tr><td style="white-space:nowrap">Qwen3-TTS, 25 Hz</td><td>1 index of 15 bits</td><td>25</td><td>0.38</td><td>start of the diffusion</td></tr>
+    <tr><td>Qwen 12 Hz</td><td>16 indices of 11 bits</td><td>12.5</td><td>2.2</td><td>none</td></tr>
+    <tr><td>Qwen 25 Hz</td><td>1 index of 15 bits</td><td>25</td><td>0.38</td><td>diffusion start</td></tr>
     <tr><td>NeuCodec</td><td>1 index of 16 bits</td><td>50</td><td>0.8</td><td>none</td></tr>
-    <tr><td>Phonon</td><td>32 real numbers</td><td>12.5</td><td>–</td><td>in the TTS model, not the decoder</td></tr>
+    <tr><td>Phonon</td><td>32 real numbers</td><td>12.5</td><td>–</td><td>TTS model only</td></tr>
   </tbody>
 </table>
 
