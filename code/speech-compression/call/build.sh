@@ -47,10 +47,15 @@ emcc -O3 -DWITH_OPUS -DNO_NEURAL -Icodec -I"$OPUS/include" $CLEAN_FLAGS codec/ap
     -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 -o "$OUT"
 echo "built $OUT ($(wc -c <"$OUT") bytes)"
 
-# the neural codec: a module of its own, with SIMD, fetched only when it is picked
-OUT=web/neural.wasm
-emcc -O3 -msimd128 -DNEURAL_ONLY -Icodec codec/neural_api.c codec/neural.c codec/network.c codec/pulses.c \
-    codec/envelope.c codec/lpc.c codec/fft.c codec/bits.c codec/codec.c codec/tables.c \
-    --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 \
-    -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 -o "$OUT"
-echo "built $OUT ($(wc -c <"$OUT") bytes)"
+# the neural codec: modules of its own, fetched only when it is picked; the relaxed SIMD one
+# multiplies faster, where the browser has it
+for KIND in "neural -msimd128" "neural-relaxed -msimd128 -mrelaxed-simd" ${EXTRA_NEURAL:+"$EXTRA_NEURAL"}; do
+    set -- $KIND
+    OUT=web/$1.wasm
+    shift
+    emcc -O3 -ffp-contract=off "$@" -DNEURAL_ONLY -Icodec codec/neural_api.c codec/neural.c codec/network.c codec/pulses.c \
+        codec/envelope.c codec/lpc.c codec/fft.c codec/bits.c codec/codec.c codec/tables.c \
+        --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 \
+        -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 -o "$OUT"
+    echo "built $OUT ($(wc -c <"$OUT") bytes)"
+done

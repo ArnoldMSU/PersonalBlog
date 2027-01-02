@@ -4,7 +4,7 @@ const q = new URLSearchParams(location.search);
 function randomModel() {
   const parts = [], rand = (n, k) => Float32Array.from({ length: n }, () => k * (Math.random() - 0.5));
   const norm = (D) => parts.push(new Float32Array(D).fill(1), new Float32Array(D));
-  const linear = (inn, out) => parts.push(new Int32Array([4, 32]), new Uint16Array(Math.ceil(inn / 32) * out).fill(toHalf(0.07 / Math.sqrt(inn))), rand(out, 0.1), Uint8Array.from({ length: (inn * out) / 2 }, () => 256 * Math.random()));
+  const linear = (inn, out) => parts.push(new Int32Array([4, 16]), new Uint16Array(Math.ceil(inn / 16) * out).fill(toHalf(0.07 / Math.sqrt(inn))), rand(out, 0.1), Uint8Array.from({ length: (inn * out) / 2 }, () => 256 * Math.random()));
   const attention = (D) => (norm(D), norm(D), linear(D, 3 * D), linear(D, D), linear(D, 4 * D), linear(4 * D, D));
   parts.push(new TextEncoder().encode('NPC2'), new Int32Array([16000]), rand(2560, 0.02), rand(1024, 0.02));
   linear(64, 128), linear(322, 256), linear(322, 512);

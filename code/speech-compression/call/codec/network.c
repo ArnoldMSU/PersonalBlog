@@ -1,20 +1,30 @@
-/* See network.h. Plain float32 with 4-wide vectors (WebAssembly SIMD, NEON, SSE through the
- * compiler's vector types); the weights travel as 4-bit integers and are expanded once, here. */
+/* See network.h. The large matrices stay in 4 bits and multiply activations rounded to 8 bits
+ * (min and max of every row), in integers; the rest is float32 with 4-wide vectors. The integer
+ * products exist for WebAssembly SIMD, for relaxed SIMD and in plain C, all with equal results.
+ * NETWORK_F32 expands all weights to float32 instead, as the reference. */
 #include "network.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __wasm_simd128__
+#include <wasm_simd128.h>
+#endif
+
 typedef float v4 __attribute__((vector_size(16), aligned(4)));
 
 enum { D0 = 128, D1 = 256, D2 = 512, T0 = 20, T1 = 4, L1 = 80, L2 = 250, HEAD = 64 };
 enum { PANEL = 32 }; /* outputs computed together: 8 vectors */
+enum { GROUP = 16 }; /* inputs that share a scale in the 4-bit matrices */
 
-/* y = x W^T + b. W is stored in panels of 32 outputs: w[panel][input][32]. */
+/* y = x W^T + b. W is stored in panels of 32 outputs: w[panel][input][32], or in 4 bits:
+ * q[panel][input][16] bytes of levels + 8 (see products) and scale[panel][group][32]. */
 typedef struct {
     int in, out, panels;
     float *w, *b;
+    uint8_t *q;
+    float *scale, *sum; /* sum: the rows of W added up, for activations whose zero is not 0 */
 } Linear;
 
 typedef struct {
@@ -55,7 +65,123 @@ struct NetworkState {
 /* -------------------------------------------------------------------------------------
  * Layers
  * ------------------------------------------------------------------------------------- */
+/* x = (a - zero) / inv with a in -127..127 */
+static float round8(const float *x, int n, int8_t *a, float *inv) {
+    float low = 0, high = 0;
+#ifdef __wasm_simd128__
+    v128_t lo = wasm_f32x4_splat(0), hi = lo;
+    for (int i = 0; i < n; i += 4) {
+        v128_t v = wasm_v128_load(x + i);
+        lo = wasm_f32x4_pmin(lo, v), hi = wasm_f32x4_pmax(hi, v);
+    }
+    float e[8];
+    wasm_v128_store(e, lo), wasm_v128_store(e + 4, hi);
+    for (int i = 0; i < 4; i++) low = fminf(low, e[i]), high = fmaxf(high, e[4 + i]);
+#else
+    for (int i = 0; i < n; i++) low = x[i] < low ? x[i] : low, high = x[i] > high ? x[i] : high;
+#endif
+    *inv = 254 / fmaxf(high - low, 1e-9f);
+    float zero = rintf(-127 - low * *inv);
+#ifdef __wasm_simd128__
+    v128_t k = wasm_f32x4_splat(*inv), z = wasm_f32x4_splat(zero), m = wasm_i8x16_splat(-127);
+#define A(j) wasm_i32x4_trunc_sat_f32x4(wasm_f32x4_add(wasm_f32x4_nearest(wasm_f32x4_mul(wasm_v128_load(x + i + j), k)), z))
+    for (int i = 0; i < n; i += 16)
+        wasm_v128_store(a + i, wasm_i8x16_max(m, wasm_i8x16_narrow_i16x8(
+            wasm_i16x8_narrow_i32x4(A(0), A(4)), wasm_i16x8_narrow_i32x4(A(8), A(12)))));
+#undef A
+#else
+    for (int i = 0; i < n; i++) {
+        float v = rintf(x[i] * *inv) + zero;
+        a[i] = v < -127 ? -127 : v > 127 ? 127 : (int)v;
+    }
+#endif
+    return zero;
+}
+
+/* s[32] += scale * (the 16 inputs of one group times their levels), in integers. The levels are
+ * stored with 8 added; start is what takes that out again: -8 times the sum of a.
+ * Relaxed SIMD multiplies four inputs at a time (its bytes must be 0..127, hence the 8):
+ * every 16 bytes of q hold outputs 8j..8j+3 in the low halves, 8j+4..8j+7 in the high ones.
+ * Otherwise each input has 16 bytes: outputs 0..15 low, 16..31 high; the 16-bit sums may wrap
+ * on the way, but the result is at most 16 * 8 * 127 and comes out right. */
+static void products(const int8_t *a, const uint8_t *q, const float *scale, int start, v4 s[PANEL / 4]) {
+#if defined(__wasm_relaxed_simd__)
+    v128_t t[8], low = wasm_i8x16_splat(15);
+    for (int j = 0; j < 8; j++) t[j] = wasm_i32x4_splat(start);
+    for (int i = 0; i < GROUP; i += 4, q += 64) {
+        v128_t x = wasm_v128_load32_splat(a + i);
+#define TWO(j) { \
+        v128_t v = wasm_v128_load(q + 16 * j); \
+        t[2 * j] = wasm_i32x4_relaxed_dot_i8x16_i7x16_add(x, wasm_v128_and(v, low), t[2 * j]); \
+        t[2 * j + 1] = wasm_i32x4_relaxed_dot_i8x16_i7x16_add(x, wasm_u8x16_shr(v, 4), t[2 * j + 1]); }
+        TWO(0) TWO(1) TWO(2) TWO(3)
+#undef TWO
+    }
+    for (int j = 0; j < 8; j++) s[j] += (v4)wasm_f32x4_convert_i32x4(t[j]) * ((const v4 *)scale)[j];
+#elif defined(__wasm_simd128__)
+    v128_t t0 = wasm_i16x8_splat((int16_t)start), t1 = t0, t2 = t0, t3 = t0, low = wasm_i8x16_splat(15);
+    for (int i = 0; i < GROUP; i++, q += 16) {
+        v128_t x = wasm_v128_load8_splat(a + i), v = wasm_v128_load(q);
+        v128_t l = wasm_v128_and(v, low), h = wasm_u8x16_shr(v, 4);
+        t0 = wasm_i16x8_add(t0, wasm_i16x8_extmul_low_i8x16(x, l));
+        t1 = wasm_i16x8_add(t1, wasm_i16x8_extmul_high_i8x16(x, l));
+        t2 = wasm_i16x8_add(t2, wasm_i16x8_extmul_low_i8x16(x, h));
+        t3 = wasm_i16x8_add(t3, wasm_i16x8_extmul_high_i8x16(x, h));
+    }
+    v128_t t[] = {t0, t1, t2, t3};
+    for (int j = 0; j < 4; j++) {
+        s[2 * j] += (v4)wasm_f32x4_convert_i32x4(wasm_i32x4_extend_low_i16x8(t[j])) * ((const v4 *)scale)[2 * j];
+        s[2 * j + 1] += (v4)wasm_f32x4_convert_i32x4(wasm_i32x4_extend_high_i16x8(t[j])) * ((const v4 *)scale)[2 * j + 1];
+    }
+#else
+    int16_t t[PANEL];
+    for (int o = 0; o < PANEL; o++) t[o] = (int16_t)start;
+    for (int i = 0; i < GROUP; i++, q += 16)
+        for (int o = 0; o < 16; o++) t[o] += a[i] * (q[o] & 15), t[16 + o] += a[i] * (q[o] >> 4);
+    for (int j = 0; j < PANEL / 4; j++) {
+        v4 v = {t[4 * j], t[4 * j + 1], t[4 * j + 2], t[4 * j + 3]};
+        s[j] += v * ((const v4 *)scale)[j];
+    }
+#endif
+}
+
+/* where the level of output o (of a panel) and input i is: its byte and its half */
+static uint8_t *level(uint8_t *q, int i, int o, int *shift) {
+#ifdef __wasm_relaxed_simd__
+    *shift = o & 4;
+    return q + i / 4 * 64 + o / 8 * 16 + o % 4 * 4 + i % 4;
+#else
+    *shift = o / 16 * 4;
+    return q + i * 16 + o % 16;
+#endif
+}
+
+static void linear4(const Linear *l, const float *x, int rows, float *y) {
+    int8_t a[4 * D2];
+    int start[4 * D2 / GROUP], groups = l->in / GROUP;
+    for (int r = 0; r < rows; r++, x += l->in, y += l->out) {
+        float inv, zero = round8(x, l->in, a, &inv), step = 1 / inv;
+        for (int g = 0; g < groups; g++) {
+            int sum = 0;
+            for (int i = 0; i < GROUP; i++) sum += a[g * GROUP + i];
+            start[g] = -8 * sum;
+        }
+        for (int p = 0; p < l->panels; p++) {
+            const uint8_t *q = l->q + (size_t)p * l->in * 16;
+            const float *scale = l->scale + (size_t)p * groups * PANEL;
+            const v4 *sum = (const v4 *)(l->sum + p * PANEL), *b = (const v4 *)(l->b + p * PANEL);
+            v4 s[PANEL / 4] = {{0}};
+            for (int g = 0; g < groups; g++) products(a + g * GROUP, q + g * GROUP * 16, scale + g * PANEL, start[g], s);
+            for (int j = 0; j < PANEL / 4; j++) ((v4 *)(y + p * PANEL))[j] = (s[j] - sum[j] * zero) * step + b[j];
+        }
+    }
+}
+
 static void linear(const Linear *l, const float *x, int rows, float *y) {
+    if (l->q) {
+        linear4(l, x, rows, y);
+        return;
+    }
     for (int r = 0; r < rows; r++, x += l->in, y += l->out)
         for (int p = 0; p < l->panels; p++) {
             const float *w = l->w + (size_t)p * l->in * PANEL;
@@ -238,26 +364,40 @@ static float half(uint16_t h) {
 /* int32 bits (4 or 8) and group; one float16 scale for every `group` inputs of each output;
  * out biases; then out x in integers, two to a byte (low half first) when they have 4 bits. */
 static Linear read_linear(Reader *r, int in, int out) {
-    Linear l = {in, out, (out + PANEL - 1) / PANEL, NULL, NULL};
+    Linear l = {in, out, (out + PANEL - 1) / PANEL, NULL, NULL, NULL, NULL, NULL};
     int32_t how[2];
     take(r, how, sizeof how);
     l.b = calloc((size_t)l.panels * PANEL, sizeof(float));
-    l.w = calloc((size_t)l.panels * PANEL * in, sizeof(float));
-    int bits = how[0], group = how[1];
+    int bits = how[0], group = how[1], small = bits == 4;
     if ((bits != 4 && bits != 8) || group < 1) r->ok = 0;
+    if (small && (group != GROUP || in % GROUP || out % PANEL)) r->ok = 0;
     if (!r->ok) return l;
+#ifdef NETWORK_F32
+    small = 0;
+#endif
+    if (small) {
+        l.q = calloc((size_t)out * in / 2, 1);
+        l.scale = malloc(sizeof(float) * out * (in / GROUP));
+        l.sum = calloc(out, sizeof(float));
+    } else l.w = calloc((size_t)l.panels * PANEL * in, sizeof(float));
     int groups = (in + group - 1) / group, size = (in * bits + 7) / 8;
     uint16_t *scale = malloc(sizeof(uint16_t) * groups * out);
     uint8_t *row = malloc(size);
     take(r, scale, sizeof(uint16_t) * groups * out);
     take(r, l.b, sizeof(float) * out);
     for (int o = 0; o < out; o++) {
-        float *w = l.w + (size_t)(o / PANEL) * in * PANEL + o % PANEL, s = 0;
+        float s = 0;
         take(r, row, size);
         for (int i = 0; i < in; i++) {
             if (i % group == 0) s = half(scale[o * groups + i / group]);
             int q = bits == 8 ? (int8_t)row[i] : ((row[i / 2] >> (i & 1) * 4 & 15) ^ 8) - 8;
-            w[(size_t)i * PANEL] = s * q;
+            if (small) {
+                int shift;
+                uint8_t *at = level(l.q + (size_t)(o / PANEL) * in * 16, i, o % PANEL, &shift);
+                *at |= (q + 8) << shift;
+                l.scale[((size_t)(o / PANEL) * groups + i / GROUP) * PANEL + o % PANEL] = s;
+                l.sum[o] += s * q;
+            } else l.w[((size_t)(o / PANEL) * in + i) * PANEL + o % PANEL] = s * q;
         }
     }
     free(scale), free(row);
@@ -297,16 +437,19 @@ Network *network_load(const uint8_t **at, const uint8_t *end, int blk) {
     return NULL;
 }
 
+static void drop(Linear *l) {
+    free(l->w), free(l->b), free(l->q), free(l->scale), free(l->sum);
+}
+
 void network_free(Network *n) {
     if (!n) return;
     Linear *l[] = {&n->inp, &n->cin1, &n->cin2, &n->d1, &n->d2, &n->u2, &n->u1, &n->head};
-    for (size_t i = 0; i < sizeof l / sizeof *l; i++) free(l[i]->w), free(l[i]->b);
+    for (size_t i = 0; i < sizeof l / sizeof *l; i++) drop(l[i]);
     for (int i = 0; i < 4; i++) {
         Conv *c = &n->c[i];
-        free(c->norm.w), free(c->norm.b), free(c->a.w), free(c->a.b), free(c->b.w), free(c->b.b);
+        free(c->norm.w), free(c->norm.b), drop(&c->a), drop(&c->b);
         Attention *a = i < 2 ? &n->a1[i] : &n->a2[i - 2];
-        Linear *m[] = {&a->qkv, &a->o, &a->a, &a->b};
-        for (int j = 0; j < 4; j++) free(m[j]->w), free(m[j]->b);
+        drop(&a->qkv), drop(&a->o), drop(&a->a), drop(&a->b);
         free(a->n1.w), free(a->n1.b), free(a->n2.w), free(a->n2.b);
     }
     free(n->pos0), free(n->pos1), free(n->norm.w), free(n->norm.b), free(n);

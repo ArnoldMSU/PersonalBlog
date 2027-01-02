@@ -1,6 +1,7 @@
 // The neural codec, in a worker of its own so that the network never holds up the
-// microphone: neural.wasm (codec/neural.c) and a 6 MB model file per sample rate, both
-// fetched when someone first picks the codec.
+// microphone: neural-relaxed.wasm (codec/neural.c), or neural.wasm where the browser has no
+// relaxed SIMD, and a 6 MB model file per sample rate, all fetched when someone first picks
+// the codec.
 //
 //   page         -> { type: 'load', rate }                 <- { type: 'progress' | 'ready' | 'failed', rate }
 //   codec worker -> { encode: pcm, kind, rate, bps }       <- { packet, kind, bps, ms }
@@ -29,7 +30,10 @@ const now = () => performance.timeOrigin + performance.now(); // comparable betw
 
 async function startModule() {
   const stub = () => 0;
-  const bytes = await (await fetch('neural.wasm')).arrayBuffer();
+  // a module of one relaxed SIMD instruction: does it pass?
+  const relaxed = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0,
+    10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11]));
+  const bytes = await (await fetch(relaxed ? 'neural-relaxed.wasm' : 'neural.wasm')).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, {
     env: { emscripten_notify_memory_growth: stub },
     wasi_snapshot_preview1: { fd_close: stub, fd_write: stub, fd_seek: stub },

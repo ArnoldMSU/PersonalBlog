@@ -56,11 +56,11 @@ both directions of every pair.
 | `codec/tables.c` | trained LSF codebooks and post-filter tables, written by `tools/export_tables.py` |
 | `codec/api.c` | what the WebAssembly module exports |
 | `web/` | the page's scripts (`call.js`, `codec-worker.js`, `audio-worklet.js`) and `codecs.wasm` |
-| `web/neural-worker.js`, `web/neural-gpu.js` | the neural codec's own worker (`neural.wasm`), and its network on WebGPU |
+| `web/neural-worker.js`, `web/neural-gpu.js` | the neural codec's own worker (`neural.wasm`, `neural-relaxed.wasm`), and its network on WebGPU |
 | `web/speed.html` | times the network in WebAssembly and on WebGPU, at `/call/speed.html` |
 | `signaling/worker.ts` | the Cloudflare Worker: `/call/ws` (rooms of up to 6 named people, signaling) and `/call/ice` (STUN/TURN) |
 | `tools/wasm_check.mjs` | WebAssembly against the native build |
-| `tools/export_neural.py` | PyTorch checkpoint → `web/neural-24k.bin` |
+| `tools/export_neural.py` | PyTorch checkpoint → `web/neural-24k.bin.gz` |
 | `tools/aec_check.py` | the echo canceller on a simulated call |
 
 The page itself is `src/pages/call.astro`; `npm run build` copies `web/` to `/call/`.
@@ -123,20 +123,40 @@ s, f and th live. PESQ-WB of the C coder on the four dev-clean clips, no post-fi
 ## Neural codec
 
 ```bash
-python tools/export_neural.py step149000.pt 24000 web/neural-24k.bin lsf2-24k-30.pt lsf2-24k-40.pt
+python tools/export_neural.py step149000.pt 24000 web/neural-24k.bin.gz --inputs inputs.pt \
+    --books lsf2-24k-30.pt lsf2-24k-40.pt
+gunzip -k web/neural-24k.bin.gz
 NEURAL_MODEL=web/neural-24k.bin build/codec_cli neural 24000 6000 in.f32 out.f32
 ```
 
 The packets are the pulse coder's (20 ms; at 2 kbps one packet carries two frames that share
 an envelope). The decoder fits an order-16 filter to the decoded spectrum, gives the network
 the excitation, the pulses and the waveform of the DSP decoder in 1 ms steps, adds its answer
-to the excitation and runs the synthesis filter. Weights travel as int8 with one scale per
-matrix row (10 MB) and are multiplied as float32.
+to the excitation and runs the synthesis filter.
 
-Against PyTorch with the same rounded weights the C decoder agrees to 90 to 100 dB at 16 and
-24 kHz, at all four bitrates; WebAssembly equals the native build bit for bit, and WebGPU
-agrees with it to about 120 dB. Rounding the weights to int8 costs 40 to 45 dB of SNR against
-the float32 weights, and no PESQ beyond 0.01.
+**Weights** travel in 4 bits, one float16 scale for every 16 inputs of an output, rounded with
+GPTQ; gzip takes the file to 6.3 MB. On the processor they stay in 4 bits and multiply
+activations rounded to 8 bits (min and max of every row), in integers. There are two builds,
+`neural-relaxed.wasm` for browsers with relaxed SIMD (one instruction for 16 products) and
+`neural.wasm` for the others; both give the same samples as the native build. WebGPU expands
+the weights once, to float16 where the GPU has `shader-f16`, else to float32.
+
+PESQ-WB on four clips that were not used for the rounding (two English, German, Spanish):
+
+| kbps | float32 | w4a8, as shipped |
+|---|---|---|
+| 2 | 2.35 | 2.35 |
+| 3 | 2.59 | 2.60 |
+| 6 | 3.35 | 3.26 |
+| 8 | 3.54 | 3.52 |
+
+The largest loss on one clip is 0.16.
+
+With the weights expanded to float32 (`-DNETWORK_F32`) the C decoder agrees with PyTorch to 90
+to 100 dB at all four bitrates, and WebGPU in float32 with the C decoder to about 120 dB.
+
+WebAssembly is the default. The GPU is tried only where the processor needs more than 5 ms for
+a 20 ms frame: the network is small, and most of a GPU frame is waiting for its answer.
 
 The page shows the codec when the model file is in `web/`. Everybody in a call needs the
 file, so a pick switches only once all of them have loaded it. A lost packet repeats the last

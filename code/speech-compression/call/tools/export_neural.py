@@ -3,10 +3,10 @@
     python tools/export_neural.py step149000.pt 24000 web/neural-24k.bin.gz --inputs inputs.pt \\
         --books lsf2-24k-30.pt lsf2-24k-40.pt
 
-Matrices go as 4-bit integers with one float16 scale for every 32 inputs of an output; the four
+Matrices go as 4-bit integers with one float16 scale for every 16 inputs of an output; the four
 small ones that touch the signal and the conditioning keep 8 bits. Everything else is float32.
 
-Rounding every weight to its nearest level would be 5 dB worse than what happens here (GPTQ,
+Rounding every weight to its nearest level would lose 5 dB more than what happens here (GPTQ,
 Frantar et al. 2022): weights are rounded one input at a time, and the inputs still to come
 take over the error, as far as they are correlated with it. That needs the second moments X^T X
 of every layer's inputs on some speech: inputs.pt, a dictionary from layer name to matrix.
@@ -22,7 +22,7 @@ import numpy as np
 import torch
 
 EIGHT_BITS = ("inp", "cin1", "cin2", "head")
-GROUP = 32
+GROUP = 16
 
 
 def best_scale(w, low, high):
