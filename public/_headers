@@ -29,3 +29,5 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /images/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/ort-bench/*
+  Cross-Origin-Embedder-Policy: require-corp

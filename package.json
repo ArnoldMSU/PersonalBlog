@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "node code/speech-compression/call/tools/copy-web.mjs && node code/speech-compression/mdctlpc/tools/copy-web.mjs",
     "dev": "astro dev",
-    "prebuild": "node code/speech-compression/call/tools/copy-web.mjs && node code/speech-compression/mdctlpc/tools/copy-web.mjs",
+    "prebuild": "node tools-ort.mjs && node code/speech-compression/call/tools/copy-web.mjs && node code/speech-compression/mdctlpc/tools/copy-web.mjs",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
