@@ -24,6 +24,11 @@ void envelope_init(Envelope *e, int N, int rate) {
     lpc_gaussian_lag_window(e->order, rate, 60.0, e->lag_window);
 }
 
+void envelope_two_stage(Envelope *e, int parts, const int *sizes, const float *const *books) {
+    e->two_stage = 1, e->parts = parts, e->bits = parts * ENV_PART_BITS;
+    for (int i = 0; i < parts; i++) e->sizes[i] = sizes[i], e->books[i] = books[i];
+}
+
 void envelope_analyze(const Envelope *e, const double *windowed, double *k) {
     const int ORDER = e->order;
     double r[ENV_MAX_ORDER + 1];
@@ -33,12 +38,64 @@ void envelope_analyze(const Envelope *e, const double *windowed, double *k) {
     lpc_levinson(r, ORDER, NULL, k);
 }
 
+#define KEEP 8 /* first-stage entries tried */
+
+static double weighted_error(const double *w, const double *x, const float *c, int n) {
+    double d = 0;
+    for (int j = 0; j < n; j++) d += w[j] * (x[j] - c[j]) * (x[j] - c[j]);
+    return d;
+}
+
+static void encode_two_stage(const Envelope *s, const double *w, int *idx) {
+    const int ORDER = s->order;
+    double weight[ENV_MAX_ORDER], mean = 0;
+    for (int i = 0; i < ORDER; i++) { /* close neighbours: a sharp resonance, more weight */
+        double lo = w[i] - (i ? w[i - 1] : 0), hi = (i + 1 < ORDER ? w[i + 1] : M_PI) - w[i];
+        weight[i] = 1 / fmax(lo, 1e-3) + 1 / fmax(hi, 1e-3);
+        mean += weight[i] / ORDER;
+    }
+    for (int i = 0; i < ORDER; i++) weight[i] /= mean;
+
+    int near[KEEP], n = 0;
+    double dist[KEEP];
+    for (int e = 0; e < 1 << ENV_PART_BITS; e++) {
+        double d = weighted_error(weight, w, s->books[0] + e * ORDER, ORDER);
+        int at = n;
+        while (at > 0 && d < dist[at - 1]) at--;
+        if (at >= KEEP) continue;
+        if (n < KEEP) n++;
+        for (int i = n - 1; i > at; i--) dist[i] = dist[i - 1], near[i] = near[i - 1];
+        dist[at] = d, near[at] = e;
+    }
+
+    double best = INFINITY;
+    for (int m = 0; m < n; m++) {
+        int pick[ENV_MAX_PARTS] = {near[m]};
+        double total = 0;
+        for (int part = 1, off = 0; part < s->parts; off += s->sizes[part++]) {
+            int dim = s->sizes[part];
+            double rest[ENV_MAX_ORDER], part_best = INFINITY;
+            for (int j = 0; j < dim; j++) rest[j] = w[off + j] - s->books[0][near[m] * ORDER + off + j];
+            for (int e = 0; e < 1 << ENV_PART_BITS; e++) {
+                double d = weighted_error(weight + off, rest, s->books[part] + e * dim, dim);
+                if (d < part_best) part_best = d, pick[part] = e;
+            }
+            total += part_best;
+        }
+        if (total < best) {
+            best = total;
+            for (int i = 0; i < s->parts; i++) idx[i] = pick[i];
+        }
+    }
+}
+
 void envelope_encode(const Envelope *s, const double *k, int *idx) {
     const int ORDER = s->order;
     double kc[ENV_MAX_ORDER], a[ENV_MAX_ORDER], w[ENV_MAX_ORDER];
     for (int i = 0; i < ORDER; i++) kc[i] = k[i] < -0.9999 ? -0.9999 : (k[i] > 0.9999 ? 0.9999 : k[i]);
     lpc_k_to_a(kc, ORDER, a);
     lpc_a_to_lsf(a, ORDER, w);
+    if (s->two_stage) return encode_two_stage(s, w, idx);
 
     for (int part = 0, off = 0; part < s->parts; off += s->sizes[part++]) {
         int dim = s->sizes[part], best = 0;
@@ -58,23 +115,39 @@ static int cmp_double(const void *x, const void *y) {
     return (a > b) - (a < b);
 }
 
-/* Decoded predictor: the chosen entries, sorted and kept 0.01 rad apart. */
-void envelope_decode(const Envelope *s, const int *idx, double *a) {
+/* The chosen entries, sorted and kept 0.01 rad apart. */
+void envelope_lsf(const Envelope *s, const int *idx, double *w) {
     const int ORDER = s->order;
     const double gap = 0.01;
-    double w[ENV_MAX_ORDER], k[ENV_MAX_ORDER];
-    for (int part = 0, off = 0; part < s->parts; off += s->sizes[part++])
-        for (int j = 0; j < s->sizes[part]; j++)
-            w[off + j] = s->books[part][idx[part] * s->sizes[part] + j];
+    int first = 0;
+    if (s->two_stage) {
+        for (int j = 0; j < ORDER; j++) w[j] = s->books[0][idx[0] * ORDER + j];
+        first = 1;
+    }
+    for (int part = first, off = 0; part < s->parts; off += s->sizes[part++])
+        for (int j = 0; j < s->sizes[part]; j++) {
+            double v = s->books[part][idx[part] * s->sizes[part] + j];
+            w[off + j] = first ? w[off + j] + v : v;
+        }
     qsort(w, ORDER, sizeof *w, cmp_double);
     if (w[0] < gap) w[0] = gap;
     for (int i = 1; i < ORDER; i++)
         if (w[i] < w[i - 1] + gap) w[i] = w[i - 1] + gap;
     for (int i = 0; i < ORDER; i++)
         if (w[i] > M_PI - gap) w[i] = M_PI - gap;
-    lpc_lsf_to_a(w, ORDER, a);
-    lpc_a_to_k(a, ORDER, k); /* as codecflow: the decoder sends k on to the envelope */
-    lpc_k_to_a(k, ORDER, a);
+}
+
+void envelope_from_lsf(const Envelope *s, const double *w, double *a) {
+    double k[ENV_MAX_ORDER];
+    lpc_lsf_to_a(w, s->order, a);
+    lpc_a_to_k(a, s->order, k); /* as codecflow: the decoder sends k on to the envelope */
+    lpc_k_to_a(k, s->order, a);
+}
+
+void envelope_decode(const Envelope *s, const int *idx, double *a) {
+    double w[ENV_MAX_ORDER];
+    envelope_lsf(s, idx, w);
+    envelope_from_lsf(s, w, a);
 }
 
 void envelope_curve(const Envelope *s, const double *a, double *E) {
