@@ -65,10 +65,10 @@ export const codecs: Record<string, Codec> = {
   },
   nolace: {
     name: 'NoLACE',
-    size: '1.8 M parameters',
+    size: '0.84 M parameters',
     enc: [
       wave(16),
-      { t: 'Opus encoder', s: 'LPC, pitch prediction and pulses, every 5 ms', r: 200 },
+      { t: 'Opus encoder', s: 'LPC and pulses per 20 ms\npitch and gains per 5 ms', r: 200 },
     ],
     bits: ['Opus bitstream', 'unchanged, from 6 kbps'],
     dec: [
@@ -104,7 +104,7 @@ export const codecs: Record<string, Codec> = {
     enc: mimiEnc('1 semantic and 7 acoustic codebooks of 2048 vectors'),
     bits: ['1.1 kbps', '12.5 frames/s × 8 × 11 bits'],
     dec: [
-      { t: 'Sum of codebook vectors', s: '512 numbers per frame', r: 12.5, k: 'learned' },
+      { t: 'Sum of codebook vectors', s: '256 numbers each, projected to 512', r: 12.5, k: 'learned' },
       { t: 'Convolution', s: 'stride 2', r: 25, k: 'learned' },
       { t: 'Attention, 8 layers', s: 'width 512, over the last 10 s', r: 25, k: 'learned' },
       { t: 'Convolution blocks', s: 'stride 8, 6, 5, 4\nwidth 1024 to 64', r: [200, 1200, 6000, 24000], k: 'learned' },
@@ -117,7 +117,7 @@ export const codecs: Record<string, Codec> = {
     enc: mimiEnc('1 semantic and 15 acoustic codebooks of 2048 vectors'),
     bits: ['2.2 kbps', '12.5 frames/s × 16 × 11 bits'],
     dec: [
-      { t: 'Sum of codebook vectors', s: '512 numbers per frame', r: 12.5, k: 'learned' },
+      { t: 'Sum of codebook vectors', s: '256 numbers each, projected to 512', r: 12.5, k: 'learned' },
       { t: 'Attention, 8 layers', s: 'over the last 72 frames', r: 12.5, k: 'learned' },
       { t: 'Upsampling blocks', s: 'stride 2, 2\nwidth 1024', r: [25, 50], k: 'learned' },
       { t: 'Convolution blocks', s: 'stride 8, 5, 4, 3\nwidth 1536 to 96', r: [400, 2000, 8000, 24000], k: 'learned' },
