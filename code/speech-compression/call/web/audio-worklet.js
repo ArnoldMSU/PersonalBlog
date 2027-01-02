@@ -14,9 +14,9 @@
 // clipping it. The echo canceller still gets exactly what is played.
 
 const BLOCK = 512;
-const SPEECH_DBFS = -18; // speech RMS, about -16 LUFS
-const VOICE_DBFS = -50; // quieter blocks are pauses: they don't move the level
-const MAX_BOOST_DB = 18, MAX_CUT_DB = -12;
+const SPEECH_DBFS = -15; // speech RMS, about -13 LUFS
+const VOICE_DBFS = -60; // quieter blocks are pauses: they don't move the level
+const MAX_BOOST_DB = 24, MAX_CUT_DB = -12;
 const CEIL = 10 ** (-1 / 20);
 
 class Stream {
