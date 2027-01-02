@@ -1,0 +1,185 @@
+---
+/**
+ * Architecture of one codec. Every diagram reads the same way: the encoder runs down the left column to
+ * the bits, the decoder down the right one; on phones they stack. The width of a bar is the number of
+ * steps per second (log scale), so a strided network looks like a funnel. Orange = learned.
+ *   <Arch codec="encodec" caption="Fig. 7 — …" />
+ */
+import { codecs, type Link, type Stage } from './arch';
+interface Props { codec: keyof typeof codecs; caption?: string }
+const { codec, caption } = Astro.props;
+const c = codecs[codec];
+
+const COL = 330, GAP = 52, BX = 24, BW = 96, TX = BX + BW + 16, CX = BX + BW / 2;
+const barW = (r: number) => 14 + (BW - 14) * (Math.log2(r / 12.5) / Math.log2(24000 / 12.5));
+const wrap = (s: string, px: number, max = COL - TX): string[] => {
+  if (s.includes('\n')) return s.split('\n').flatMap((p) => wrap(p, px, max));
+  const out: string[] = [];
+  let l = '';
+  for (const w of s.split(' ')) {
+    const n = l ? `${l} ${w}` : w;
+    if (n.length * px > max && l) { out.push(l); l = w; } else l = n;
+  }
+  return l ? [...out, l] : out;
+};
+interface Row { st: Stage; y: number; h: number; t: string[]; s: string[]; bars: { y: number; w: number; h: number }[] }
+function column(stages: Stage[], y0: number) {
+  let y = y0;
+  const rows: Row[] = stages.map((st) => {
+    const t = wrap(st.t, 7.6), s = st.s ? wrap(st.s, 6.3) : [];
+    const rs = Array.isArray(st.r) ? st.r : [st.r];
+    const text = t.length * 19 + s.length * 16 + (st.noise ? 24 : 0);
+    const bh = rs.length > 1 ? 8 : 20, stack = rs.length * bh + (rs.length - 1) * 7;
+    const h = Math.max(text, stack, 26) + 18;
+    const b0 = y + (h - stack) / 2;
+    const row = { st, y, h, t, s, bars: rs.map((r, i) => ({ y: b0 + i * (bh + 7), w: barW(r), h: bh })) };
+    y += h;
+    return row;
+  });
+  return { rows, end: y };
+}
+const f = (v: number) => v.toFixed(1);
+/** smooth band from the bottom of bar a to the top of bar b */
+const band = (a: { y: number; w: number; h: number }, b: { y: number; w: number; h: number }) => {
+  const y1 = a.y + a.h, y2 = b.y, m = (y1 + y2) / 2, p = a.w / 2, q = b.w / 2;
+  return `M${f(CX - p)} ${f(y1)}C${f(CX - p)} ${f(m)} ${f(CX - q)} ${f(m)} ${f(CX - q)} ${f(y2)}H${f(CX + q)}C${f(CX + q)} ${f(m)} ${f(CX + p)} ${f(m)} ${f(CX + p)} ${f(y1)}Z`;
+};
+const bands = (rows: Row[]) => {
+  const out: string[] = [];
+  rows.forEach((r, i) => {
+    r.bars.forEach((b, j) => { if (j) out.push(band(r.bars[j - 1], b)); });
+    if (i && !r.st.cut) out.push(band(rows[i - 1].bars.at(-1)!, r.bars[0]));
+  });
+  return out;
+};
+/** a link that leaves the bar on the left, runs along its track and comes back with an arrow */
+const mid = (b: { y: number; h: number }) => b.y + b.h / 2;
+const link = (rows: Row[], l: Link, bitsY?: number) => {
+  const a = rows[l.from].bars.at(-1)!;
+  const up = l.to < l.from;
+  const x = 3 + l.track * 7;
+  const y1 = mid(a) + (l.from === 0 && rows[0].st.k !== 'wave' ? 6 : 0), t = rows[l.to]?.bars[0];
+  const y2 = t ? mid(t) : bitsY!, x1 = CX - a.w / 2, x2 = (t ? CX - t.w / 2 : BX) - 2, d = up ? -1 : 1, k = 12;
+  return { d: `M${f(x1)} ${f(y1)}H${f(Math.max(x + k, x))}Q${x} ${f(y1)} ${x} ${f(y1 + d * k)}V${f(y2 - d * k)}Q${x} ${f(y2)} ${x + k} ${f(y2)}H${f(x2)}`, head: `M${f(x2 - 5)} ${f(y2 - 4)}L${f(x2)} ${f(y2)}L${f(x2 - 5)} ${f(y2 + 4)}`, dotted: l.dotted };
+};
+const loop = (r: Row) => {
+  const b = r.bars[0], x = CX - b.w / 2, y = mid(b);
+  return { d: `M${f(x)} ${f(y + 5)}C${f(x - 22)} ${f(y + 15)} ${f(x - 22)} ${f(y - 15)} ${f(x - 2)} ${f(y - 5)}`, head: `M${f(x - 8)} ${f(y - 11)}L${f(x - 1.5)} ${f(y - 4.5)}L${f(x - 9.5)} ${f(y - 2)}` };
+};
+/** the speech glyph: a smooth voiced waveform over the full lane */
+const voice = (y: number) => {
+  const n = 24, pt = Array.from({ length: n + 1 }, (_, i) => {
+    const u = i / n, e = Math.sin(Math.PI * u) ** 0.8;
+    return [BX + u * BW, y - 11 * e * Math.sin(2 * Math.PI * 4 * u) * (0.65 + 0.35 * Math.cos(2 * Math.PI * u * 1.5))];
+  });
+  let d = `M${f(pt[0][0])} ${f(pt[0][1])}`;
+  for (let i = 0; i < n; i++) {
+    const [p0, p1, p2, p3] = [pt[Math.max(0, i - 1)], pt[i], pt[i + 1], pt[Math.min(n, i + 2)]];
+    d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return d;
+};
+const HEAD = 24, CAP = 48;
+function layout(phone: boolean) {
+  const enc = column(c.enc, HEAD);
+  const capY = enc.end + 10;
+  const decTop = phone ? capY + CAP + 22 + HEAD : HEAD;
+  const dec = column(c.dec, decTop);
+  return { phone, enc, dec, capY, decTop, W: phone ? COL : 2 * COL + GAP, H: Math.max(capY + CAP, dec.end) + 4 };
+}
+const views = [layout(false), layout(true)];
+const title = `Architecture of ${c.name}: encoder ${c.enc.map((s) => s.t).join(', ')}; sent: ${c.bits.join(', ')}; decoder ${c.dec.map((s) => s.t).join(', ')}`;
+const has = (k: string) => [...c.enc, ...c.dec].some((s) => (s.k ?? 'fixed') === k);
+---
+<figure class="rv ar acard">
+  <div class="hd"><span class="n">{c.name}</span>{c.size && <span class="mono sz">{c.size}</span>}</div>
+  {views.map((v) => {
+    const dx = v.phone ? 0 : COL + GAP;
+    const e1 = v.enc.rows.at(-1)!.bars.at(-1)!, d0 = v.dec.rows[0].bars[0];
+    const Col = [{ rows: v.enc.rows, x: 0, links: c.encLinks ?? [] }, { rows: v.dec.rows, x: dx, links: c.decLinks ?? [] }];
+    return (
+      <svg class={v.phone ? 'ph' : 'dk'} viewBox={`0 0 ${v.W} ${Math.ceil(v.H)}`} role="img" aria-label={title}>
+        <text class="h" x={BX} y="12">Encoder</text>
+        <text class="h" x={dx + BX} y={v.decTop - 12}>Decoder</text>
+        <path class="band" d={band(e1, { y: v.capY, w: 34, h: 0 })} />
+        {v.phone
+          ? <path class="ln" d={`M${CX} ${v.capY + CAP}V${v.capY + CAP + 13}m-4 -5l4 5l4 -5`} />
+          : <path class="ln" d={`M${COL} ${v.capY + CAP / 2}C${COL + 34} ${v.capY + CAP / 2} ${COL + 8} ${f(mid(d0) - 4)} ${dx - 2} ${f(mid(d0) - 4)}H${f(dx + CX - d0.w / 2 - 3)}`} />}
+        {!v.phone && <path class="ln" d={`M${f(dx + CX - d0.w / 2 - 8)} ${f(mid(d0) - 8)}l5 4l-5 4`} />}
+        <rect class="cap" x={BX} y={v.capY} width={COL - BX} height={CAP} rx="14" />
+        <text class="ct" x={BX + 16} y={v.capY + 20}>{c.bits[0]}</text>
+        <text class="cs" x={BX + 16} y={v.capY + 37}>{c.bits[1]}</text>
+        {Col.map((o) => (
+          <g transform={`translate(${o.x} 0)`}>
+            {bands(o.rows).map((d) => <path class="band" d={d} />)}
+            {o.links.map((l) => { const p = link(o.rows, l, v.capY + CAP / 2); return <><path class:list={['ln', { dot: p.dotted }]} d={p.d} /><path class="ln" d={p.head} /></>; })}
+            {o.rows.map((r) => {
+              const th = r.t.length * 19 + r.s.length * 16 + (r.st.noise ? 24 : 0), y0 = r.y + (r.h - th) / 2;
+              const ny = y0 + r.t.length * 19 + r.s.length * 16 + 5;
+              return (
+                <>
+                  {r.st.k === 'wave'
+                    ? <path class="voice" d={voice(mid(r.bars[0]))} />
+                    : r.bars.map((b) => <rect class={`b ${r.st.k ?? 'fixed'}`} x={f(CX - b.w / 2)} y={f(b.y)} width={f(b.w)} height={b.h} rx={Math.min(6, b.h / 2, b.w / 2)} />)}
+                  {r.st.loop && <><path class="ln" d={loop(r).d} /><path class="ln" d={loop(r).head} /></>}
+                  {r.t.map((t, i) => <text class="t" x={TX} y={f(y0 + 14 + i * 19)}>{t}</text>)}
+                  {r.s.map((t, i) => <text class="s" x={TX} y={f(y0 + r.t.length * 19 + 11 + i * 16)}>{t}</text>)}
+                  {r.st.noise && (
+                    <g transform={`translate(${TX} ${f(ny)})`}>
+                      <rect class="np" width={r.st.noise.length * 6.6 + 42} height="19" rx="9.5" />
+                      <path class="ns" d="M9 9.5c1.5-7 2.6-7 3.6 0s2 5 3 0s1.6-4 2.6 1s2 4 3 -1s1.6-7 2.8 0s1.6 4 3 0" />
+                      <text class="nt" x="34" y="13.5">{r.st.noise}</text>
+                    </g>
+                  )}
+                </>
+              );
+            })}
+          </g>
+        ))}
+      </svg>
+    );
+  })}
+  <p class="k">
+    <span><i class="sw l"></i>learned</span>
+    {has('fixed') && <span><i class="sw"></i>fixed formula</span>}
+    {has('steered') && <span><i class="sw st"></i>fixed filter, learned coefficients</span>}
+    <span>bar width: steps per second</span>
+  </p>
+  {caption && <figcaption class="cap">{caption}</figcaption>}
+</figure>
+<style>
+  .ar { padding: 24px; }
+  .hd { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  .n { font-size: 20px; letter-spacing: -0.01em; color: var(--ink); }
+  .sz { font-size: 12px; color: var(--ink-2); }
+  svg { display: block; width: 100%; height: auto; }
+  .ph { display: none; }
+  text { font-family: var(--sans); font-weight: 500; }
+  .h { font: 500 11px var(--mono); fill: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+  .t { font-size: 14px; fill: var(--ink); }
+  .s { font-size: 12px; fill: var(--ink-2); }
+  .band { fill: #ececf0; }
+  .b { fill: #fff; stroke: #a1a1a6; stroke-width: 1.25; }
+  .b.learned { fill: #fbdccb; stroke: var(--accent); }
+  .b.steered { stroke: var(--accent); stroke-width: 2; }
+  .b.hidden { stroke-dasharray: 3 3; }
+  .voice { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ln { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .ln.dot { stroke-dasharray: 0.5 4; stroke-width: 2; }
+  rect.cap { fill: var(--ink); }
+  .ct { font-size: 14px; fill: #fff; }
+  .cs { font-size: 12px; fill: #c7c7cc; }
+  .np { fill: #f5f5f7; }
+  .ns { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .nt { font-size: 12px; fill: var(--ink); }
+  .k { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 20px 0 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); max-width: none; }
+  .k span { display: inline-flex; align-items: center; gap: 8px; }
+  .sw { width: 14px; height: 14px; border-radius: 4px; border: 1px solid #a1a1a6; background: #fff; }
+  .sw.l { border-color: var(--accent); background: #fbdccb; }
+  .sw.st { border: 2px solid var(--accent); }
+  @media (max-width: 720px) {
+    .ar { padding: 20px 12px; }
+    .dk { display: none; }
+    .ph { display: block; max-width: 420px; margin: 0 auto; }
+  }
+</style>

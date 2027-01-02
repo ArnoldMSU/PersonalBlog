@@ -18,7 +18,7 @@ draft: true
 ---
 
 import Families from '../../../components/neural-codecs/Families.astro';
-import UNet from '../../../components/neural-codecs/UNet.astro';
+import Arch from '../../../components/neural-codecs/Arch.astro';
 import { GistSketch, ListeningBoard, LanguageGrid } from '../../../components/speech';
 import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean, pesqLines, pesqPoints, pesqLabels, board, clips } from './data';
 
@@ -38,6 +38,12 @@ import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean, 
     'Measurements of our codec, EnCodec, Mimi, Qwen and Opus on the same six sentences',
     'The codecs and Proposition 1 are known results, cited where they appear',
   ]}
+  materials={[
+    { kind: 'demo', label: 'Call demo', href: '/call/', note: 'Talk live through the codecs of Part 1' },
+    { kind: 'demo', label: 'Codec demo', href: '/codec/', note: 'Compress your own recording with the Part 1 codec' },
+    { kind: 'code', label: 'Codec comparison', href: 'code/neural-speech-codecs/', note: 'Run EnCodec, Mimi and Qwen on your clips and score them' },
+    { kind: 'code', label: 'Part 1 codecs', href: 'code/speech-compression/', note: 'The envelope and pulse coder behind our codec, in PyTorch and C' },
+  ]}
 />
 
 **Listen first.** One sentence at 24 kHz through our codec and four others, from high bitrate to low. The scores are means over six speakers.
@@ -56,6 +62,8 @@ import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean, 
 [Part 1](/writing/speech-compression/) described 20 ms of speech by a vocal-tract filter and an excitation, and decoded it with fixed formulas. The first family of neural codecs keeps this description and trains only the decoder. The second family trains the encoder, the quantizer and the decoder together, and nothing in its bitstream has a physical name. Fig. 1 places six systems between these ends.
 
 <Families caption="Fig. 1 — The learned parts of six codecs. Top to bottom: no learned part, a learned decoder behind a fixed description (LPCNet, ours, NoLACE), everything learned." />
+
+The sections below draw every codec in the same way, as in Fig. 2. The encoder runs down to the bits and the decoder runs down to the sound. The width of a bar is the number of steps per second on a log scale, so a network that shortens the signal looks like a funnel.
 
 ## Codecs with a physical model
 
@@ -83,9 +91,11 @@ $$
 x_n = \sum_{k=1}^{16} a_k\, x_{n-k} + e_n, \qquad e_n \sim P_\theta(\,\cdot \mid x_{<n},\, e_{<n},\, c).
 $$
 
-This is the source–filter equation of Part 1 with a learned source. At 1.6 kbps a packet has 64 bits for 40 ms (Fig. 2): most of them describe the envelope. The sampling network has about 72 thousand nonzero weights and costs 3 GFLOPS.[^lpcnetcodec] The total delay is 65 ms.
+This is the source–filter equation of Part 1 with a learned source. At 1.6 kbps a packet has 64 bits for 40 ms (Fig. 3): most of them describe the envelope. The sampling network has about 72 thousand nonzero weights and costs 3 GFLOPS.[^lpcnetcodec] The total delay is 65 ms.
 
-<BitBudget title="LPCNet, one 40 ms packet" total="64 bits · 1.6 kbps" caption="Fig. 2 — Where the bits of a 1.6 kbps packet go. The envelope is a cepstrum, sent by a vector quantizer and small corrections." items={[
+<Arch codec="lpcnet" caption="Fig. 2 — LPCNet. Only the two networks of the decoder are learned. The sample network runs 16,000 times per second and reads its own last output." />
+
+<BitBudget title="LPCNet, one 40 ms packet" total="64 bits · 1.6 kbps" caption="Fig. 3 — Where the bits of a 1.6 kbps packet go. The envelope is a cepstrum, sent by a vector quantizer and small corrections." items={[
   { label: 'Envelope', bits: 46 },
   { label: 'Pitch', bits: 11 },
   { label: 'Energy', bits: 7 },
@@ -98,9 +108,13 @@ This is the source–filter equation of Part 1 with a learned source. At 1.6 kbp
 - Instead of generating sound, a network can also steer the classical post-filter.
 </Gist>
 
-LPCNet runs its network once per sample. FARGAN[^fargan], a vocoder on nearly the same features, generates 2.5 ms at a time. It gives the network its own output from one pitch period earlier, the long-term predictor of CELP, and needs 0.6 GFLOPS against 2.8 for LPCNet in the same comparison.
+LPCNet runs its network once per sample. FARGAN[^fargan], a vocoder on nearly the same features, generates 2.5 ms at a time. It gives the network its own output from one pitch period earlier, the long-term predictor of CELP, and needs 0.6 GFLOPS against 2.8 for LPCNet in the same comparison. In Fig. 4 the sample-rate network is gone: the widest learned layers run 400 times per second.
 
-NoLACE[^nolace] leaves the codec untouched. It runs after the Opus decoder, and a network sets the coefficients of pitch and formant filters, the post-filters of Part 1, and of per-sample gains that shape the signal in time. Opus keeps its bitstream, and old decoders still work. In its authors' listening test at 6 kbps this gives 92 % of the MOS improvement of a full LPCNet resynthesis.
+<Arch codec="fargan" caption="Fig. 4 — FARGAN. The line on the left is the pitch prediction: the output, one period earlier, comes back as an input. Layer sizes are from the version in Opus." />
+
+NoLACE[^nolace] leaves the codec untouched (Fig. 5). It runs after the Opus decoder, and a network sets the coefficients of pitch and formant filters, the post-filters of Part 1, and of per-sample gains that shape the signal in time. Opus keeps its bitstream, and old decoders still work. In its authors' listening test at 6 kbps this gives 92 % of the MOS improvement of a full LPCNet resynthesis.
+
+<Arch codec="nolace" caption="Fig. 5 — NoLACE. The sound passes only through filters and gains. The network reads the Opus parameters and sets the coefficients every 5 ms. Layer sizes are from the version in Opus." />
 
 The same principle is used in synthesis. DDSP[^ddsp] has a network control an oscillator bank of harmonics and a filter on white noise, and the sound itself comes from the two signal generators.
 
@@ -135,10 +149,10 @@ r_i = r_{i-1} - q_i, \qquad \hat z = \sum_{i=1}^{N_q} q_i .
 \end{gathered}
 $$
 
-Each stage costs $\log_2 K$ bits, so the bitrate is $f N_q \log_2 K$. Dropping the last stages lowers the bitrate without retraining, if the codec was trained with a random number of stages. Finite scalar quantization[^fsq] has a fixed grid in place of codebooks: a projection of $z$ to $d$ bounded coordinates, each rounded to one of $L$ levels, which costs $d \log_2 L$ bits. Fig. 3 shows how differently the codecs below divide their rate.
+Each stage costs $\log_2 K$ bits, so the bitrate is $f N_q \log_2 K$. Dropping the last stages lowers the bitrate without retraining, if the codec was trained with a random number of stages. Finite scalar quantization[^fsq] has a fixed grid in place of codebooks: a projection of $z$ to $d$ bounded coordinates, each rounded to one of $L$ levels, which costs $d \log_2 L$ bits. Fig. 6 shows how differently the codecs below divide their rate.
 
 <Plot
-  caption="Fig. 3 — Frames per second against bits per frame, both on log scales. Along each grey line the bitrate is constant: 0.5, 1, 2, 4 and 8 kbps from bottom to top. Ours is drawn at 6 kbps. Phonon is absent, since its vectors are not quantized."
+  caption="Fig. 6 — Frames per second against bits per frame, both on log scales. Along each grey line the bitrate is constant: 0.5, 1, 2, 4 and 8 kbps from bottom to top. Ours is drawn at 6 kbps. Phonon is absent, since its vectors are not quantized."
   spec={{
     x: rateX, y: rateY, aspect: 1.9, aspectPhone: 0.95,
     series: rateLines, points: ratePoints, labels: rateLabels,
@@ -155,7 +169,9 @@ Each stage costs $\log_2 K$ bits, so the bitrate is $f N_q \log_2 K$. Dropping t
 - A discriminator on the spectrogram pushes the output toward real recordings.
 </Gist>
 
-EnCodec[^encodec] is the most common baseline of this family. At 24 kHz its causal convolutional encoder, with a two-layer LSTM, produces 75 vectors per second, and 2 to 32 codebooks of 1024 entries give 1.5 to 24 kbps. The training loss adds five terms: waveform error, multi-scale mel-spectrogram error, an adversarial loss from discriminators on complex spectrograms, feature matching and a commitment term for the quantizer. It streams with 13 ms of initial delay.
+EnCodec[^encodec] is the most common baseline of this family. At 24 kHz its causal convolutional encoder, with a two-layer LSTM, produces 75 vectors per second, and 2 to 32 codebooks of 1024 entries give 1.5 to 24 kbps. The training loss adds five terms: waveform error, multi-scale mel-spectrogram error, an adversarial loss from discriminators on complex spectrograms, feature matching and a commitment term for the quantizer. It streams with 13 ms of initial delay. Fig. 7 shows the two funnels.
+
+<Arch codec="encodec" caption="Fig. 7 — EnCodec. Four strided blocks shorten the signal 320 times, and the decoder mirrors them." />
 
 On clean speech its authors report MUSHRA scores of 67 at 3 kbps and 83 at 6 kbps, where Opus has 30 at 6 kbps and 77 at 12 kbps. EnCodec at 6 kbps is above Opus at 12 kbps on this test. The price is a network at both ends of the call.
 
@@ -166,9 +182,17 @@ On clean speech its authors report MUSHRA scores of 67 at 3 kbps and 83 at 6 kbp
 - One codebook is trained to carry the content of speech, the rest carry the sound.
 </Gist>
 
-Many recent codecs are built for text-to-speech, where the bits are written by a language model and transmission is a side use. Mimi[^mimi], the codec of Moshi, adds transformers around the quantizer and lowers the frame rate to 12.5 per second. Eight codebooks of 2048 entries give 1.1 kbps. The first codebook is trained to match the features of WavLM, a self-supervised speech model, so that it follows what is said. Mimi drops the reconstruction losses and keeps the adversarial and feature-matching ones. Its authors report worse objective scores and better perceived quality.
+Many recent codecs are built for text-to-speech, where the bits are written by a language model and transmission is a side use. Mimi[^mimi], the codec of Moshi, adds transformers around the quantizer and lowers the frame rate to 12.5 per second. Eight codebooks of 2048 entries give 1.1 kbps (Fig. 8). The first codebook is trained to match the features of WavLM, a self-supervised speech model, so that it follows what is said. Mimi drops the reconstruction losses and keeps the adversarial and feature-matching ones. Its authors report worse objective scores and better perceived quality.
 
-Qwen3-TTS[^qwen] has two codecs. The 12 Hz tokenizer follows Mimi, with one semantic and fifteen acoustic codebooks: 16 × 11 bits at 12.5 frames per second, or 2.2 kbps. Its decoder is a causal transformer followed by causal convolutions. On LibriSpeech its authors measure a wideband PESQ of 3.21, against 2.88 for Mimi with the same number of codebooks. The 25 Hz tokenizer sends a single index out of 32768 per frame, 0.38 kbps. So few bits hold the content, and the decoder takes the voice from a reference recording. It is a generative model: a diffusion transformer produces a mel-spectrogram from noise, and a BigVGAN vocoder turns it into sound.
+<Arch codec="mimi" caption="Fig. 8 — Mimi. The funnel goes down to 12.5 steps per second, and attention works at its narrow end, where 10 s are only 250 steps." />
+
+Qwen3-TTS[^qwen] has two codecs. The 12 Hz tokenizer follows Mimi, with one semantic and fifteen acoustic codebooks: 16 × 11 bits at 12.5 frames per second, or 2.2 kbps. Its decoder is a causal transformer followed by causal convolutions. On LibriSpeech its authors measure a wideband PESQ of 3.21, against 2.88 for Mimi with the same number of codebooks.
+
+<Arch codec="qwen12" caption="Fig. 9 — The 12 Hz tokenizer of Qwen3-TTS. The encoder is the one of Mimi with more codebooks; the decoder is new and wider." />
+
+The 25 Hz tokenizer (Fig. 10) sends a single index out of 32768 per frame, 0.38 kbps. So few bits hold the content, and the decoder takes the voice from a reference recording. It is a generative model: a diffusion transformer produces a mel-spectrogram from noise, and a BigVGAN vocoder turns it into sound.
+
+<Arch codec="qwen25" caption="Fig. 10 — The 25 Hz tokenizer of Qwen3-TTS. One index per frame leaves most of the sound to the diffusion model." />
 
 ### NeuCodec: one index per frame
 
@@ -177,7 +201,9 @@ Qwen3-TTS[^qwen] has two codecs. The 12 Hz tokenizer follows Mimi, with one sema
 - A flipped bit changes one coordinate of eight, so bit errors do less damage.
 </Gist>
 
-NeuCodec[^neucodec] sends 0.8 kbps. It has two encoders, one convolutional for the sound and one pretrained speech model (Wav2Vec2-BERT) for the content, and merges them before a finite scalar quantizer with $4^8 = 65536$ values. The decoder is a transformer whose last layer predicts a magnitude and a phase spectrum, and an inverse STFT returns the waveform. It reads 16 kHz and writes 24 kHz. The encoder is large, 635 million parameters, or 42 million in a distilled version.
+NeuCodec[^neucodec] sends 0.8 kbps (Fig. 11). It has two encoders, one convolutional for the sound and one pretrained speech model (Wav2Vec2-BERT) for the content, and merges them before a finite scalar quantizer with $4^8 = 65536$ values. The decoder is a transformer whose last layer predicts a magnitude and a phase spectrum, and an inverse STFT returns the waveform. It reads 16 kHz and writes 24 kHz. The encoder is large, 635 million parameters, or 42 million in a distilled version.
+
+<Arch codec="neucodec" caption="Fig. 11 — NeuCodec. Two encoders read the same speech and meet at the quantizer. The decoder stays at 50 steps per second until the inverse STFT." />
 
 The paper flips random bits of the indices. Codecs with residual quantizers degrade sharply once more than 1 % of the bits are wrong, while NeuCodec keeps a high intelligibility score (STOI) up to 10 %. Two bits of the index are one coordinate, so a flipped bit moves one of eight coordinates by a bounded step. In a learned codebook it selects an unrelated vector.
 
@@ -188,9 +214,11 @@ The paper flips random bits of the indices. Codecs with residual quantizers degr
 - The codec then has no bitrate, only a frame rate and a dimension.
 </Gist>
 
-Phonon[^phonon] is a family of small text-to-speech models by Gradium that runs in a browser. Its audio decoder comes from the Mimi line through Pocket TTS[^calm], where the residual quantizer is replaced by a Gaussian bottleneck, as in a variational auto-encoder. A frame of 80 ms is a vector of 32 real numbers. In the paper behind Pocket TTS such a codec reaches PESQ 2.42, against 2.13 for Mimi at 1.1 kbps. The rates are not equal, because real numbers have no fixed size in bits, and Phonon's own smaller decoder was not measured there.
+Phonon[^phonon] is a family of small text-to-speech models by Gradium that runs in a browser. Its audio decoder comes from the Mimi line through Pocket TTS[^calm], where the residual quantizer is replaced by a Gaussian bottleneck, as in a variational auto-encoder. A frame of 80 ms is a vector of 32 real numbers (Fig. 12). In the paper behind Pocket TTS such a codec reaches PESQ 2.42, against 2.13 for Mimi at 1.1 kbps. The rates are not equal, because real numbers have no fixed size in bits, and Phonon's own smaller decoder was not measured there.
 
 That decoder had 10.3 million parameters in the first release and has 2.7 million in the newest models[^phononsmall]. Only the decoder is released, so Phonon cannot compress a recording.
+
+<Arch codec="phonon" caption="Fig. 12 — Phonon. In training the vectors come from an encoder, in use from the text-to-speech model. Drawn is the decoder of the first release." />
 
 ## Where the missing detail comes from
 
@@ -201,7 +229,7 @@ That decoder had 10.3 million parameters in the first release and has 2.7 millio
 <GistSketch kind="vocoder" slot="visual" />
 </Gist>
 
-The hiss of an /s/ is noise. The bits can give its spectrum and loudness, but not its samples. Proposition 1 says what a decoder does with such a sound if it is trained to minimise the squared error, and what it costs to do better. Fig. 4 shows the effect on a synthetic hiss.
+The hiss of an /s/ is noise. The bits can give its spectrum and loudness, but not its samples. Proposition 1 says what a decoder does with such a sound if it is trained to minimise the squared error, and what it costs to do better. Fig. 13 shows the effect on a synthetic hiss.
 
 <Where items={{ 'x': 'a frame of speech, a random vector with finite energy', 'c': 'the bits received for it', 'D(c)': 'decoder output', "x'": 'a second signal drawn from the same conditional distribution' }} />
 
@@ -227,7 +255,7 @@ $$
 - Scores that compare waveforms therefore punish the decoder that sounds natural. This is an instance of the perception–distortion tradeoff[^blau].
 </InShort>
 
-<Figure caption="Fig. 4 — First: three noise signals with the same spectrum; any of them is a correct /s/. Second: the average of 64 such signals on the same scale, which is what regression returns as the number grows.">
+<Figure caption="Fig. 13 — First: three noise signals with the same spectrum; any of them is a correct /s/. Second: the average of 64 such signals on the same scale, which is what regression returns as the number grows.">
   <Panels>
     <Panel label="Signals that fit the bits">
       <Plot bare height={140} spec={{ x: [0, 1], y: [-3.6, 3.6], series: [...others.map((y) => ({ x: t, y, soft: true })), { x: t, y: one }] }} />
@@ -321,9 +349,9 @@ $$
 
 LPCNet uses the same filter, but it starts from no excitation at all. Here the pulses already place the energy in time, and a correction of zero returns the output of the fixed decoder. Training starts from there. The filter has 16 coefficients, computed in every frame from the decoded envelope, and costs no extra bits.
 
-Fig. 5 shows the network. It is a U-Net over three time scales. Steps of 1 ms see the signals themselves, steps of 5 ms see a few pitch periods, and steps of 20 ms see words: their attention reaches 5 s back, and they hold most of the 9.9 million parameters. Since these large layers run only 50 times per second, the whole network needs about 1.2 billion multiplications per second. Attention looks only at the past and uses distances instead of absolute positions, so the decoder runs with a fixed memory.
+Fig. 14 shows the network. It is a U-Net over three time scales. Steps of 1 ms see the signals themselves, steps of 5 ms see a few pitch periods, and steps of 20 ms see words: their attention reaches 5 s back, and they hold most of the 9.9 million parameters. Since these large layers run only 50 times per second, the whole network needs about 1.2 billion multiplications per second. Attention looks only at the past and uses distances instead of absolute positions, so the decoder runs with a fixed memory.
 
-<UNet caption="Fig. 5 — Our decoder. On the left the time step grows from 1 to 20 ms, on the right it shrinks again. The last layer gives 16 values per 1 ms, the correction of the excitation at 16 kHz." />
+<Arch codec="ours" caption="Fig. 14 — Our codec at 16 kHz. The decoder holds a second funnel: from 1 ms steps down to 20 ms and back. Dotted lines are skip connections, which add the left side of the funnel to the right one." />
 
 The decoder writes a full frame at once. The delay is 40 ms, one frame and its MDCT overlap, and 60 ms at 2 kbps, where two frames share an envelope. With 8-bit weights a 20 ms frame takes about 0.95 ms on one core of an M2 Max at 16 kHz, 21 times faster than real time. The scores below are from the unquantized model.
 
@@ -350,10 +378,10 @@ The training data is LibriTTS-R[^librittsr], about 550 hours of English, and in 
 <GistSketch kind="neural" slot="visual" />
 </Gist>
 
-Fig. 6 compares the codecs on six English sentences by six speakers that were in no training set of ours. At 6 kbps our wideband PESQ is 3.37, against 2.88 for EnCodec. Near 2 kbps we are behind: Mimi reaches 3.18 and Qwen 3.35 at 2.2 kbps, and we have 2.46 at 2.0 kbps. These two send one frame per 80 ms, four times as long as ours, and learn their bits together with the decoder. Their released models have 96 and 171 million parameters at both ends together. Opus at 12 kbps is above all of them with 3.95.
+Fig. 15 compares the codecs on six English sentences by six speakers that were in no training set of ours. At 6 kbps our wideband PESQ is 3.37, against 2.88 for EnCodec. Near 2 kbps we are behind: Mimi reaches 3.18 and Qwen 3.35 at 2.2 kbps, and we have 2.46 at 2.0 kbps. These two send one frame per 80 ms, four times as long as ours, and learn their bits together with the decoder. Their released models have 96 and 171 million parameters at both ends together. Opus at 12 kbps is above all of them with 3.95.
 
 <Plot
-  caption="Fig. 6 — Wideband PESQ against bitrate (log scale), mean over six sentences at 24 kHz. The open codecs were run through their real indices; our rate is counted from the bits of each parameter."
+  caption="Fig. 15 — Wideband PESQ against bitrate (log scale), mean over six sentences at 24 kHz. The open codecs were run through their real indices; our rate is counted from the bits of each parameter."
   spec={{
     x: [Math.log2(0.95), Math.log2(14)], y: [1.3, 4.3], aspect: 1.9, aspectPhone: 0.95,
     series: pesqLines, points: pesqPoints, labels: pesqLabels,
