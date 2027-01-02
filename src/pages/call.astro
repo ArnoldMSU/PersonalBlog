@@ -8,9 +8,13 @@ import Base from '../layouts/Base.astro';
 import { site } from '../site.config';
 import BackToPost from '../components/BackToPost.astro';
 import { demoLd } from '../lib/seo';
+import { existsSync } from 'node:fs';
 
 const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`;
 const description = 'Talk to up to six people in the browser through low-bitrate speech codecs compiled to WebAssembly, peer to peer, and switch codecs mid-call to hear the difference.';
+// The neural codec appears for the sample rates whose model file is in call/web/.
+const neural = [16000, 24000].filter((rate) => existsSync(`code/speech-compression/call/web/neural-${rate / 1000}k.bin.gz`));
+const neuralText = 'The same pulses, decoded by a network with 10 million parameters. Everyone in the call downloads it once (6 MB).';
 const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/', post: '/writing/speech-compression/', code });
 ---
 <Base
@@ -57,6 +61,11 @@ const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/'
       </div>
       <p class="sub"><span id="send-codec"></span> · <span id="send-ratio" class="dim"></span></p>
       <div class="meter"><span id="mic-meter"></span></div>
+      <div id="neural" class="group" data-neural={neural.join(' ')} hidden>
+        <h3 class="eyebrow">Neural</h3>
+        <div id="codecs-neural" class="codecs"></div>
+        <p id="neural-note" class="sub dim" aria-live="polite" data-text={neuralText}>{neuralText}</p>
+      </div>
       <h3 class="eyebrow">Ours</h3>
       <div id="codecs-ours" class="codecs"></div>
       <h3 class="eyebrow">Reference</h3>
@@ -95,6 +104,11 @@ const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/'
         the packets travel over a WebRTC data channel that drops late packets instead of resending them, like
         a voice call.
       </p>
+      {neural.length > 0 && <p>
+        The neural codec sends the same kind of packet as MDCT-LPC pulses, at 2 to 8 kbps. Its decoder corrects the
+        excitation with a UNet that looks back over the last 5 seconds, then runs the synthesis filter. The network runs
+        in WebAssembly, or on your GPU through WebGPU where that is quicker; Diagnostics shows which.
+      </p>}
       <p><a class="pill sm" href={code}>Code on GitHub ↗</a></p>
     </section>
     <audio id="speaker" autoplay playsinline></audio>
@@ -144,6 +158,9 @@ const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/'
   .sub { margin: 0; font-size: 14px; }
   .meter { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
   .meter span { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .1s linear; }
+  .group { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .group[hidden] { display: none; }
+  .codecs :global(.codec[data-loading='true']) { border-style: dashed; border-color: var(--ink); }
   .codecs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
   .codecs :global(.codec) { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 10px 14px; text-align: left; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; transition: background .2s, color .2s; }
   .codecs :global(.codec .mono) { font-size: 12px; color: var(--ink-2); white-space: nowrap; }

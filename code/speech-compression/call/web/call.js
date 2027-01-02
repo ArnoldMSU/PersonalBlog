@@ -14,6 +14,10 @@
 // rate: the codec's sample rate. Fullband (24 kHz) carries 8-12 kHz too: s, f, th.
 // short: the name on the picker's buttons (the full name shows above them)
 const CODECS = [
+  // the neural codec: shown when the site has its model files (call.astro)
+  ...[8, 6, 3, 2].map((k) => ({
+    id: `neuralfb-${k}`, kind: 'neuralfb', bps: k * 1000, rate: 24000, name: 'Neural codec', short: 'Neural', group: 'neural',
+  })),
   { id: 'pulsesfb-16', kind: 'pulsesfb', bps: 16000, rate: 24000, name: 'MDCT-LPC pulses', short: 'Pulses', group: 'ours' },
   { id: 'pulsesfb-12', kind: 'pulsesfb', bps: 12000, rate: 24000, name: 'MDCT-LPC pulses', short: 'Pulses', group: 'ours' },
   { id: 'pulses2-8', kind: 'pulses2', bps: 8000, rate: 16000, name: 'MDCT-LPC pulses', short: 'Pulses', group: 'ours' },
@@ -24,19 +28,21 @@ const CODECS = [
 ];
 const KIND_NAMES = {
   1: 'μ-law PCM', 2: 'WAX', 3: 'MDCT-LPC pulses v1', 4: 'Opus', 5: 'MDCT-LPC bins', 6: 'MDCT-LPC pulses',
-  7: 'MDCT-LPC pulses 24 kHz',
+  7: 'MDCT-LPC pulses 24 kHz', 8: 'Neural 16 kHz', 9: 'Neural 24 kHz',
 };
+// default codec: MDCT-LPC pulses (version 2) at 24 kHz and 16 kbps, the best without a download
+const DEFAULT = CODECS.find((c) => c.id === 'pulsesfb-16');
 const pcmKbps = (rate) => (rate * 16) / 1000; // 16-bit PCM: 256 kbps at 16 kHz, 384 at 24
 const BASE = '/call/';
 const SELF = 'self'; // "hear yourself": your own packets, decoded like another person's
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  // default codec: MDCT-LPC pulses (version 2) at 24 kHz and 16 kbps, the best of ours
-  room: '', name: '', me: '', codec: CODECS[0], ws: null, worker: null, ctx: null,
+  room: '', name: '', me: '', codec: DEFAULT, wanted: DEFAULT, // wanted: picked, maybe still loading ws: null, worker: null, ctx: null,
   started: false, muted: false, loopback: false, clean: 'ours', speaker: null, source: null,
   people: new Map(), // id -> { id, name, pc, dc, info, diag, rtt, route, connected, pending }
   ice: null, micId: '', checks: { silentSince: 0, unheardSince: 0 }, warning: '',
+  neural: null, // the neural worker: { worker, rates: rate -> { ready, done, part, used, ms } }
   mine: { streams: {} }, // this side's diagnostics, sent to everyone
 };
 
@@ -245,7 +251,83 @@ function onWorker({ data: m }) {
     showLevels(m);
   } else if (m.type === 'stats') {
     showStats(m);
+  } else if (m.type === 'need-neural') {
+    loadNeural(m.rate); // someone sends it already
   }
+}
+
+// --------------------------------------------------------------------------------------
+// The neural codec: a 6 MB download that everybody in the call needs before its packets
+// mean anything. Picking it loads it here, asks the others to load it too ('prepare' over
+// the info channel, answered by 'prepared'), and switches only when all of them have it;
+// until then the previous codec goes on.
+// --------------------------------------------------------------------------------------
+const NEURAL_RATES = (document.querySelector('[data-neural]')?.dataset.neural ?? '').split(' ').filter(Boolean).map(Number);
+
+/** Loads the model of a sample rate once; resolves to whether it can be used. */
+function loadNeural(rate) {
+  if (!NEURAL_RATES.includes(rate) || !state.worker) return Promise.resolve(false);
+  if (!state.neural) {
+    const channel = new MessageChannel(), worker = new Worker(`${BASE}neural-worker.js`);
+    const engine = new URL(location.href).searchParams.get('neural') ?? 'auto'; // cpu, gpu: by hand
+    worker.postMessage({ type: 'init', port: channel.port1, engine }, [channel.port1]);
+    state.worker.postMessage({ type: 'neural-port', port: channel.port2 }, [channel.port2]);
+    const n = (state.neural = { worker, rates: {} });
+    worker.onmessage = ({ data: m }) => {
+      const r = n.rates[m.rate];
+      if (m.type === 'progress') r.part = m.part;
+      if (m.type === 'ready') {
+        r.used = m.used, r.ms = m.ms;
+        state.worker?.postMessage({ type: 'neural-ready', rate: m.rate });
+      }
+      if (m.type === 'failed') console.warn('neural codec:', m.error), delete n.rates[m.rate];
+      if (m.type !== 'progress') r.done(m.type === 'ready');
+      showPick();
+    };
+    worker.onerror = (e) => { // no SIMD, blocked, out of memory
+      console.warn('neural codec:', e.message);
+      for (const r of Object.values(n.rates)) r.done(false);
+    };
+  }
+  const rates = state.neural.rates;
+  if (!rates[rate]) {
+    const r = (rates[rate] = { part: 0 });
+    r.ready = new Promise((resolve) => (r.done = resolve));
+    state.neural.worker.postMessage({ type: 'load', rate });
+  }
+  return rates[rate].ready;
+}
+
+const tell = (p, m) => p.info?.readyState === 'open' && p.info.send(JSON.stringify(m));
+const isNeural = (c) => c.group === 'neural';
+const without = (rate) => [...state.people.values()].filter((p) => p.connected && p.neural?.[rate] !== true);
+
+/** What the others say about the neural codec. */
+async function onNeuralInfo(p, m) {
+  const { rate } = m;
+  if (!NEURAL_RATES.includes(rate)) return tell(p, { type: 'prepared', rate: Number(rate), ok: false });
+  if (m.type === 'prepare') tell(p, { type: 'prepared', rate, ok: await loadNeural(rate) });
+  if (m.type === 'prepared') (p.neural ??= {})[rate] = m.ok === true, showPick();
+}
+
+/** Someone's info channel opened: they need the model before they can hear a neural codec. */
+function greet(p) {
+  const c = state.wanted;
+  if (!state.started || !isNeural(c)) return;
+  if (state.codec === c) setCodec(DEFAULT); // until they have it, so nobody misses a word
+  pickCodec(c);
+}
+
+/** The line under the neural buttons: what the pick is waiting for. */
+function showPick() {
+  const c = state.wanted, el = $('neural-note');
+  if (c === state.codec || !isNeural(c) || !state.started) return void (el.textContent = el.dataset.text);
+  const mine = state.neural?.rates[c.rate];
+  const names = (list) => list.map((p) => p.name).join(', ');
+  const refused = without(c.rate).filter((p) => p.neural?.[c.rate] === false), waiting = without(c.rate);
+  if (mine && !mine.used) el.textContent = `Loading the neural codec: ${Math.round(100 * mine.part)}%. ${state.codec.name} goes on until then.`;
+  else if (refused.length) el.textContent = `Not switched: the neural codec does not run for ${names(refused)}.`;
+  else if (waiting.length) el.textContent = `Waiting for ${names(waiting)} to load the neural codec. If it takes long, ask them to reload the page.`;
 }
 
 function setLoopback(on) {
@@ -371,8 +453,11 @@ async function openPeer(id, offerer) {
       dc.onmessage = (e) => {
         const m = JSON.parse(e.data);
         if (m.type === 'diag') p.diag = m.diag;
+        if (m.type === 'prepare' || m.type === 'prepared') onNeuralInfo(p, m);
       };
       p.info = dc;
+      if (dc.readyState === 'open') greet(p);
+      else dc.onopen = () => greet(p);
       return;
     }
     dc.binaryType = 'arraybuffer';
@@ -457,7 +542,10 @@ function device() {
 function collect(m) {
   const t = state.mic?.getAudioTracks()[0]?.getSettings?.() ?? {};
   const recv = {};
-  for (const [id, r] of Object.entries(m.recv)) recv[id] = { ...r, ...state.mine.streams?.[id] };
+  for (const [id, r] of Object.entries(m.recv)) {
+    const neural = r.kind >= 8 && state.neural?.rates[r.rate]; // where its network runs
+    recv[id] = { ...r, ...state.mine.streams?.[id], engine: neural ? { cpu: 'WebAssembly', gpu: 'WebGPU' }[neural.used] : undefined };
+  }
   Object.assign(state.mine, {
     id: state.me, device: device(),
     ctxRate: state.ctx?.sampleRate,
@@ -494,7 +582,8 @@ function direction(tx, rx, rs = {}, link = {}) {
     ['Arrival jitter', rs.jitterMs != null && `${fmt.n(rs.jitterMs, 1)} ms`, rs.jitterMs > 20],
     ['Jitter buffer', rs.bufferMs != null && `${fmt.n(rs.bufferMs)} ms`],
     ['Dropouts / dropped', rs.underruns != null && `${rs.underruns} / ${fmt.n(rs.droppedMs)} ms`, rs.underruns > 20],
-    ['Decode time', rs.decodeMs != null && `${fmt.n(rs.decodeMs, 2)} ms`, rs.decodeMs > 10],
+    ['Decode time', rs.decodeMs != null && `${fmt.n(rs.decodeMs, 2)} ms${rs.engine ? ` (${rs.engine})` : ''}`, rs.decodeMs > 10],
+    ['Network skipped', rs.engine && `${rs.skipped} frames`, rs.skipped > 50],
     ['Receiver device', rx.device],
   ];
 }
@@ -548,9 +637,10 @@ function selfCheck(m) {
 // Controls and readouts
 // --------------------------------------------------------------------------------------
 function buildPicker() {
-  for (const group of ['ours', 'ref']) {
+  $('neural').hidden = !NEURAL_RATES.length;
+  for (const group of ['neural', 'ours', 'ref']) {
     const row = $(`codecs-${group}`);
-    for (const c of CODECS.filter((x) => x.group === group)) {
+    for (const c of CODECS.filter((x) => x.group === group && (group !== 'neural' || NEURAL_RATES.includes(x.rate)))) {
       const b = document.createElement('button');
       b.className = 'codec';
       b.type = 'button';
@@ -566,15 +656,39 @@ function buildPicker() {
 function markPicked() {
   for (const b of document.querySelectorAll('.codec')) {
     b.setAttribute('aria-pressed', String(b.dataset.id === state.codec.id));
+    b.dataset.loading = String(b.dataset.id === state.wanted.id && state.wanted !== state.codec);
   }
   const c = state.codec, pcm = pcmKbps(c.rate);
   $('send-codec').textContent = `${c.name}, ${c.bps / 1000} kbps, ${c.rate / 1000} kHz`;
   $('send-ratio').textContent = `${Math.round(pcm / (c.bps / 1000))}× smaller than ${pcm} kbps PCM`;
 }
 
-function pickCodec(c) {
+async function pickCodec(c) {
+  state.wanted = c;
+  if (isNeural(c) && state.started) {
+    markPicked();
+    const ok = loadNeural(c.rate);
+    showPick();
+    for (const p of without(c.rate)) tell(p, { type: 'prepare', rate: c.rate });
+    if (!(await ok)) {
+      if (state.wanted === c) state.wanted = state.codec;
+      markPicked();
+      $('neural-note').textContent = 'The neural codec could not start in this browser.';
+      return;
+    }
+    while (state.started && state.wanted === c && without(c.rate).length) { // answers arrive in onNeuralInfo
+      showPick();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    if (!state.started || state.wanted !== c) return;
+  }
+  setCodec(c);
+}
+
+function setCodec(c) {
   state.codec = c;
   markPicked();
+  showPick();
   renderPeople();
   state.worker?.postMessage({ type: 'send-codec', kind: c.kind, bps: c.bps });
 }
@@ -601,6 +715,7 @@ async function join() {
   const ctx = new AudioContext({ latencyHint: 'interactive' });
   ctx.resume();
   status('Asking for the microphone…');
+  if (isNeural(state.codec)) state.codec = DEFAULT; // picked before joining: loads below
   try {
     [state.ice] = await Promise.all([iceServers(), startAudio(ctx)]);
   } catch (err) {
@@ -614,6 +729,7 @@ async function join() {
   document.body.dataset.started = 'yes';
   renderPeople();
   connectSignaling();
+  if (isNeural(state.wanted)) pickCodec(state.wanted);
 }
 
 function leaveRoom() {
@@ -631,6 +747,8 @@ function leave() {
   state.ctx?.close();
   state.worker?.terminate();
   state.worker = null;
+  state.neural?.worker.terminate();
+  state.neural = null;
   state.started = false;
   document.body.dataset.started = 'no';
   $('join').disabled = false;

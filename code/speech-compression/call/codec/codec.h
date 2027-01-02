@@ -21,6 +21,7 @@ typedef enum {
     CODEC_OPUS = 4,   /* libopus, the reference (built with -DWITH_OPUS) */
     CODEC_BINS = 5,   /* MDCT-domain LPC with the flat spectrum sent bin by bin, ear-shaped */
     CODEC_PULSES_V2 = 6, /* pulses, version 2: companded, folded positions, Bark weight */
+    CODEC_NEURAL = 8,    /* the same pulses at 2-8 kbps, decoded by a neural network (neural.h) */
 } CodecKind;
 
 typedef struct Codec Codec;
@@ -44,5 +45,6 @@ Codec *wax_create(int rate, int bps);
 Codec *pulses_create(int rate, int bps, int v2);
 Codec *opus_create(int rate, int bps);
 Codec *bins_create(int rate, int bps);
+Codec *neural_create(int rate, int bps);
 
 #endif
