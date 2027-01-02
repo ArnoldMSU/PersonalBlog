@@ -42,10 +42,11 @@ import { rateLines, ratePoints, rateLabels, rateX, rateY, t, one, others, mean, 
     'The codecs and Proposition 1 are known results, cited where they appear',
   ]}
   materials={[
-    { kind: 'demo', label: 'Call demo', href: '/call/', note: 'Talk live through the codecs of Part 1' },
+    { kind: 'demo', label: 'Call demo', href: '/call/', note: 'Talk live through our neural codec at 2 to 8 kbps, or the Part 1 codecs' },
     { kind: 'demo', label: 'Codec demo', href: '/codec/', note: 'Compress your own recording with the Part 1 codec' },
+    { kind: 'code', label: 'Our neural codec', href: 'code/speech-compression/call/', note: 'Encoder and neural decoder in C and WebGPU, with the 24 kHz weights' },
     { kind: 'code', label: 'Codec comparison', href: 'code/neural-speech-codecs/', note: 'Run EnCodec, Mimi and Qwen on your clips and score them' },
-    { kind: 'code', label: 'Part 1 codecs', href: 'code/speech-compression/', note: 'The envelope and pulse coder behind our codec, in PyTorch and C' },
+    { kind: 'code', label: 'Part 1 codecs', href: 'code/speech-compression/', note: 'The envelope and pulse coder, in PyTorch and C' },
   ]}
 />
 
@@ -356,7 +357,7 @@ Fig. 14 shows the network. It is a U-Net over three time scales. Steps of 1 ms s
 
 <Arch codec="ours" caption="Fig. 14 — Our codec at 16 kHz. The decoder holds a second funnel: from 1 ms steps down to 20 ms and back. Dotted lines are skip connections, which add the left side of the funnel to the right one. Envelope, gain and bitrate enter at the 5 ms and 20 ms steps." />
 
-The decoder writes a full frame at once. The delay is 40 ms, one frame and its MDCT overlap, and 60 ms at 2 kbps, where two frames share an envelope. With 8-bit weights a 20 ms frame takes 0.9 to 0.95 ms on one core of an M2 Max at 16 kHz, about 21 times faster than real time. We timed a network of the same shape before training; the scores below are from the trained model without quantization.
+The decoder writes a full frame at once. The delay is 40 ms, one frame and its MDCT overlap, and 60 ms at 2 kbps, where two frames share an envelope. In the [call demo](/call/) the weights of the 24 kHz model are rounded to 4 bits, a download of 6.3 MB, and the network takes 0.8 ms per 20 ms frame in Chrome on an M2 Max, 25 times faster than real time. On four clips the rounding lowers the mean PESQ by at most 0.09 at any bitrate. The scores below are from the model before rounding.
 
 ### Training, and a noise input that was ignored
 
@@ -384,7 +385,7 @@ The training data is LibriTTS-R[^librittsr], about 550 hours of English, and in 
 Fig. 15 compares the codecs on six English sentences by six speakers that were in no training set of ours. At 6 kbps our wideband PESQ is 3.37, against 2.88 for EnCodec. Below 3 kbps we are behind: Mimi reaches 3.18 and Qwen 3.35 at 2.2 kbps, where we have 2.46 at 2.0 kbps and 2.69 at 2.8 kbps. Even at 1.1 kbps Mimi, with 2.53, is level with our 2 kbps mode. Mimi and Qwen send one frame per 80 ms, four times as long as ours, and learn their bits together with the decoder. Their released models have 96 and 171 million parameters at both ends together. Opus at 12.4 kbps, run at 16 kHz, is above all of them with 3.95.
 
 <Plot
-  caption="Fig. 15 — Wideband PESQ against bitrate (log scale), mean over six sentences. The open codecs were run through their real indices. Our rate is the sum of the bits of each parameter; we have not written a packed bitstream yet."
+  caption="Fig. 15 — Wideband PESQ against bitrate (log scale), mean over six sentences. The open codecs were run through their real indices. Our rate is the sum of the bits of each parameter; the packets of the call demo are whole bytes and take 2.0, 2.8, 6.0 and 8.0 kbps."
   spec={{
     x: [Math.log2(0.95), Math.log2(14)], y: [1.3, 4.3], aspect: 1.9, aspectPhone: 0.95,
     series: pesqLines, points: pesqPoints, labels: pesqLabels,
