@@ -35,6 +35,7 @@
 #include "envelope.h"
 #include "fft.h"
 #include "lpc.h"
+#include "pulses.h"
 #include "tables.h"
 
 #define ORDER ENV_MAX_ORDER
@@ -58,6 +59,9 @@ typedef struct {
     FFT *fft_n;                    /* N points, for the norms of B's columns */
     double gain[1 << GAIN_BITS], log_gain[1 << GAIN_BITS];
     Envelope env;
+    int pair;                      /* two frames per packet share one envelope (2 kbps) */
+    int enc_started, dec_started;  /* pairs: whether enc_lsf / dec_lsf hold a pair yet */
+    double enc_lsf[ORDER], dec_lsf[ORDER]; /* pairs: the previous pair's decoded LSFs */
     Binomials binom;
     /* streams */
     double *prev_in, *overlap, *last_X;
@@ -286,17 +290,21 @@ static void pursuit(Pulses *s, Frame *f, double *amp) {
     }
 }
 
-static void encode_frame(Pulses *s, Frame *f) {
-    int N = s->N;
-    double k[ORDER], a[ORDER], amp[MAX_PULSES + 1];
-
-    /* MDCT and LPC of the windowed 2N samples */
-    for (int n = 0; n < 2 * N; n++) s->y[n] = s->raw[n] * s->win[n];
+/* LPC of the windowed 2N samples at raw -> LSF indices. */
+static void encode_envelope(Pulses *s, const double *raw, int *lsf) {
+    double k[ORDER];
+    for (int n = 0; n < 2 * s->N; n++) s->y[n] = raw[n] * s->win[n];
     envelope_analyze(&s->env, s->y, k);
-    mdct_forward(s->dct, s->y, s->X);
+    envelope_encode(&s->env, k, lsf);
+}
 
-    envelope_encode(&s->env, k, f->lsf);
-    envelope_decode(&s->env, f->lsf, a); /* the encoder works with the decoder's envelope */
+/* Gain and pulses of the 2N samples at raw, given the decoder's predictor a. */
+static void encode_frame(Pulses *s, const double *raw, const double *a, Frame *f) {
+    int N = s->N;
+    double amp[MAX_PULSES + 1];
+
+    for (int n = 0; n < 2 * N; n++) s->y[n] = raw[n] * s->win[n];
+    mdct_forward(s->dct, s->y, s->X);
     envelope_curve(&s->env, a, s->E);
     if (s->v2) { /* compand the flat spectrum U = X / E */
         for (int i = 0; i < N; i++) s->X[i] /= s->E[i];
@@ -340,13 +348,19 @@ static void encode_frame(Pulses *s, Frame *f) {
 /* -------------------------------------------------------------------------------------
  * Wire format
  * ------------------------------------------------------------------------------------- */
-static int pack(const Pulses *s, Frame *f, uint8_t *out) {
-    BitWriter w = {out, 0};
-    for (int i = 0; i < s->env.parts; i++) bits_put(&w, f->lsf[i], ENV_PART_BITS);
-    bits_put(&w, f->gain, GAIN_BITS);
-    bits_put(&w, f->T - s->t_min, s->t_bits);
-    bits_put(&w, f->phase, s->phase_bits);
-    bits_put(&w, f->train_amp, AMP_BITS);
+static void put_lsf(const Pulses *s, const Frame *f, BitWriter *w) {
+    for (int i = 0; i < s->env.parts; i++) bits_put(w, f->lsf[i], ENV_PART_BITS);
+}
+
+static void get_lsf(const Pulses *s, BitReader *r, Frame *f) {
+    for (int i = 0; i < s->env.parts; i++) f->lsf[i] = (int)bits_get(r, ENV_PART_BITS);
+}
+
+/* The train and the pulses (what follows the envelope and the gain). */
+static void put_pulses(const Pulses *s, const Frame *f, BitWriter *w) {
+    bits_put(w, f->T - s->t_min, s->t_bits);
+    bits_put(w, f->phase, s->phase_bits);
+    bits_put(w, f->train_amp, AMP_BITS);
 
     int order[MAX_PULSES], pos[MAX_PULSES];
     for (int i = 0; i < s->K; i++) order[i] = i;
@@ -356,21 +370,66 @@ static int pack(const Pulses *s, Frame *f, uint8_t *out) {
             order[j] = order[j - 1], order[j - 1] = t;
         }
     for (int i = 0; i < s->K; i++) pos[i] = f->pos[order[i]];
-    combinadic_put(&w, &s->binom, pos, s->K);
-    for (int i = 0; i < s->K; i++) bits_put(&w, f->amp[order[i]], AMP_BITS);
+    combinadic_put(w, &s->binom, pos, s->K);
+    for (int i = 0; i < s->K; i++) bits_put(w, f->amp[order[i]], AMP_BITS);
+}
+
+static void get_pulses(const Pulses *s, BitReader *r, Frame *f) {
+    f->T = s->t_min + (int)bits_get(r, s->t_bits);
+    f->phase = (int)bits_get(r, s->phase_bits);
+    if (f->phase >= f->T) f->phase = f->T - 1;
+    f->train_amp = (int)bits_get(r, AMP_BITS);
+    combinadic_get(r, &s->binom, f->pos, s->K);
+    for (int i = 0; i < s->K; i++) f->amp[i] = (int)bits_get(r, AMP_BITS);
+}
+
+static int pack(const Pulses *s, const Frame *f, uint8_t *out) {
+    BitWriter w = {out, 0};
+    put_lsf(s, f, &w);
+    bits_put(&w, f->gain, GAIN_BITS);
+    put_pulses(s, f, &w);
     return bits_bytes(&w);
 }
 
 static void unpack(const Pulses *s, const uint8_t *in, int size, Frame *f) {
     BitReader r = {in, 0, size * 8};
-    for (int i = 0; i < s->env.parts; i++) f->lsf[i] = (int)bits_get(&r, ENV_PART_BITS);
+    get_lsf(s, &r, f);
     f->gain = (int)bits_get(&r, GAIN_BITS);
-    f->T = s->t_min + (int)bits_get(&r, s->t_bits);
-    f->phase = (int)bits_get(&r, s->phase_bits);
-    if (f->phase >= f->T) f->phase = f->T - 1;
-    f->train_amp = (int)bits_get(&r, AMP_BITS);
-    combinadic_get(&r, &s->binom, f->pos, s->K);
-    for (int i = 0; i < s->K; i++) f->amp[i] = (int)bits_get(&r, AMP_BITS);
+    get_pulses(s, &r, f);
+}
+
+/* Pairs (2 kbps): LSF of the second frame | gain 6 | change of the second gain 4 | the two
+ * frames' pulses. The first frame gets the LSFs halfway to the previous pair's. */
+#define STEP_BITS 4
+#define STEP_MIN (-9)
+
+static void pair_predictors(const Pulses *s, const int *lsf, double *prev, int *started, double a[2][ORDER]) {
+    double w[ORDER], mid[ORDER];
+    envelope_lsf(&s->env, lsf, w);
+    for (int i = 0; i < s->env.order; i++) {
+        mid[i] = *started ? (prev[i] + w[i]) / 2 : w[i];
+        prev[i] = w[i];
+    }
+    *started = 1;
+    envelope_from_lsf(&s->env, mid, a[0]);
+    envelope_from_lsf(&s->env, w, a[1]);
+}
+
+static int encode_pair(Pulses *s, uint8_t *out) {
+    Frame f[2];
+    double a[2][ORDER];
+    encode_envelope(s, s->raw + s->N, f[1].lsf);
+    pair_predictors(s, f[1].lsf, s->enc_lsf, &s->enc_started, a);
+    for (int i = 0; i < 2; i++) encode_frame(s, s->raw + i * s->N, a[i], &f[i]);
+    int step = f[1].gain - f[0].gain - STEP_MIN;
+    step = step < 0 ? 0 : step > (1 << STEP_BITS) - 1 ? (1 << STEP_BITS) - 1 : step;
+
+    BitWriter w = {out, 0};
+    put_lsf(s, &f[1], &w);
+    bits_put(&w, f[0].gain, GAIN_BITS);
+    bits_put(&w, step, STEP_BITS);
+    for (int i = 0; i < 2; i++) put_pulses(s, &f[i], &w);
+    return bits_bytes(&w);
 }
 
 /* -------------------------------------------------------------------------------------
@@ -378,25 +437,60 @@ static void unpack(const Pulses *s, const uint8_t *in, int size, Frame *f) {
  * ------------------------------------------------------------------------------------- */
 static int pulses_encode(Codec *c, const float *pcm, uint8_t *out) {
     Pulses *s = (Pulses *)c;
-    int N = s->N;
+    int N = s->N, M = c->frame; /* M = 2N for pairs */
     Frame f;
-    for (int n = 0; n < N; n++) s->raw[n] = s->prev_in[n], s->raw[N + n] = pcm[n];
-    for (int n = 0; n < N; n++) s->prev_in[n] = pcm[n];
-    encode_frame(s, &f);
+    double a[ORDER];
+    for (int n = 0; n < N; n++) s->raw[n] = s->prev_in[n], s->prev_in[n] = pcm[M - N + n];
+    for (int n = 0; n < M; n++) s->raw[N + n] = pcm[n];
+    if (s->pair) return encode_pair(s, out);
+    encode_envelope(s, s->raw, f.lsf);
+    envelope_decode(&s->env, f.lsf, a); /* the encoder works with the decoder's envelope */
+    encode_frame(s, s->raw, a, &f);
     return pack(s, &f, out);
 }
 
-/* X of a decoded frame. */
+/* The flat spectrum V = B p of a decoded frame (expanded again in version 2). */
+static void flat_spectrum(Pulses *s, const Frame *f, double *V) {
+    memset(s->p, 0, sizeof(double) * s->P);
+    for (int n = f->phase; n < s->P; n += f->T) s->p[n] += amp_level(f->train_amp);
+    for (int i = 0; i < s->K; i++) s->p[f->pos[i]] += amp_level(f->amp[i]);
+    basis(s, s->p, V);
+    if (s->v2) power_law(V, s->N, 1 / ALPHA); /* expand */
+}
+
+/* X = g E V of a decoded frame. */
 static void synthesize(Pulses *s, const Frame *f, double *X) {
     double a[ORDER];
     envelope_decode(&s->env, f->lsf, a);
     envelope_curve(&s->env, a, s->E);
-    memset(s->p, 0, sizeof(double) * s->P);
-    for (int n = f->phase; n < s->P; n += f->T) s->p[n] += amp_level(f->train_amp);
-    for (int i = 0; i < s->K; i++) s->p[f->pos[i]] += amp_level(f->amp[i]);
-    basis(s, s->p, X);
-    if (s->v2) power_law(X, s->N, 1 / ALPHA); /* expand */
+    flat_spectrum(s, f, X);
     for (int k = 0; k < s->N; k++) X[k] *= s->gain[f->gain] * s->E[k];
+}
+
+int pulses_spectra(Codec *c, const uint8_t *in, int size, PulseSpectrum *out) {
+    Pulses *s = (Pulses *)c;
+    int frames = s->pair ? 2 : 1;
+    Frame f[2];
+    double a[2][ORDER];
+    BitReader r = {in, 0, size * 8};
+    if (size < (c->frame_bits + 7) / 8) return 0;
+    if (s->pair) {
+        get_lsf(s, &r, &f[1]);
+        pair_predictors(s, f[1].lsf, s->dec_lsf, &s->dec_started, a);
+        f[0].gain = (int)bits_get(&r, GAIN_BITS);
+        int top = (1 << GAIN_BITS) - 1, g = f[0].gain + (int)bits_get(&r, STEP_BITS) + STEP_MIN;
+        f[1].gain = g < 0 ? 0 : g > top ? top : g;
+        for (int i = 0; i < 2; i++) get_pulses(s, &r, &f[i]);
+    } else {
+        unpack(s, in, size, &f[0]);
+        envelope_decode(&s->env, f[0].lsf, a[0]);
+    }
+    for (int i = 0; i < frames; i++) {
+        envelope_curve(&s->env, a[i], out[i].E);
+        flat_spectrum(s, &f[i], out[i].V);
+        out[i].log_gain = s->log_gain[f[i].gain];
+    }
+    return frames;
 }
 
 static void pulses_decode(Codec *c, const uint8_t *in, int size, float *pcm) {
@@ -442,8 +536,14 @@ static int pulse_bits(const Pulses *s, int K) {
     return head + combinadic_bits(&s->binom, s->P, K) + K * AMP_BITS;
 }
 
+static Codec *create(int rate, int bps, int v2, const PulseOptions *opt);
+
 /* v2: 0 for the pulse coder of the write-up, 1 for version 2 (see the top). */
-Codec *pulses_create(int rate, int bps, int v2) {
+Codec *pulses_create(int rate, int bps, int v2) { return create(rate, bps, v2, NULL); }
+
+Codec *pulses_create_with(int rate, int bps, const PulseOptions *opt) { return create(rate, bps, 1, opt); }
+
+static Codec *create(int rate, int bps, int v2, const PulseOptions *opt) {
     /* trained tables: 16 kHz, and 24 kHz for version 2 (order-16 envelope) */
     if (rate != 16000 && !(v2 && rate == 24000)) return NULL;
     Pulses *s = calloc(1, sizeof *s);
@@ -452,6 +552,11 @@ Codec *pulses_create(int rate, int bps, int v2) {
     s->t_min = 40, s->t_bits = 8;
     s->phase_bits = ceil_log2(s->t_min + (1 << s->t_bits));
     envelope_init(&s->env, N, rate);
+    if (opt) {
+        s->t_min = opt->t_min, s->pair = opt->pair;
+        s->phase_bits = ceil_log2(s->t_min + (1 << s->t_bits));
+        if (opt->parts) envelope_two_stage(&s->env, opt->parts, opt->sizes, opt->books);
+    }
 
     int n_gain = 1 << GAIN_BITS; /* log-uniform on [1e-5, 100], as torch.linspace */
     double lo = log(1e-5), hi = log(100.0), step = (hi - lo) / (n_gain - 1);
@@ -482,13 +587,13 @@ Codec *pulses_create(int rate, int bps, int v2) {
     int side = s->env.bits + GAIN_BITS;
     int free_bits = (int)((long)bps * N / rate) - side;
     int K = 0;
-    while (K < k_cap && pulse_bits(s, K + 1) <= free_bits) K++;
+    while (!s->pair && K < k_cap && pulse_bits(s, K + 1) <= free_bits) K++;
     s->K = K;
 
     s->prev_in = calloc(N, sizeof(double));
     s->overlap = calloc(N, sizeof(double));
     s->last_X = calloc(N, sizeof(double));
-    s->raw = calloc(2 * N, sizeof(double));
+    s->raw = calloc(3 * N, sizeof(double));
     s->X = calloc(N, sizeof(double));
     s->E = calloc(N, sizeof(double));
     s->w = calloc(N, sizeof(double));
@@ -509,6 +614,10 @@ Codec *pulses_create(int rate, int bps, int v2) {
     c->kind = v2 ? CODEC_PULSES_V2 : CODEC_PULSES, c->rate = rate, c->bps = bps;
     c->frame = N, c->delay = N;
     c->frame_bits = s->env.bits + GAIN_BITS + pulse_bits(s, K);
+    if (s->pair) { /* one packet per two frames */
+        c->frame = 2 * N;
+        c->frame_bits = s->env.bits + GAIN_BITS + STEP_BITS + 2 * pulse_bits(s, 0);
+    }
     c->max_bytes = (c->frame_bits + 7) / 8;
     c->encode = pulses_encode, c->decode = pulses_decode, c->destroy = pulses_destroy;
     return c;

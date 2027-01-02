@@ -20,3 +20,6 @@ code/speech-compression/mdctlpc/python/build/
 code/speech-compression/mdctlpc/python/_csrc/
 code/speech-compression/call/build/
 __pycache__/
+
+# trained weights of the neural codec: not public yet
+code/speech-compression/call/web/neural-*.bin

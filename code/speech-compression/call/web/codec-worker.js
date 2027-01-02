@@ -7,6 +7,9 @@
 //   receive: packets of each other person -> that person's decoder (+ post-filter and
 //            mastering) -> the page's sample rate -> the audio worklet, which mixes them
 //
+// The neural codec runs in a worker of its own (neural-worker.js), reached through a port:
+// this worker hands it frames to encode and packets to decode, and gets the results back.
+//
 // A packet is a 5-byte header (codec, bitrate / 100, sequence number) and the codec's
 // bytes for one frame. Lost packets are concealed by the decoder.
 //
@@ -15,14 +18,19 @@
 // MAX_PACKETS_PER_S per person (the shortest frame is 10 ms: 100 packets a second).
 
 const HEADER = 5;
-// The kind on the wire. pulsesfb is the C coder of pulses2 (kind 6) run at 24 kHz.
-const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5, pulses2: 6, pulsesfb: 7 };
+// The kind on the wire. pulsesfb is the C coder of pulses2 (kind 6) run at 24 kHz; neural
+// and neuralfb are the neural codec at 16 and 24 kHz.
+const KIND = { mulaw: 1, wax: 2, pulses: 3, opus: 4, bins: 5, pulses2: 6, pulsesfb: 7, neural: 8, neuralfb: 9 };
 const C_KIND = (kind) => (kind === KIND.pulsesfb ? KIND.pulses2 : kind);
-const RATE_OF = (kind) => (kind === KIND.pulsesfb ? 24000 : 16000);
+const RATE_OF = (kind) => (kind === KIND.pulsesfb || kind === KIND.neuralfb ? 24000 : 16000);
+const isNeural = (kind) => kind === KIND.neural || kind === KIND.neuralfb;
+// 2 kbps sends two 20 ms frames per packet
+const neuralFrame = (kind, bps) => (RATE_OF(kind) / 50) * (bps === 2000 ? 2 : 1);
 const BITRATES = { // kind -> the bitrates the page offers (call.js CODECS), bits/s
   [KIND.mulaw]: [128000], [KIND.wax]: [48000], [KIND.pulses]: [8000, 12000, 16000],
   [KIND.opus]: [8000, 12000, 16000, 24000], [KIND.bins]: [8000, 12000, 16000],
   [KIND.pulses2]: [8000, 12000, 16000], [KIND.pulsesfb]: [12000, 16000, 24000],
+  [KIND.neural]: [2000, 3000, 6000, 8000], [KIND.neuralfb]: [2000, 3000, 6000, 8000],
 };
 const MAX_PAYLOAD = 1275; // Opus's largest frame; the receive buffer holds 4096 bytes
 const MAX_PACKETS_PER_S = 150;
@@ -30,6 +38,8 @@ const POST_FILTER = 1, POST_MASTER = 2, POST_BINS = 4, POST_PLAIN = 8;
 
 let w = null; // the module's exports
 let ctxRate = 48000;
+let neuralPort = null; // to the neural worker, once the page has started it
+const neuralRates = new Set(); // the sample rates it has a model for
 let audioPort = null; // to the audio worklet: mic + played blocks in, decoded audio out
 
 // --------------------------------------------------------------------------------------
@@ -138,7 +148,7 @@ const rms = (x) => {
 function setSendCodec(kind, bps) {
   if (send.codec) w.vc_destroy(send.codec);
   const k = KIND[kind], rate = RATE_OF(k);
-  send.codec = w.vc_create(C_KIND(k), rate, bps);
+  send.codec = isNeural(k) ? 0 : w.vc_create(C_KIND(k), rate, bps);
   send.kind = k, send.bps = bps;
   if (rate !== send.rate) { // the whole send path moves to the new rate
     send.rate = rate;
@@ -147,13 +157,14 @@ function setSendCodec(kind, bps) {
     send.pending = new Float32Array(0);
     if (clean.flags) setCleaner(clean.flags);
   }
-  send.frame = w.vc_frame(send.codec), send.delay = w.vc_delay(send.codec);
+  send.frame = send.codec ? w.vc_frame(send.codec) : neuralFrame(k, bps);
+  send.delay = send.codec ? w.vc_delay(send.codec) : send.frame;
   send.pcm = send.pcm || scratch(4 * 1024);
   send.wire = send.wire || scratch(4096);
 }
 
 function onMic({ mic, ref }) {
-  if (!send.codec) return;
+  if (!send.kind) return;
   const raw = send.down(mic);
   send.rawLevel = Math.max(send.rawLevel * 0.8, rms(raw));
   const x = cleanUp(raw, send.refDown(ref)); // keeps learning the echo while muted too
@@ -170,21 +181,40 @@ function onMic({ mic, ref }) {
     let e = 0;
     for (const v of frame) e += v * v;
     send.level = Math.max(send.level * 0.8, Math.sqrt(e / frame.length));
+    if (isNeural(send.kind)) { // comes back through onNeural
+      const pcm = frame.slice();
+      neuralPort.postMessage({ encode: pcm, kind: send.kind, rate: send.rate, bps: send.bps }, [pcm.buffer]);
+      continue;
+    }
     f32(send.pcm.ptr, send.frame).set(frame);
     const t0 = performance.now();
     const n = w.vc_encode(send.codec, send.pcm.ptr, send.wire.ptr);
-    send.encodeMs = 0.9 * send.encodeMs + 0.1 * (performance.now() - t0);
-    const packet = new Uint8Array(HEADER + n);
-    const view = new DataView(packet.buffer);
-    packet[0] = send.kind;
-    view.setUint16(1, Math.round(send.bps / 100));
-    view.setUint16(3, send.seq);
-    send.seq = (send.seq + 1) & 0xffff;
-    packet.set(u8(send.wire.ptr, n), HEADER);
-    send.bytes += n, send.frames++;
-    postMessage({ type: 'packet', data: packet.buffer }, [packet.buffer]);
+    sendPacket(send.kind, send.bps, u8(send.wire.ptr, n), performance.now() - t0);
   }
   send.pending = all.slice(at);
+}
+
+function sendPacket(kind, bps, bytes, ms) {
+  send.encodeMs = 0.9 * send.encodeMs + 0.1 * ms;
+  const packet = new Uint8Array(HEADER + bytes.length);
+  const view = new DataView(packet.buffer);
+  packet[0] = kind;
+  view.setUint16(1, Math.round(bps / 100));
+  view.setUint16(3, send.seq);
+  send.seq = (send.seq + 1) & 0xffff;
+  packet.set(bytes, HEADER);
+  send.bytes += bytes.length, send.frames++;
+  postMessage({ type: 'packet', data: packet.buffer }, [packet.buffer]);
+}
+
+/** Results of the neural worker: a packet to send, or a person's decoded samples. */
+function onNeural({ data: m }) {
+  if (m.packet) return sendPacket(m.kind, m.bps, m.packet, m.ms);
+  const r = peers.get(m.id);
+  if (!r || r.key !== m.key) return; // they left, or changed the codec meanwhile
+  r.decodeMs = 0.9 * r.decodeMs + 0.1 * m.ms;
+  if (m.skipped) r.skipped++;
+  play(r, m.pcm);
 }
 
 // --------------------------------------------------------------------------------------
@@ -205,6 +235,7 @@ function peer(id) {
       id, key: '', codec: 0, kind: 0, bps: 0, frame: 320, delay: 0, post: 0, postDelay: 0,
       rate: 16000, expected: -1, up: resampler(16000, ctxRate),
       bytes: 0, frames: 0, lost: 0, late: 0, level: 0, decodeMs: 0,
+      skipped: 0, // neural: frames decoded without the network, to catch up
       lastArrival: 0, jitter: 0, // RFC 3550-style interarrival jitter, ms
     };
     peers.set(id, r);
@@ -222,10 +253,11 @@ function openDecoder(r, kind, bps) {
   closeDecoder(r);
   const rate = RATE_OF(kind);
   if (rate !== r.rate) r.rate = rate, (r.up = resampler(rate, ctxRate));
-  r.codec = w.vc_create(C_KIND(kind), rate, bps);
   r.kind = kind, r.bps = bps, r.key = `${kind}:${bps}`;
+  r.postDelay = 0, r.expected = -1;
+  if (isNeural(kind)) return void (r.frame = r.delay = neuralFrame(kind, bps));
+  r.codec = w.vc_create(C_KIND(kind), rate, bps);
   r.frame = w.vc_frame(r.codec), r.delay = w.vc_delay(r.codec);
-  r.postDelay = 0;
   const learned = { // each MDCT-LPC coder with the post-filter that scored best on it
     [KIND.pulses]: 0, [KIND.bins]: POST_BINS, [KIND.pulses2]: POST_PLAIN, [KIND.pulsesfb]: POST_PLAIN,
   }[kind];
@@ -234,17 +266,27 @@ function openDecoder(r, kind, bps) {
     r.post = w.vc_post_create(rate, flags, r.frame);
     r.postDelay = w.vc_post_delay(r.post);
   }
-  r.expected = -1;
 }
 
 function decodeOne(r, payload) {
+  if (isNeural(r.kind)) {
+    neuralPort.postMessage({
+      decode: r.id, key: r.key, rate: r.rate, bps: r.bps, payload: payload?.slice() ?? null,
+      at: performance.timeOrigin + performance.now(),
+    });
+    return;
+  }
   const t0 = performance.now();
   const pcm = pcmBuf(), wire = wireBuf();
   if (payload) u8(wire.ptr, payload.length).set(payload);
   w.vc_decode(r.codec, wire.ptr, payload ? payload.length : 0, pcm.ptr);
   if (r.post) w.vc_post_process(r.post, pcm.ptr, r.frame);
   r.decodeMs = 0.9 * r.decodeMs + 0.1 * (performance.now() - t0);
-  const y = f32(pcm.ptr, r.frame);
+  play(r, f32(pcm.ptr, r.frame));
+}
+
+/** A person's decoded samples -> the page's sample rate -> the mixer. */
+function play(r, y) {
   r.level = Math.max(r.level * 0.8, rms(y));
   const block = r.up(y);
   audioPort?.postMessage({ id: r.id, block }, [block.buffer]);
@@ -265,6 +307,7 @@ function onPacket(id, buffer) {
   if (!BITRATES[kind]?.includes(bps) || packet.length - HEADER > MAX_PAYLOAD) return;
   const r = peer(id);
   if (!withinRate(r)) return;
+  if (isNeural(kind) && !neuralRates.has(RATE_OF(kind))) return void postMessage({ type: 'need-neural', rate: RATE_OF(kind) });
   if (`${kind}:${bps}` !== r.key) openDecoder(r, kind, bps);
   const now = performance.now();
   if (r.lastArrival) {
@@ -287,6 +330,7 @@ function dropPeer(id) {
   const r = peers.get(id);
   if (!r) return;
   closeDecoder(r);
+  neuralPort?.postMessage({ gone: id });
   peers.delete(id);
   audioPort?.postMessage({ id, gone: true });
 }
@@ -309,6 +353,11 @@ onmessage = async ({ data: m }) => {
     setCleaner(m.flags);
   } else if (m.type === 'send-codec') {
     setSendCodec(m.kind, m.bps);
+  } else if (m.type === 'neural-port') {
+    neuralPort = m.port;
+    neuralPort.onmessage = onNeural;
+  } else if (m.type === 'neural-ready') {
+    neuralRates.add(m.rate);
   } else if (m.type === 'mute') {
     send.muted = m.on;
   } else if (m.type === 'packet') {
@@ -340,7 +389,7 @@ function report() {
     recv[r.id] = {
       kind: r.kind, bps: r.bps, kbps: (r.bytes * 8) / dt / 1000,
       delayMs: ((r.delay + r.postDelay) / r.rate) * 1000, rate: r.rate,
-      lost: r.lost, late: r.late, jitterMs: r.jitter, decodeMs: r.decodeMs, receiving: r.frames > 0,
+      lost: r.lost, late: r.late, jitterMs: r.jitter, decodeMs: r.decodeMs, skipped: r.skipped, receiving: r.frames > 0,
     };
     r.bytes = 0, r.frames = 0;
   }

@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p build
 
-OURS="codec/bits.c codec/fft.c codec/lpc.c codec/envelope.c codec/mulaw.c codec/wax.c codec/pulses.c codec/bins.c codec/post.c
+OURS="codec/bits.c codec/fft.c codec/lpc.c codec/envelope.c codec/mulaw.c codec/wax.c codec/pulses.c codec/neural.c codec/network.c codec/bins.c codec/post.c
       codec/resample.c codec/codec.c codec/tables.c"
 
 SPEEX=build/speexdsp
@@ -24,7 +24,7 @@ CLEAN="codec/aec.c $(printf "$SPEEX/libspeexdsp/%s.c " mdf preprocess filterbank
 CLEAN_FLAGS="-DFLOATING_POINT -DUSE_SMALLFT -DEXPORT= -I$SPEEX/include"
 
 # native tools (no Opus): build/codec_cli, build/aec_cli
-cc -O2 -Wall -Icodec tools/codec_cli.c $OURS -lm -o build/codec_cli
+cc -O3 -Wall -Icodec tools/codec_cli.c $OURS -lm -o build/codec_cli
 cc -O2 -Icodec $CLEAN_FLAGS tools/aec_cli.c $CLEAN -lm -o build/aec_cli
 echo "built build/codec_cli build/aec_cli"
 
@@ -41,8 +41,16 @@ if [ ! -f "$OPUS/build-wasm/libopus.a" ]; then
 fi
 
 OUT=web/codecs.wasm
-emcc -O3 -DWITH_OPUS -Icodec -I"$OPUS/include" $CLEAN_FLAGS codec/api.c codec/opus.c $OURS $CLEAN \
+emcc -O3 -DWITH_OPUS -DNO_NEURAL -Icodec -I"$OPUS/include" $CLEAN_FLAGS codec/api.c codec/opus.c ${OURS/codec\/neural.c codec\/network.c/} $CLEAN \
     "$OPUS/build-wasm/libopus.a" \
+    --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 \
+    -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 -o "$OUT"
+echo "built $OUT ($(wc -c <"$OUT") bytes)"
+
+# the neural codec: a module of its own, with SIMD, fetched only when it is picked
+OUT=web/neural.wasm
+emcc -O3 -msimd128 -DNEURAL_ONLY -Icodec codec/neural_api.c codec/neural.c codec/network.c codec/pulses.c \
+    codec/envelope.c codec/lpc.c codec/fft.c codec/bits.c codec/codec.c codec/tables.c \
     --no-entry -sSTANDALONE_WASM -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 \
     -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 -o "$OUT"
 echo "built $OUT ($(wc -c <"$OUT") bytes)"
