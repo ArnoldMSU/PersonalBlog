@@ -11,7 +11,7 @@ function weights({ size, parts }) { // random values with the real sizes and sca
   const x = new Float32Array((await get('speech.bin')).buffer), eng = {}; say(`${navigator.userAgent.match(/Chrome\/\d+/)} cores ${navigator.hardwareConcurrency} isolated ${crossOriginIsolated} threads ${threads}`);
   const own = { relaxed: 'neural-relaxed', plain: 'neural' }, base = await dsp(await get('/call/neural-relaxed.wasm'), model), packets = encode(base, x, 6000);
   ort.env.wasm.numThreads = threads; ort.env.wasm.wasmPaths = new URL('.', location.href).href;
-  for (const n of nets) eng[n] = own[n] ? { d: await dsp(await get(`/call/${own[n]}.wasm`), model) } : { d: base, s: await ort.InferenceSession.create(await get(n + '.onnx'), { executionProviders: ['wasm'], graphOptimizationLevel: 'all', externalData: [{ path: 'w.data', data: weights(await (await fetch(n + '.json')).json()) }] }) };
-  for (let r = 0; r < rounds; r++) for (const n of nets) { const e = eng[n], o = await decode(e.d, packets, 6000, e.s && new Ort(ort, e.s)); say(`${n}: ${med(o.ms)} finite ${o.y.every(Number.isFinite)}`); await new Promise((k) => setTimeout(k, 200)); }
+  for (const n of nets) eng[n] = n === 'dsp' ? { d: base, z: { run: async () => new Float32Array(480) } } : own[n] ? { d: await dsp(await get(`/call/${own[n]}.wasm`), model) } : { d: base, s: await ort.InferenceSession.create(await get(n + '.onnx'), { executionProviders: ['wasm'], graphOptimizationLevel: 'all', externalData: [{ path: 'w.data', data: weights(await (await fetch(n + '.json')).json()) }] }) };
+  for (let r = 0; r < rounds; r++) for (const n of nets) { const e = eng[n], o = await decode(e.d, packets, 6000, e.z || (e.s && new Ort(ort, e.s))); say(`${n}: ${med(o.ms)} finite ${o.y.every(Number.isFinite)}`); await new Promise((k) => setTimeout(k, 200)); }
   say('done');
 })().catch((e) => say('error ' + e + '\ndone'));
