@@ -11,7 +11,8 @@ is dropped, as in RTP). Every pair of people has its own connection (a mesh): ea
 encodes once and sends the same packets to everyone; each receiver runs one decoder per
 person and mixes them in the audio worklet, so the echo canceller hears the whole mix.
 A small Cloudflare Worker with one Durable Object per room says who is in the room and
-relays the WebRTC offers, answers and ICE candidates; the audio never touches a server.
+relays the WebRTC offers, answers and ICE candidates. The audio goes from browser to browser;
+where two networks don't allow that, its packets go through the same Worker's WebSocket.
 
 ```
 mic ──────┐                 codec worker: resample to 16 kHz, echo canceller

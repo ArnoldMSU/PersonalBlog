@@ -246,7 +246,11 @@ function onWorker({ data: m }) {
       state.worker.postMessage({ type: 'packet', from: SELF, data: m.data }, [m.data]);
       return;
     }
-    for (const p of state.people.values()) if (p.dc?.readyState === 'open') p.dc.send(m.data);
+    for (const p of state.people.values()) {
+      if (direct(p)) p.dc.send(m.data);
+      // over TCP, late audio only delays what follows: leave packets out while the line is full
+      else if (p.relay && state.ws?.bufferedAmount < 2000) relay(p.id, AUDIO, new Uint8Array(m.data));
+    }
   } else if (m.type === 'levels') {
     showLevels(m);
   } else if (m.type === 'stats') {
@@ -283,6 +287,8 @@ function download(rate) {
       parts.push(value), (size += value.length);
       d.part = Math.min(1, size / total);
       showPick();
+      // during a call, and not waited for: at most 1 Mbit/s, the voices come first
+      if (state.started && !isNeural(state.wanted)) await new Promise((r) => setTimeout(r, value.length / 125));
     }
     d.done = true;
     showPick();
@@ -330,7 +336,10 @@ function loadNeural(rate) {
   return rates[rate].ready;
 }
 
-const tell = (p, m) => p.info?.readyState === 'open' && p.info.send(JSON.stringify(m));
+function tell(p, m) {
+  if (direct(p) && p.info?.readyState === 'open') p.info.send(JSON.stringify(m));
+  else if (p.relay) relay(p.id, INFO, new TextEncoder().encode(JSON.stringify(m)));
+}
 const isNeural = (c) => c.group === 'neural';
 const without = (rate) => [...state.people.values()].filter((p) => p.connected && p.neural?.[rate] !== true);
 
@@ -384,6 +393,52 @@ function setMuted(on) {
 // --------------------------------------------------------------------------------------
 // Signaling and the peer connections (one per other person)
 // --------------------------------------------------------------------------------------
+// Packets go straight to the other person over WebRTC. Some networks don't let that happen (a
+// router that uses a new port for every destination, a strict firewall); then the same packets
+// go through the room on our server, over the WebSocket that is open anyway. Both sides choose
+// for themselves what they send, and take what arrives on either way.
+const AUDIO = 0, INFO = 1, RELAY_AFTER_MS = 2500;
+const direct = (p) => p.pc?.connectionState === 'connected' && p.dc?.readyState === 'open';
+
+/** Bytes to one person through the server: their id, the kind, the content. */
+function relay(id, kind, bytes) {
+  if (state.ws?.readyState !== WebSocket.OPEN) return;
+  const m = new Uint8Array(9 + bytes.length);
+  new TextEncoder().encodeInto(id, m), m[8] = kind, m.set(bytes, 9);
+  state.ws.send(m);
+}
+
+/** The same from the server, which has put the sender's id in front. */
+function onRelayed(data) {
+  const head = new Uint8Array(data, 0, 9), id = new TextDecoder().decode(head.subarray(0, 8)), rest = data.slice(9);
+  const p = state.people.get(id);
+  if (!p) return;
+  if (head[8] === AUDIO) state.worker?.postMessage({ type: 'packet', from: id, data: rest }, [rest]);
+  else onInfo(p, new TextDecoder().decode(rest));
+}
+
+/** From now on this person gets our packets through the server while there is no direct way. */
+function startRelay(p) {
+  if (p.relay || state.people.get(p.id) !== p) return;
+  p.relay = true;
+  refresh(p);
+}
+
+/** After a change of either way: who is connected, and how. */
+function refresh(p) {
+  p.connected = direct(p) || p.relay === true;
+  if (!direct(p) && p.relay) p.route = 'through our server', p.rtt = null;
+  if (p.connected && !p.greeted) (p.greeted = true), greet(p);
+  renderPeople();
+  showCount();
+}
+
+function onInfo(p, text) {
+  const m = JSON.parse(text);
+  if (m.type === 'diag') p.diag = m.diag;
+  if (m.type === 'prepare' || m.type === 'prepared') onNeuralInfo(p, m);
+}
+
 async function iceServers() {
   try {
     return (await (await fetch('/call/ice')).json()).iceServers;
@@ -397,7 +452,9 @@ function connectSignaling() {
   const q = new URLSearchParams({ room: state.room, name: state.name });
   const ws = new WebSocket(`${proto}://${location.host}/call/ws?${q}`);
   state.ws = ws;
+  ws.binaryType = 'arraybuffer';
   ws.onmessage = async (e) => {
+    if (e.data instanceof ArrayBuffer) return onRelayed(e.data);
     const m = JSON.parse(e.data);
     if (m.type === 'full') {
       ws.full = true;
@@ -456,6 +513,7 @@ function addPerson({ id, name }) {
   const p = state.people.get(id);
   if (p) p.name = name;
   else state.people.set(id, { id, name, connected: false, pending: [] });
+  setTimeout(startRelay, RELAY_AFTER_MS, state.people.get(id));
   renderPeople();
 }
 
@@ -481,26 +539,21 @@ async function openPeer(id, offerer) {
   pc.onicecandidate = (e) => e.candidate && signal(id, { type: 'candidate', candidate: e.candidate });
   pc.onconnectionstatechange = () => {
     if (p.pc !== pc) return;
-    p.connected = pc.connectionState === 'connected';
-    p.failed = pc.connectionState === 'failed';
-    renderPeople();
-    showCount();
+    if (pc.connectionState === 'failed') startRelay(p);
+    refresh(p);
   };
   const useChannel = (dc) => {
     if (dc.label === 'info') {
-      dc.onmessage = (e) => {
-        const m = JSON.parse(e.data);
-        if (m.type === 'diag') p.diag = m.diag;
-        if (m.type === 'prepare' || m.type === 'prepared') onNeuralInfo(p, m);
-      };
+      dc.onmessage = (e) => onInfo(p, e.data);
       p.info = dc;
-      if (dc.readyState === 'open') greet(p);
-      else dc.onopen = () => greet(p);
+      dc.onopen = () => refresh(p);
       return;
     }
     dc.binaryType = 'arraybuffer';
     dc.onmessage = (e) => state.worker?.postMessage({ type: 'packet', from: id, data: e.data }, [e.data]);
+    dc.onopen = () => refresh(p);
     p.dc = dc;
+    refresh(p);
   };
   if (offerer) {
     useChannel(pc.createDataChannel('audio', { ordered: false, maxRetransmits: 0 }));
@@ -515,7 +568,7 @@ async function openPeer(id, offerer) {
 
 async function pollRtt() {
   for (const p of state.people.values()) {
-    if (!p.pc) continue;
+    if (!direct(p)) continue;
     const stats = await p.pc.getStats();
     stats.forEach((r) => {
       if (r.type === 'candidate-pair' && r.nominated && r.currentRoundTripTime != null) {
@@ -543,7 +596,7 @@ function renderPeople() {
       : p.diag?.sendCodec ? `${p.diag.sendCodec} kbps` : '';
     const muted = p.you ? state.muted : p.diag?.muted;
     const quiet = p.quietSince && performance.now() - p.quietSince > GRACE_MS;
-    const note = p.you ? 'you' : p.failed ? 'could not connect' : !p.connected ? 'connecting…'
+    const note = p.you ? 'you' : !p.connected ? 'connecting…'
       : quiet ? 'no sound arriving' : '';
     return `<li class="tile" data-id="${escape(p.id)}">
       <span class="avatar">${escape(initials(p.name))}</span>
@@ -593,8 +646,7 @@ function collect(m) {
     sendCodec: `${state.codec.name} ${state.codec.bps / 1000}`, sendKbps: m.sendKbps,
     encodeMs: m.encodeMs, cleanMs: m.cleanMs, rawLevel: m.rawLevel, micLevel: m.micLevel, recv,
   });
-  const msg = JSON.stringify({ type: 'diag', diag: state.mine });
-  for (const p of state.people.values()) if (p.info?.readyState === 'open') p.info.send(msg);
+  for (const p of state.people.values()) tell(p, { type: 'diag', diag: state.mine });
 }
 
 const fmt = {
@@ -615,7 +667,7 @@ function direction(tx, rx, rs = {}, link = {}) {
     ['Encode, cleanup', tx.encodeMs != null && `${fmt.n(tx.encodeMs, 2)} / ${fmt.n(tx.cleanMs, 2)} ms`],
     ['Codec received', rs.kind && `${KIND_NAMES[rs.kind]} ${rs.bps / 1000} kbps (${fmt.n(rs.kbps, 1)})`],
     ['Codec delay', rs.delayMs != null && `${fmt.n(rs.delayMs + 20)} ms`],
-    ['Round trip, route', link.rtt != null && `${fmt.n(link.rtt)} ms, ${link.route ?? '?'}`],
+    ['Round trip, route', link.route && `${link.rtt == null ? '' : `${fmt.n(link.rtt)} ms, `}${link.route}`],
     ['Lost / late packets', rs.lost != null && `${rs.lost} / ${rs.late}`, rs.lost > 50],
     ['Arrival jitter', rs.jitterMs != null && `${fmt.n(rs.jitterMs, 1)} ms`, rs.jitterMs > 20],
     ['Jitter buffer', rs.bufferMs != null && `${fmt.n(rs.bufferMs)} ms`],

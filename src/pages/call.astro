@@ -106,7 +106,8 @@ const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/'
         compiled to WebAssembly; their output is identical, sample for sample, to the PyTorch code of the post.
         Opus (libopus, compiled the same way) is the reference. WebRTC cannot carry a codec it doesn’t know, so
         the packets travel over a WebRTC data channel that drops late packets instead of resending them, like
-        a voice call.
+        a voice call. Where two networks don’t allow a direct connection, the packets go through our server, which
+        passes them on and keeps nothing.
       </p>
       {neural.length > 0 && <p>
         The neural codec sends the same kind of packet as MDCT-LPC pulses, at 2 to 8 kbps. Its decoder corrects the
