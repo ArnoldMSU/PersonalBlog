@@ -257,7 +257,7 @@ function onWorker({ data: m }) {
 }
 
 // --------------------------------------------------------------------------------------
-// The neural codec: a 10 MB download that everybody in the call needs before its packets
+// The neural codec: a 6 MB download that everybody in the call needs before its packets
 // mean anything. Picking it loads it here, asks the others to load it too ('prepare' over
 // the info channel, answered by 'prepared'), and switches only when all of them have it;
 // until then the previous codec goes on.

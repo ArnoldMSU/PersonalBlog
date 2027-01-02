@@ -6,12 +6,16 @@
 //   const stream = gpu.stream();                       one person's past
 //   const out = await stream.run(input);               Float32Array(20 * samples per ms)
 //
-// Everything is vec4<f32>. A matrix is stored in 4x4 blocks, so one invocation computes four
+// The file's 4-bit weights are expanded once, at load. Weights and activations are float16
+// where the GPU has it (shader-f16), otherwise float32; sums, norms and attention weights are
+// float32 always. Everything is a vec4. A matrix is stored in 4x4 blocks, so one invocation computes four
 // outputs; all layer sizes are multiples of 4 (the N + 2 conditioning values are padded).
 
 const D0 = 128, D1 = 256, D2 = 512, T0 = 20, T1 = 4, L1 = 80, L2 = 250;
 
-const WGSL = /* wgsl */ `
+const wgsl = (half) => /* wgsl */ `
+${half ? 'enable f16; alias num = f16;' : 'alias num = f32;'}
+alias vec = vec4<num>;
 struct Op { // what one dispatch works on; offsets count vec4s
   x: u32, y: u32, w: u32, b: u32,       // input and output (S), weights and bias (W)
   inn: u32, out: u32, rows: u32, seg: u32, // sizes; inputs from seg on come from one row up
@@ -19,8 +23,8 @@ struct Op { // what one dispatch works on; offsets count vec4s
   D: u32, cap: u32, level: u32, heads: u32, // attention: width, ring size, 5 ms or 20 ms
 }
 struct Frame { at: vec2<u32>, past: vec2<u32> } // steps written so far, steps visible
-@group(0) @binding(0) var<storage, read> W: array<vec4<f32>>;
-@group(0) @binding(1) var<storage, read_write> S: array<vec4<f32>>;
+@group(0) @binding(0) var<storage, read> W: array<vec>;
+@group(0) @binding(1) var<storage, read_write> S: array<vec>;
 @group(0) @binding(2) var<uniform> op: Op;
 @group(0) @binding(3) var<uniform> frame: Frame;
 const NONE = 0xffffffffu;
@@ -38,21 +42,21 @@ fn gelu(x: vec4<f32>) -> vec4<f32> {
 fn linear(@builtin(global_invocation_id) id: vec3<u32>) {
   let o = id.x; let r = id.y;
   if (o >= op.out) { return; }
-  var s = W[op.b + o];
+  var s = vec4<f32>(W[op.b + o]);
   let row = op.x + r * op.inn;
   for (var i = 0u; i < op.inn; i++) {
     var at = row + i;
     if (op.seg > 0u) { at = op.x + r * op.seg + i - select(0u, 2u * op.seg, i >= op.seg); }
     let v = S[at];
     let q = op.w + (o * op.inn + i) * 4u;
-    s += vec4(dot(W[q], v), dot(W[q + 1u], v), dot(W[q + 2u], v), dot(W[q + 3u], v));
+    s += vec4<f32>(vec(dot(W[q], v), dot(W[q + 1u], v), dot(W[q + 2u], v), dot(W[q + 3u], v)));
   }
   if (op.gelu > 0u) { s = gelu(s); }
   let k = r * op.out + o;
-  if (op.add != NONE) { s += S[op.add + k]; }
-  if (op.wide != NONE) { s += S[op.wide + o]; }
-  if (op.pos != NONE) { s += W[op.pos + k]; }
-  S[op.y + k] = s;
+  if (op.add != NONE) { s += vec4<f32>(S[op.add + k]); }
+  if (op.wide != NONE) { s += vec4<f32>(S[op.wide + o]); }
+  if (op.pos != NONE) { s += vec4<f32>(W[op.pos + k]); }
+  S[op.y + k] = vec(s);
 }
 
 @compute @workgroup_size(1)
@@ -60,12 +64,12 @@ fn norm(@builtin(global_invocation_id) id: vec3<u32>) {
   let x = op.x + id.x * op.D; let y = op.y + id.x * op.D;
   let n = f32(op.D * 4u);
   var sum = vec4(0.0);
-  for (var i = 0u; i < op.D; i++) { sum += S[x + i]; }
+  for (var i = 0u; i < op.D; i++) { sum += vec4<f32>(S[x + i]); }
   let mean = dot(sum, vec4(1.0)) / n;
   var e = 0.0;
-  for (var i = 0u; i < op.D; i++) { let v = S[x + i] - mean; e += dot(v, v); }
+  for (var i = 0u; i < op.D; i++) { let v = vec4<f32>(S[x + i]) - mean; e += dot(v, v); }
   let k = 1.0 / sqrt(e / n + 1e-5);
-  for (var i = 0u; i < op.D; i++) { S[y + i] = (S[x + i] - mean) * k * W[op.w + i] + W[op.b + i]; }
+  for (var i = 0u; i < op.D; i++) { S[y + i] = vec((vec4<f32>(S[x + i]) - mean) * k) * W[op.w + i] + W[op.b + i]; }
 }
 
 @compute @workgroup_size(32)
@@ -95,7 +99,7 @@ fn attend(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var s = 0u; s < steps; s++) {
     let k = op.w + ((first + s) % op.cap) * op.D + head * 16u;
     var d = 0.0;
-    for (var i = 0u; i < 16u; i++) { d += dot(S[q + i], S[k + i]); }
+    for (var i = 0u; i < 16u; i++) { d += f32(dot(S[q + i], S[k + i])); }
     score[s] = d / 8.0 - slope * abs(f32(past + t) - f32(s));
     top = max(top, score[s]);
   }
@@ -105,14 +109,28 @@ fn attend(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var s = 0u; s < steps; s++) {
     let v = op.w + (op.cap + (first + s) % op.cap) * op.D + head * 16u;
     let p = score[s] / sum;
-    for (var i = 0u; i < 16u; i++) { o[i] += p * S[v + i]; }
+    for (var i = 0u; i < 16u; i++) { o[i] += p * vec4<f32>(S[v + i]); }
   }
-  for (var i = 0u; i < 16u; i++) { S[op.y + t * op.D + head * 16u + i] = o[i]; }
+  for (var i = 0u; i < 16u; i++) { S[op.y + t * op.D + head * 16u + i] = vec(o[i]); }
 }
 `;
 
+/** Float32 numbers as the bits of float16, and back. */
+const f = new Float32Array(1), bits = new Uint32Array(f.buffer);
+function toHalf(x) {
+  f[0] = x;
+  const b = bits[0], sign = (b >>> 16) & 0x8000, e = ((b >>> 23) & 255) - 112, m = b & 0x7fffff;
+  if (e >= 31) return sign | 0x7bff; // no infinities: the largest number
+  if (e <= 0) return sign | Math.round(Math.abs(f[0]) * 2 ** 24);
+  return sign | Math.min(0x7bff, ((e << 10) | (m >> 13)) + ((m >> 12) & 1));
+}
+function fromHalf(h) {
+  const e = (h >> 10) & 31, v = e ? (1024 + (h & 1023)) * 2 ** (e - 25) : (h & 1023) * 2 ** -24;
+  return h & 0x8000 ? -v : v;
+}
+
 /** Reads a model file (codec/neural.c) into one array of vec4s and the offsets of its parts. */
-function readModel(file) {
+function readModel(file, half) {
   const view = new DataView(file);
   const rate = view.getInt32(4, true), blk = rate / 1000;
   let at = 8;
@@ -124,7 +142,7 @@ function readModel(file) {
       at += 20 + 4 * 1024 * n;
     }
   }
-  const W = new Float32Array(10.5e6);
+  const W = new (half ? Uint16Array : Float32Array)(10.5e6), num = half ? toHalf : (x) => x;
   let end = 0;
   const floats = (n) => {
     const from = at;
@@ -133,17 +151,28 @@ function readModel(file) {
   };
   const put = (x) => {
     const o = end;
-    W.set(x, o);
+    for (let i = 0; i < x.length; i++) W[o + i] = num(x[i]);
     end += x.length;
     return o / 4;
   };
   const norm = (D) => ({ w: put(floats(D)), b: put(floats(D)), D: D / 4 });
-  const linear = (inn, out) => {
-    const scale = floats(out), b = put(floats(out)), q = new Int8Array(file, at, inn * out);
-    at += inn * out;
-    const wide = Math.ceil(inn / 4) * 4, w = end;
+  const linear = (inn, out) => { // see read_linear in codec/network.c
+    const bits = view.getInt32(at, true), group = view.getInt32(at + 4, true), groups = Math.ceil(inn / group);
+    const scale = new Uint16Array(file.slice(at + 8, at + 8 + 2 * groups * out));
+    at += 8 + scale.byteLength;
+    const b = put(floats(out)), size = (inn * bits) / 8, q = new Uint8Array(file, at, size * out);
+    at += size * out;
+    const wide = Math.ceil(inn / 4) * 4, w = end, of16 = new (half ? Uint16Array : Float32Array)(16);
     for (let o = 0; o < out; o++) {
-      for (let i = 0; i < inn; i++) W[w + (o >> 2) * wide * 4 + (i >> 2) * 16 + (o & 3) * 4 + (i & 3)] = scale[o] * q[o * inn + i];
+      const row = w + (o >> 2) * wide * 4 + (o & 3) * 4;
+      for (let g = 0; g < groups; g++) {
+        const s = fromHalf(scale[o * groups + g]), stop = Math.min(inn, (g + 1) * group);
+        if (bits === 4) for (let i = 0; i < 16; i++) of16[i] = num(s * ((i ^ 8) - 8));
+        for (let i = g * group; i < stop; i++) {
+          W[row + (i >> 2) * 16 + (i & 3)] =
+            bits === 4 ? of16[(q[o * size + (i >> 1)] >> ((i & 1) * 4)) & 15] : num(s * ((q[o * size + i] << 24) >> 24));
+        }
+      }
     }
     end += wide * out;
     return { w: w / 4, b, inn: wide / 4, out: out / 4 };
@@ -220,13 +249,14 @@ function plan(m) {
 }
 
 class NeuralGpu {
-  static async create(file) {
+  static async create(file, { half = true } = {}) {
     const adapter = await globalThis.navigator?.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) return null;
-    const model = readModel(file);
-    const device = await adapter.requestDevice();
+    half &&= adapter.features.has('shader-f16');
+    const model = readModel(file, half);
+    const device = await adapter.requestDevice({ requiredFeatures: half ? ['shader-f16'] : [] });
     const g = new NeuralGpu();
-    Object.assign(g, { device, model, plan: plan(model), lost: false });
+    Object.assign(g, { device, model, half, size: half ? 2 : 4, plan: plan(model), lost: false });
     device.lost.then(() => (g.lost = true));
     const { STORAGE, UNIFORM, COPY_DST } = GPUBufferUsage;
     g.weights = device.createBuffer({ size: model.W.byteLength, usage: STORAGE | COPY_DST });
@@ -247,7 +277,7 @@ class NeuralGpu {
       ],
     });
     const layout = device.createPipelineLayout({ bindGroupLayouts: [g.layout] });
-    const module = device.createShaderModule({ code: WGSL });
+    const module = device.createShaderModule({ code: wgsl(half) });
     g.pipes = {};
     await Promise.all(['linear', 'norm', 'copy', 'remember', 'attend'].map(async (entryPoint) => {
       g.pipes[entryPoint] = await device.createComputePipelineAsync({ layout, compute: { module, entryPoint } });
@@ -264,9 +294,9 @@ class GpuStream {
   constructor(g) {
     const { device, plan: p } = g, { STORAGE, UNIFORM, COPY_DST, COPY_SRC, MAP_READ } = GPUBufferUsage;
     this.g = g, this.frames = 0;
-    this.state = device.createBuffer({ size: 16 * p.size, usage: STORAGE | COPY_DST | COPY_SRC }); // zeros
+    this.state = device.createBuffer({ size: 4 * g.size * p.size, usage: STORAGE | COPY_DST | COPY_SRC }); // zeros
     this.frame = device.createBuffer({ size: 16, usage: UNIFORM | COPY_DST });
-    this.bytes = 4 * T0 * g.model.blk;
+    this.bytes = g.size * T0 * g.model.blk;
     this.back = device.createBuffer({ size: this.bytes, usage: MAP_READ | COPY_DST });
     this.bind = device.createBindGroup({
       layout: g.layout,
@@ -280,7 +310,7 @@ class GpuStream {
   /** One frame; the next call must wait for this one. */
   async run(input) {
     const { g, frames: f } = this, { device, plan: p } = g;
-    device.queue.writeBuffer(this.state, 16 * p.input, input);
+    device.queue.writeBuffer(this.state, 4 * g.size * p.input, g.half ? Uint16Array.from(input, toHalf) : input);
     device.queue.writeBuffer(this.frame, 0, new Uint32Array([T1 * f, f, Math.min(L1, T1 * f), Math.min(L2, f)]));
     const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
     p.ops.forEach(([pipe, gx, gy], i) => {
@@ -289,11 +319,12 @@ class GpuStream {
       pass.dispatchWorkgroups(gx, gy);
     });
     pass.end();
-    enc.copyBufferToBuffer(this.state, 16 * p.output, this.back, 0, this.bytes);
+    enc.copyBufferToBuffer(this.state, 4 * g.size * p.output, this.back, 0, this.bytes);
     device.queue.submit([enc.finish()]);
     this.frames++;
     await this.back.mapAsync(GPUMapMode.READ);
-    const out = new Float32Array(this.back.getMappedRange()).slice();
+    const y = this.back.getMappedRange();
+    const out = g.half ? Float32Array.from(new Uint16Array(y), fromHalf) : new Float32Array(y).slice();
     this.back.unmap();
     return out;
   }

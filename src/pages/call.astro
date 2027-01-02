@@ -13,8 +13,8 @@ import { existsSync } from 'node:fs';
 const code = `${site.repo}/tree/${site.repoBranch}/code/speech-compression/call`;
 const description = 'Talk to up to six people in the browser through low-bitrate speech codecs compiled to WebAssembly, peer to peer, and switch codecs mid-call to hear the difference.';
 // The neural codec appears for the sample rates whose model file is in call/web/.
-const neural = [16000, 24000].filter((rate) => existsSync(`code/speech-compression/call/web/neural-${rate / 1000}k.bin`));
-const neuralText = 'The same pulses, decoded by a network with 10 million parameters. Everyone in the call downloads it once (10 MB).';
+const neural = [16000, 24000].filter((rate) => existsSync(`code/speech-compression/call/web/neural-${rate / 1000}k.bin.gz`));
+const neuralText = 'The same pulses, decoded by a network with 10 million parameters. Everyone in the call downloads it once (6 MB).';
 const ld = demoLd({ name: 'Call through our codecs', description, path: '/call/', post: '/writing/speech-compression/', code });
 ---
 <Base

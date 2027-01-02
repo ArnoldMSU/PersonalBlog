@@ -228,13 +228,13 @@ Codec *neural_create(int rate, int bps) {
 }
 
 /* -------------------------------------------------------------------------------------
- * Model files: "NPC1", the rate, then for 24 kHz two LSF books (parts, 4 sizes, floats),
+ * Model files: "NPC2", the rate, then for 24 kHz two LSF books (parts, 4 sizes, floats),
  * then the network's weights
  * ------------------------------------------------------------------------------------- */
 int neural_load(const uint8_t *file, int size) {
     const uint8_t *at = file, *end = file + size;
     int32_t head[2];
-    if (size < 8 || memcmp(file, "NPC1", 4)) return 0;
+    if (size < 8 || memcmp(file, "NPC2", 4)) return 0;
     memcpy(head, at, sizeof head), at += sizeof head;
     int rate = head[1];
     if (rate != 16000 && rate != 24000) return 0;

@@ -22,4 +22,4 @@ code/speech-compression/call/build/
 __pycache__/
 
 # trained weights of the neural codec: not public yet
-code/speech-compression/call/web/neural-*.bin
+code/speech-compression/call/web/neural-*.bin*

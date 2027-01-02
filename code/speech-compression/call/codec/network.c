@@ -1,5 +1,5 @@
 /* See network.h. Plain float32 with 4-wide vectors (WebAssembly SIMD, NEON, SSE through the
- * compiler's vector types); the weights travel as int8 with one scale per row. */
+ * compiler's vector types); the weights travel as 4-bit integers and are expanded once, here. */
 #include "network.h"
 
 #include <math.h>
@@ -230,20 +230,37 @@ static Norm read_norm(Reader *r, int D) {
     return n;
 }
 
-/* out scales, out biases, then out x in int8. */
+static float half(uint16_t h) {
+    float v = ldexpf((h & 1023) + (h & 0x7c00 ? 1024 : 0), (h & 0x7c00 ? h >> 10 & 31 : 1) - 25);
+    return h & 0x8000 ? -v : v;
+}
+
+/* int32 bits (4 or 8) and group; one float16 scale for every `group` inputs of each output;
+ * out biases; then out x in integers, two to a byte (low half first) when they have 4 bits. */
 static Linear read_linear(Reader *r, int in, int out) {
     Linear l = {in, out, (out + PANEL - 1) / PANEL, NULL, NULL};
-    float *scale = floats(r, out), *bias = floats(r, out);
-    int8_t *row = malloc(in);
+    int32_t how[2];
+    take(r, how, sizeof how);
     l.b = calloc((size_t)l.panels * PANEL, sizeof(float));
     l.w = calloc((size_t)l.panels * PANEL * in, sizeof(float));
+    int bits = how[0], group = how[1];
+    if ((bits != 4 && bits != 8) || group < 1) r->ok = 0;
+    if (!r->ok) return l;
+    int groups = (in + group - 1) / group, size = (in * bits + 7) / 8;
+    uint16_t *scale = malloc(sizeof(uint16_t) * groups * out);
+    uint8_t *row = malloc(size);
+    take(r, scale, sizeof(uint16_t) * groups * out);
+    take(r, l.b, sizeof(float) * out);
     for (int o = 0; o < out; o++) {
-        float *w = l.w + (size_t)(o / PANEL) * in * PANEL + o % PANEL;
-        take(r, row, in);
-        for (int i = 0; i < in; i++) w[(size_t)i * PANEL] = scale[o] * row[i];
-        l.b[o] = bias[o];
+        float *w = l.w + (size_t)(o / PANEL) * in * PANEL + o % PANEL, s = 0;
+        take(r, row, size);
+        for (int i = 0; i < in; i++) {
+            if (i % group == 0) s = half(scale[o * groups + i / group]);
+            int q = bits == 8 ? (int8_t)row[i] : ((row[i / 2] >> (i & 1) * 4 & 15) ^ 8) - 8;
+            w[(size_t)i * PANEL] = s * q;
+        }
     }
-    free(scale), free(bias), free(row);
+    free(scale), free(row);
     return l;
 }
 

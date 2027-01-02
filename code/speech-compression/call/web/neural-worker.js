@@ -1,5 +1,5 @@
 // The neural codec, in a worker of its own so that the network never holds up the
-// microphone: neural.wasm (codec/neural.c) and a 10 MB model file per sample rate, both
+// microphone: neural.wasm (codec/neural.c) and a 6 MB model file per sample rate, both
 // fetched when someone first picks the codec.
 //
 //   page         -> { type: 'load', rate }                 <- { type: 'progress' | 'ready' | 'failed', rate }
@@ -40,9 +40,9 @@ async function startModule() {
 }
 
 async function fetchModel(rate) {
-  const res = await fetch(`neural-${rate / 1000}k.bin`);
+  const res = await fetch(`neural-${rate / 1000}k.bin.gz`);
   if (!res.ok) throw new Error(`model file: ${res.status}`);
-  const total = Number(res.headers.get('content-length')) || 10.5e6;
+  const total = Number(res.headers.get('content-length')) || 5.7e6;
   const parts = [], reader = res.body.getReader();
   let size = 0;
   for (;;) {
@@ -51,7 +51,8 @@ async function fetchModel(rate) {
     parts.push(value), (size += value.length);
     postMessage({ type: 'progress', rate, part: Math.min(1, size / total) });
   }
-  return new Blob(parts).arrayBuffer();
+  const file = new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(file).arrayBuffer();
 }
 
 /** Milliseconds per frame (median), decoding `n` lost packets: the cost is the same. */
