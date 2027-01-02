@@ -51,8 +51,8 @@ const state = {
 //               suppression; the browser's own processing is off
 //   headphones: no echo to cancel; noise suppression only
 //   browser:    the browser's echo canceller, noise suppression and gain control
-// (speexdsp's gain control is left off: it lifts leftover echo in pauses, and the
-// receiver's mastering already evens out the level)
+// (speexdsp's gain control is left off: it lifts leftover echo in pauses. The codec worker
+// levels the speech itself, and the receiver once more)
 const CLEAN_ECHO = 1, CLEAN_NOISE = 2;
 const CLEAN_FLAGS = { ours: CLEAN_ECHO | CLEAN_NOISE, headphones: CLEAN_NOISE, browser: 0 };
 
